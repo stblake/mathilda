@@ -809,6 +809,62 @@ static bool rs_tc_independent(const RsTc* tc) {
     return ok;
 }
 
+/* The same layer under Schanuel's conjecture (campaign II Phase 3, Lemma
+ * T25.1): Pi, Log[p] for distinct primes p and E^a for algebraic a are
+ * algebraically independent when the a are linearly independent over Q.
+ * Proof sketch: z = {I Pi, Log[p_j], a_k} is Q-linearly independent (I Pi and
+ * the Log[p_j] by unique factorisation; a Q-relation between the a_k and those
+ * logarithms would make E^(Sum q_k a_k) algebraic, so Sum q_k a_k = 0 by
+ * Lindemann-Hermite), and E^z = {-1, p_j, E^(a_k)}, so Schanuel gives
+ * trdeg Q(Pi, Log[p_j], E^(a_k)) >= |z|.  The logarithms of constants must
+ * have been normalised to primes first (Log[12] = 2 Log[2] + Log[3],
+ * Log[-3] = Log[3] + I Pi); any other constant makes it stand aside.  The
+ * caller states the hypothesis with the verdict. */
+bool risch_constant_transcendence_basis_schanuel(const Expr* e, Expr*** atoms, size_t* natoms) {
+    *atoms = NULL; *natoms = 0;
+    RsTc tc = { NULL, NULL, NULL, 0, 0, false, true, false };
+    rs_tc_collect(e, true, &tc);
+    for (size_t i = 0; i < tc.n && tc.exp_base; i++)
+        if (rs_sym_is(tc.atom[i], "E")) tc.unknown = true;
+    bool ok = !tc.unknown;
+    size_t npi = 0, nexp = 0;
+    Expr** ex = ok && tc.n ? malloc(tc.n * sizeof(Expr*)) : NULL;
+    for (size_t i = 0; ok && i < tc.n; i++) {
+        if (tc.kind[i] == RS_TC_PI) npi++;
+        else if (tc.kind[i] == RS_TC_EXP) ex[nexp++] = tc.arg[i];
+        else if (tc.kind[i] == RS_TC_LOG) {
+            const Expr* a = tc.arg[i];
+            Expr* pq = (a->type == EXPR_INTEGER || a->type == EXPR_BIGINT) ? rs_call1("PrimeQ", rs_cp(a)) : NULL;
+            bool prime = pq && rs_sym_is(pq, "True");
+            if (pq) expr_free(pq);
+            if (!prime) ok = false;               /* not normalised to a prime */
+        } else ok = false;                          /* E^(q Pi Sqrt[d]): Nesterenko only */
+    }
+    if (ok && npi > 1) ok = false;
+    if (ok && nexp > 1) {
+        /* the exponents linearly independent over Q (as in rs_tc_independent) */
+        Expr* none = expr_new_function(expr_new_symbol(SYM_List),
+            (Expr*[]){ expr_new_symbol("$RSpanConst") }, 1);
+        for (size_t k = 1; k < nexp && ok; k++) {
+            bool f = false;
+            Expr* co = rs_span_alg(ex[k], ex, k, none, &f);
+            if (co || f) ok = false;
+            if (co) expr_free(co);
+        }
+        expr_free(none);
+    }
+    free(ex);
+    if (ok && tc.n) {
+        *atoms = malloc(tc.n * sizeof(Expr*));
+        for (int pass = 0; pass < 2; pass++)
+            for (size_t i = 0; i < tc.n; i++)
+                if ((pass == 0) != (tc.atom[i]->type == EXPR_SYMBOL))
+                    (*atoms)[(*natoms)++] = rs_cp(tc.atom[i]);
+    }
+    rs_tc_free(&tc);
+    return ok;
+}
+
 bool risch_constant_transcendence_basis(const Expr* e, Expr*** atoms, size_t* natoms) {
     *atoms = NULL; *natoms = 0;
     RsTc tc = { NULL, NULL, NULL, 0, 0, false, true, false };

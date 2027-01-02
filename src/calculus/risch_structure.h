@@ -55,6 +55,10 @@ Expr* risch_rational_span(const Expr* theta, Expr* const* gens, size_t m,
  * parameters: an identity, or a generic-parameter verdict, over Qbar(T) holds
  * at an algebraically independent point. */
 bool risch_constant_transcendence_basis(const Expr* e, Expr*** atoms, size_t* natoms);
+/* Under Schanuel's conjecture: Pi, Log[p] (distinct primes), E^a (algebraic a,
+ * Q-independent) -- Lemma T25.1.  The logarithms of constants must already be
+ * normalised to primes. */
+bool risch_constant_transcendence_basis_schanuel(const Expr* e, Expr*** atoms, size_t* natoms);
 
 /* Register the Risch` structure-theorem builtins.  Called from integrate_init(). */
 void integrate_risch_structure_init(void);

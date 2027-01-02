@@ -4565,6 +4565,87 @@ that cannot be decided still leaves the step undecided.
 Check: the three limhunt cases above were undecided before and are now \code{True}.
 Stress: \code{tools/bronstein\_stress/multilog.m}.
 
+\section*{T25. Transcendental constants under Schanuel's conjecture (campaign II, Phase 3)}
+
+The decision works over $\mathbb{Q}(i)$ and over symbolic parameters (Prop.~T1: a
+verdict over $\mathbb{Q}(i)(a_1, \ldots, a_n)$ holds at every point outside a proper
+Zariski-closed set defined over $\overline{\mathbb{Q}}$). A transcendental constant
+is covered when it can be replaced by a parameter. This needs a point whose
+coordinates are algebraically independent over $\overline{\mathbb{Q}}$, and a
+decision that never meets the constant itself. Before v0.7769 the first condition
+was proved (Lindemann--Weierstrass, Nesterenko) and the second was secured by
+forbidding logarithmic kernels. By the user's decision of 2027-01-02, constants
+are now certified under Schanuel's conjecture, and the hypothesis is stated with
+the verdict.
+
+\begin{lemma}[T25.1]
+Assume Schanuel's conjecture. Let $p_1, \ldots, p_r$ be distinct primes, and let
+$a_1, \ldots, a_m$ be algebraic numbers linearly independent over $\mathbb{Q}$.
+Then $\pi, \log p_1, \ldots, \log p_r, e^{a_1}, \ldots, e^{a_m}$ are algebraically
+independent over $\overline{\mathbb{Q}}$. The same holds with $\pi$ omitted.
+\end{lemma}
+
+\begin{proof}
+Let $z = (i\pi, \log p_1, \ldots, \log p_r, a_1, \ldots, a_m)$.
+\begin{itemize}
+\item The $z$ are $\mathbb{Q}$-linearly independent. A relation
+$q_0 i\pi + \sum_j q_j \log p_j + \sum_k s_k a_k = 0$ gives
+$e^{\sum s_k a_k} = \pm \prod_j p_j^{-q_j}$ (up to a root of unity), an algebraic
+number. So $\sum s_k a_k = 0$ by Lindemann--Hermite, and $s = 0$. Then
+$\sum q_j \log p_j = -q_0 i\pi$: the left side is real and the right side is
+imaginary, so both vanish, and unique factorisation gives $q = 0$.
+\item Schanuel gives $\operatorname{trdeg} \mathbb{Q}(z, e^z) \ge r + m + 1$. Here
+$e^z = (-1, p_1, \ldots, p_r, e^{a_1}, \ldots, e^{a_m})$ and the $a_k$ are
+algebraic, so $\mathbb{Q}(z, e^z)$ is algebraic over
+$\mathbb{Q}(\pi, \log p_j, e^{a_k})$, which has $r + m + 1$ generators. They are
+therefore algebraically independent.
+\end{itemize}
+Without $\pi$, drop $i\pi$ from $z$.
+\end{proof}
+
+\paragraph{The route (\code{rt\_decide\_constants\_schanuel}).}
+\begin{enumerate}
+\item \textbf{Normalise.} After canonical log arguments, $\log r$ for rational $r$
+becomes $\sum n_p \log p$, with $+i\pi$ when $r < 0$. A positive rational content
+$c \ne 1$ of a log argument is split off, $\log(c\,g) = \log c + \log g$. That is
+an identity on an open set, which suffices because a certificate concerns the germ
+(Part~C, step 8).
+\item \textbf{Basis.} The constants left must be exactly $\pi$, $\log p$ and $e^{a}$
+as in T25.1 (\code{risch\_constant\_transcendence\_basis\_schanuel}). Any other
+constant (\code{Log[Log[2]]}, \code{EulerGamma}, \code{E\^{}(Pi Sqrt[2])} beside
+$\pi$) leaves the route.
+\item \textbf{No new constant.} The integrand with parameters in place of the
+constants is decided with \code{g\_rt\_no\_new\_constants} set. The tower builder
+then refuses every elimination of a dependent monomial that would insert a
+constant ($\log\kappa$, $i\pi$, $e^c$, $e^i$), so no constant can sit beside the
+parameter standing for the same number. The tower stays dependent and the verdict
+undecided. Powers $b^{x}$ with $b \ne e$, whose debasing creates $\log b$, are
+excluded.
+\item \textbf{Verdict.} Only ``not elementary'' is taken from this route; an
+antiderivative is always exhibited and checked by the integrator.
+\end{enumerate}
+A constant can also enter through a derivation. The review of 2027-01-02 (about
+4,400 cases) found 70 false certificates, all of one shape: an \code{Erf},
+\code{Erfi} or \code{Erfc} level has derivation $D\,\mathrm{Erf}(u) =
+2e^{-u^2}u'/\sqrt{\pi}$, computed with a literal $\sqrt\pi$ while the integrand's
+$1/\sqrt\pi$ had become $\sqrt{a}$. One number was then treated as two, so
+$D[\mathrm{Erf}(u)(\log 2 + \log u)]$ was certified \code{False}. The builder now
+writes a Liouvillian primitive's derivation in the parameters too
+(\code{g\_rt\_const\_rules}). As a safety net, under
+\code{g\_rt\_no\_new\_constants} a tower whose derivations still hold a
+transcendental constant is marked dependent, so no certificate comes from it.
+Beyond that, a constant arises only additively (a constant of integration dropped
+by the new-logarithm fold, the constant offset of a log monomial, which is a field
+isomorphism) or as a residue algebraic over the parameter field. Rational contents
+of more than machine size are not factored: the kernel keeps them, as a harmless
+constant offset.
+
+Check: besides the review's families (no false certificate left, and no OLD
+verdict reversed), \code{tools/bronstein\_stress/constants.m} gave no false
+certificate in 120 elementary cases built by differentiation. In 120 non-elementary
+(dilogarithm/Ei) cases, 87 are certified \code{False} where v0.7768 certified 4,
+and every \code{True} there was verified against \code{Integrate}'s antiderivative.
+
 \part*{Part G. The full algorithm: algebraic functions at any level}
 \addcontentsline{toc}{part}{Part G}
 

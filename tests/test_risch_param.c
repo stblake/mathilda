@@ -168,6 +168,33 @@ static void test_multilog(void) {
                    "False", 0);
 }
 
+/* transcendental constants beside logarithms, under Schanuel's conjecture
+   (Lemma T25.1): undecided before v0.7769 */
+static void test_schanuel(void) {
+    assert_eval_eq("Risch`ElementaryIntegralQ[Log[2] Log[u]/(1 + u), u]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Pi Log[u]/(1 + u), u]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Log[u]/(u + Log[2]), u]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Log[-3] Log[u]/(1 + u), u]", "False", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[D[2 Erf[u] - u ExpIntegralEi[2 u] Log[u], u], u]", "False", 0);
+    /* elementary by construction */
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[Log[2] Log[u]^2 + Pi u Log[u], u]], u]", "True", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[Log[2] Log[u] Log[1 + u] + Pi ArcTan[u]^2, u]], u]", "True", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Log[2] Log[u] Log[2 u]/u, u]", "True", 0);
+    /* review 2027-01-02: D[Erf[u]] = 2 E^(-u^2)/Sqrt[Pi] brought Pi back beside its
+       parameter, and these elementary integrands were certified False */
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[Erf[u] (Log[2] + Log[u]), u]], u] =!= False", "True", 0);
+    assert_eval_eq("Risch`ElementaryIntegralQ[Expand[D[Log[2] Erfi[u] + Erfi[u] Log[u], u]], u] =!= False", "True", 0);
+    /* a content too big to factor cheaply is left inside its kernel (it ran
+       past 80 s in FactorInteger) */
+    assert_eval_eq("TimeConstrained[Risch`ElementaryIntegralQ[Log[2] Log[NextPrime[2^140] NextPrime[2^150] u]/(1 + u), u], 10, $TO]",
+                   "False", 0);
+    /* outside the route: EulerGamma and Log[Log[2]] are no basis constants, and
+       2^u would create Log[2] inside the decision */
+    assert_eval_eq("Head[Quiet[Risch`ElementaryIntegralQ[EulerGamma Log[u]/(1 + u), u]]] === Risch`ElementaryIntegralQ", "True", 0);
+    assert_eval_eq("Head[Quiet[Risch`ElementaryIntegralQ[Log[Log[2]] Log[u]/(1 + u), u]]] === Risch`ElementaryIntegralQ", "True", 0);
+    assert_eval_eq("Head[Quiet[Risch`ElementaryIntegralQ[2^u Log[2] Log[u]/(1 + u), u]]] === Risch`ElementaryIntegralQ", "True", 0);
+}
+
 static void test_li_bottom(void) {
     /* v0.7765 freed the derivation's rules before the Hermite reduction read
        them: these recursed without bound, ignored TimeConstrained or grew past
@@ -199,6 +226,7 @@ int main(void) {
     TEST(test_tangent_top);
     TEST(test_tangent_gaussian);
     TEST(test_multilog);
+    TEST(test_schanuel);
     TEST(test_li_bottom);
     printf("All Chapter 7 tests passed.\n");
     symtab_clear();

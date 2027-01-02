@@ -739,6 +739,186 @@ static RtDecision rt_decide_constants_as_parameters(Expr* f, Expr* x) {
     return vc;
 }
 
+/* The Schanuel route (campaign II Phase 3, Lemma T25.1).
+ *
+ * rt_decide_constants_as_parameters needs a provable transcendence basis and no
+ * logarithmic kernel of x (a logarithm can create Log[-1] = I Pi or split off a
+ * Log[2]).  Under Schanuel's conjecture the logarithms of rational numbers join
+ * the basis once normalised to primes (risch_constant_transcendence_basis_schanuel),
+ * and logarithmic kernels are allowed when every constant is brought into that
+ * basis BEFORE the parameters replace it:
+ *   - Log[r], r rational: Sum n_p Log[p] (+ I Pi for r < 0);
+ *   - Log[c g(x)], c a positive rational content: Log[c] + Log[g] -- an identity
+ *     on an open set, which is what a certificate about the germ needs;
+ * and no constant may enter during the decision: the tower builder refuses to
+ * eliminate a dependent monomial by inserting one (g_rt_no_new_constants), so a
+ * Log[2] or Pi can never sit beside the parameter standing for it.  Only a "no"
+ * is taken from this route, stated under the conjecture. */
+static Expr* rt_schanuel_log_const(Expr* r) {            /* r a rational number; owned result */
+    Expr* num = rt_eval1("Numerator", expr_copy(r));
+    Expr* den = rt_eval1("Denominator", expr_copy(r));
+    Expr** tm = NULL; size_t nt = 0, cap = 0;
+    /* machine-size integers only: factoring a big one is unbounded (review
+     * 2027-01-02: NextPrime[2^140] NextPrime[2^150] ran past 80 s); the route
+     * then stands aside */
+    bool ok = num && den && num->type == EXPR_INTEGER && den->type == EXPR_INTEGER;
+    for (int side = 0; ok && side < 2; side++) {
+        Expr* fl = rt_eval1("FactorInteger", expr_copy(side ? den : num));
+        if (!fl || !rt_head_is(fl, "List")) { ok = false; if (fl) expr_free(fl); break; }
+        for (size_t i = 0; i < fl->data.function.arg_count; i++) {
+            Expr* pe = fl->data.function.args[i];
+            if (!rt_head_is(pe, "List") || pe->data.function.arg_count != 2) { ok = false; break; }
+            Expr* pr = pe->data.function.args[0];
+            Expr* ex = pe->data.function.args[1];
+            if (nt + 2 > cap) {
+                size_t nc = cap ? 2 * cap : 8;
+                Expr** ntm = realloc(tm, nc * sizeof(Expr*));
+                if (!ntm) { ok = false; break; }
+                tm = ntm; cap = nc;
+            }
+            if (pr->type == EXPR_INTEGER && pr->data.integer == -1) {
+                tm[nt++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){
+                    expr_new_function(expr_new_symbol(SYM_Complex), (Expr*[]){ expr_new_integer(0), expr_new_integer(1) }, 2),
+                    expr_new_symbol(SYM_Pi) }, 2);
+                continue;
+            }
+            if (pr->type == EXPR_INTEGER && pr->data.integer == 1) continue;
+            Expr* c = side ? expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_new_integer(-1), expr_copy(ex) }, 2)
+                           : expr_copy(ex);
+            tm[nt++] = expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ c,
+                expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ expr_copy(pr) }, 1) }, 2);
+        }
+        expr_free(fl);
+    }
+    if (num) expr_free(num);
+    if (den) expr_free(den);
+    if (!ok) { for (size_t i = 0; i < nt; i++) expr_free(tm[i]); free(tm); return NULL; }
+    Expr* out = nt ? expr_new_function(expr_new_symbol(SYM_Plus), tm, nt) : expr_new_integer(0);
+    free(tm);
+    return out;                                            /* unevaluated: the caller evaluates */
+}
+static bool rt_is_rational_number(const Expr* e) {
+    return e && (e->type == EXPR_INTEGER || e->type == EXPR_BIGINT || rt_head_is((Expr*)e, "Rational"));
+}
+/* Owned; NULL on failure.  Bottom-up: arguments first. */
+static Expr* rt_schanuel_normalize(const Expr* e, Expr* x) {
+    if (!e) return NULL;
+    if (e->type != EXPR_FUNCTION) return expr_copy((Expr*)e);
+    size_t n = e->data.function.arg_count;
+    Expr** a = malloc((n ? n : 1) * sizeof(Expr*));
+    bool ok = true;
+    for (size_t i = 0; i < n; i++) { a[i] = rt_schanuel_normalize(e->data.function.args[i], x); if (!a[i]) ok = false; }
+    if (!ok) { for (size_t i = 0; i < n; i++) if (a[i]) expr_free(a[i]); free(a); return NULL; }
+    Expr* r = expr_new_function(expr_copy(e->data.function.head), a, n);
+    free(a);
+    if (!(rt_head_is(r, "Log") && n == 1)) return r;
+    Expr* arg = r->data.function.args[0];
+    if (rt_is_rational_number(arg)) {
+        Expr* v = rt_schanuel_log_const(arg);
+        expr_free(r);
+        return v;
+    }
+    if (rt_free_of_x(arg, x)) return r;                     /* Log of another constant: left to the basis */
+    /* Log[c g]: split a positive rational content c != 1 */
+    Expr* t = rt_eval1("Together", expr_copy(arg));
+    Expr* cn = NULL; Expr* cd = NULL;
+    for (int side = 0; t && side < 2; side++) {
+        Expr* part = rt_eval1(side ? "Denominator" : "Numerator", expr_copy(t));
+        Expr* ftl = part ? rt_eval1("FactorTermsList", part) : NULL;
+        Expr* c0 = (ftl && rt_head_is(ftl, "List") && ftl->data.function.arg_count >= 1)
+                   ? expr_copy(ftl->data.function.args[0]) : NULL;
+        if (ftl) expr_free(ftl);
+        if (side) cd = c0; else cn = c0;
+    }
+    Expr* c = (cn && cd && rt_is_rational_number(cn) && rt_is_rational_number(cd))
+        ? rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(cn),
+              expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(cd), expr_new_integer(-1) }, 2) }, 2))
+        : NULL;
+    if (cn) expr_free(cn);
+    if (cd) expr_free(cd);
+    Expr* pos = c && rt_is_rational_number(c) ? rt_eval2("Greater", expr_copy(c), expr_new_integer(1)) : NULL;
+    Expr* pos2 = c && rt_is_rational_number(c) ? rt_eval2("Less", expr_copy(c), expr_new_integer(1)) : NULL;
+    Expr* pos3 = c && rt_is_rational_number(c) ? rt_eval2("Greater", expr_copy(c), expr_new_integer(0)) : NULL;
+    bool split = pos3 && rt_is_true(pos3) && ((pos && rt_is_true(pos)) || (pos2 && rt_is_true(pos2)));
+    if (pos) expr_free(pos);
+    if (pos2) expr_free(pos2);
+    if (pos3) expr_free(pos3);
+    if (split && t) {
+        Expr* lc = rt_schanuel_log_const(c);
+        Expr* g = rt_eval1("Together", expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(t),
+            expr_new_function(expr_new_symbol(SYM_Power), (Expr*[]){ expr_copy(c), expr_new_integer(-1) }, 2) }, 2));
+        if (lc && g) {
+            expr_free(r);
+            r = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){ lc,
+                expr_new_function(expr_new_symbol(SYM_Log), (Expr*[]){ g }, 1) }, 2);
+            lc = NULL; g = NULL;
+        }
+        if (lc) expr_free(lc);
+        if (g) expr_free(g);
+    }
+    if (c) expr_free(c);
+    if (t) expr_free(t);
+    return r;
+}
+/* A power with an x-dependent exponent on a base other than E (2^x would be
+ * debased into E^(x Log[2]) inside the decision, a constant created there). */
+static bool rt_has_nonE_power_of_x(const Expr* e, Expr* x) {
+    if (!e || e->type != EXPR_FUNCTION) return false;
+    if (rt_head_is((Expr*)e, "Power") && e->data.function.arg_count == 2
+        && !rt_free_of_x(e->data.function.args[1], x)
+        && !(e->data.function.args[0]->type == EXPR_SYMBOL
+             && e->data.function.args[0]->data.symbol.name == intern_symbol("E")))
+        return true;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (rt_has_nonE_power_of_x(e->data.function.args[i], x)) return true;
+    return false;
+}
+static RtDecision rt_decide_constants_schanuel(Expr* fc, Expr* x) {
+    if (rt_has_nonE_power_of_x(fc, x)) return RT_DEC_UNKNOWN;
+    Expr* fn0 = rt_schanuel_normalize(fc, x);
+    Expr* fn = fn0 ? rt_eval1("Expand", fn0) : NULL;
+    if (!fn) return RT_DEC_UNKNOWN;
+    Expr** atoms = NULL; size_t na = 0;
+    if (!risch_constant_transcendence_basis_schanuel(fn, &atoms, &na) || na == 0) {
+        for (size_t i = 0; i < na; i++) expr_free(atoms[i]);
+        free(atoms);
+        expr_free(fn);
+        return RT_DEC_UNKNOWN;
+    }
+    Expr** rules = malloc(na * sizeof(Expr*));
+    for (size_t i = 0; i < na; i++) {
+        char name[96];
+        snprintf(name, sizeof name, "Risch`Private`rmScParam%zu", i);
+        rules[i] = expr_new_function(expr_new_symbol(SYM_Rule),
+            (Expr*[]){ atoms[i], expr_new_symbol(name) }, 2);    /* adopts atoms[i] */
+    }
+    free(atoms);
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, na);
+    free(rules);
+    Expr* fp = rt_eval2("ReplaceAll", fn, expr_copy(rl));
+    RtDecision vc = RT_DEC_UNKNOWN;
+    if (fp && !rt_has_transcendental_constant(fp, x)) {
+        Expr* fc2 = rt_canon_log_args(fp, x);
+        if (fc2 && !rt_has_transcendental_constant(fc2, x)) {
+            int saved = g_rt_no_new_constants;
+            Expr* saved_rules = g_rt_const_rules;
+            g_rt_no_new_constants = 1;
+            g_rt_const_rules = rl;
+            vc = rt_decide_field_canon(fc2, x);
+            g_rt_no_new_constants = saved;
+            g_rt_const_rules = saved_rules;
+        }
+        if (fc2) expr_free(fc2);
+    }
+    if (fp) expr_free(fp);
+    expr_free(rl);
+    if (vc == RT_DEC_NONELEMENTARY) {
+        rv_cert("transcendental constants as independent parameters, under Schanuel's conjecture (Lemma T25.1)");
+        return vc;
+    }
+    return RT_DEC_UNKNOWN;
+}
+
 static RtDecision rt_decide_field(Expr* f, Expr* x) {
     /* Scope guard: an algebraic function of x (radical / Surd / Root) puts the
      * integrand outside the purely-transcendental tower the field decision is a
@@ -758,6 +938,7 @@ static RtDecision rt_decide_field(Expr* f, Expr* x) {
         (rt_has_transcendental_constant(f, x) || rt_has_transcendental_constant(fc, x))
         && !rt_pi_is_a_parameter(f, x)) {
         RtDecision vp = rt_decide_constants_as_parameters(f, x);
+        if (vp != RT_DEC_NONELEMENTARY) vp = rt_decide_constants_schanuel(fc, x);
         if (vp == RT_DEC_NONELEMENTARY) vc = vp;
         else if (vc == RT_DEC_NONELEMENTARY) {
             vc = RT_DEC_UNKNOWN;
@@ -1613,6 +1794,7 @@ void integrate_risch_transcendental_init(void) {
      * unwinds out of it (otherwise a stuck decide mode degrades every later
      * integral of the session) */
     tc_register_unwind_counter(&g_rt_decide_mode);
+    tc_register_unwind_counter(&g_rt_no_new_constants);
     tc_register_unwind_counter(&g_rt_elementary_only);
     tc_register_unwind_counter(&g_rt_capture_answer);
     tc_register_unwind_counter(&rt_in_flat_gate);
@@ -1686,5 +1868,7 @@ void integrate_risch_transcendental_init(void) {
         "elementary in x: True if the recursive Risch integrator exhibits an\n"
         "elementary closed form, False if it proves none exists (Bronstein residue\n"
         "criterion / Risch-DE no-solution certificates), or unevaluated when the\n"
-        "verdict is outside the transcendental-tower field scope.");
+        "verdict is outside the transcendental-tower field scope.  A False for an\n"
+        "integrand with transcendental constants beside a logarithm (Log[2], Pi, E)\n"
+        "assumes Schanuel's conjecture (they are treated as independent parameters).");
 }

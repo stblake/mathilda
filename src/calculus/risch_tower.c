@@ -798,6 +798,8 @@ bool rt_lattice_build(Expr* const* p, size_t s, const Expr* vars, RtLattice* L) 
  * before. */
 /* Set by rt_tower_build_elim while it rebuilds a dependent tower. */
 static bool g_rt_lattice = false;
+int g_rt_no_new_constants = 0;
+Expr* g_rt_const_rules = NULL;      /* borrowed; see risch_tower.h */
 
 static size_t rt_exp_lattice(Expr** p, size_t s, Expr* x, Expr*** syn_out, int64_t*** coord_out) {
     *syn_out = NULL; *coord_out = NULL;
@@ -1400,6 +1402,12 @@ static bool rt_tower_build_core(Expr* f, Expr* x, RtTower* T, size_t min_n,
              * kernel substitution below folds back to the tower variable, so Dcoef
              * lands in K_{i-1}. */
             d = rt_eval2("D", expr_copy(T->kernel[i]), expr_copy(x));
+            /* the Schanuel route: D[Erf[u]] = 2 E^(-u^2)/Sqrt[Pi] brings Pi back
+             * beside the parameter standing for it (review 2027-01-02): the
+             * derivative is written in the parameters too */
+            if (d && g_rt_no_new_constants && g_rt_const_rules)
+                d = rt_eval_own(expr_new_function(expr_new_symbol(SYM_ReplaceAll),
+                    (Expr*[]){ d, expr_copy(g_rt_const_rules) }, 2));
         } else {
             d = rt_eval2("D", expr_copy(T->arg[i]), expr_copy(x));   /* RT_EXP: w' */
         }
@@ -1882,7 +1890,19 @@ bool rt_tower_build_min(Expr* f, Expr* x, RtTower* T, size_t min_n) {
 bool rt_tower_build_decide(Expr* f, Expr* x, RtTower* T, size_t min_n) {
     return rt_tower_build_elim(f, x, T, min_n, false);
 }
+static bool rt_tower_build_elim_impl(Expr* f, Expr* x, RtTower* T, size_t min_n, bool wide);
+/* While constants stand as parameters (g_rt_no_new_constants), a derivation
+ * that still holds a transcendental constant (a Sqrt[Pi] the rules missed)
+ * would treat one number as two: the tower is marked dependent, so no
+ * certificate is drawn from it. */
 static bool rt_tower_build_elim(Expr* f, Expr* x, RtTower* T, size_t min_n, bool wide) {
+    bool ok = rt_tower_build_elim_impl(f, x, T, min_n, wide);
+    if (ok && g_rt_no_new_constants)
+        for (size_t i = 0; i < T->n; i++)
+            if (T->Dcoef[i] && rt_has_transcendental_constant(T->Dcoef[i], x)) { T->dependent = true; break; }
+    return ok;
+}
+static bool rt_tower_build_elim_impl(Expr* f, Expr* x, RtTower* T, size_t min_n, bool wide) {
     bool ok = rt_tower_build_core(f, x, T, min_n, NULL, NULL, 0);
     if (!ok || !T->dependent) return ok;
     /* a dependent tower: rebuild over the exponent lattice (T20), which may
@@ -1912,6 +1932,10 @@ static bool rt_tower_build_elim(Expr* f, Expr* x, RtTower* T, size_t min_n, bool
         if (getenv("MATHILDA_RDE_CERT_DEBUG")) { char* ks = expr_to_string(k); char* vs = expr_to_string(v);   /* trace */
             fprintf(stderr, "[rt-elim] %.200s -> %.200s (atoms %zu)\n", ks, vs, nt2); free(ks); free(vs); }
         if (nt2 > 1) { expr_free(k); expr_free(v); break; }
+        /* the Schanuel route: no constant may enter beside the parameters */
+        if (g_rt_no_new_constants && (nt2 > ntc || !rt_free_of_head(v, RT_EI_SYMBOL))) {
+            expr_free(k); expr_free(v); break;
+        }
         xk = realloc(xk, (nx + 1) * sizeof(Expr*));
         xr = realloc(xr, (nx + 1) * sizeof(Expr*));
         /* compose: an earlier rule's value may hold the kernel eliminated now

@@ -101,6 +101,16 @@ bool  rt_tower_build_min(Expr* f, Expr* x, RtTower* T, size_t min_n);
  * T->dependent where they can.  rt_tower_build_min only when c holds on a wide
  * sample set (both half-planes, negative reals); rt_tower_build_decide also
  * for a constant of the positive reals (the decision's germ). */
+/* Set while a decision runs with transcendental constants replaced by
+ * parameters (the Schanuel route, campaign II Phase 3): the builder then never
+ * eliminates a dependent monomial by inserting a constant (Pi, Log[kappa], E^c,
+ * E^I), which could be the same number as a parameter.  The tower stays
+ * dependent, i.e. undecided.  tc_register_unwind_counter'ed. */
+extern int g_rt_no_new_constants;
+/* ... and the route's rules {constant -> parameter}, applied to the derivation
+ * of a Liouvillian primitive level (D[Erf[u]] carries 1/Sqrt[Pi]).  Borrowed,
+ * set only for the duration of that decision. */
+extern Expr* g_rt_const_rules;
 bool  rt_tower_build_decide(Expr* f, Expr* x, RtTower* T, size_t min_n);
 void  rt_tower_free(RtTower* T);
 

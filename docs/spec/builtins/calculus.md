@@ -10211,6 +10211,21 @@ Before, any relation among the leftovers left the step undecided. A basis logari
 that survives with a nonzero coefficient proves the coefficient's integral is not in
 `K + C` (the IntegratePrimitivePolynomial certificate).
 
+**Transcendental constants under Schanuel's conjecture (v0.7769, campaign II Phase 3).**
+An integrand with `Log[2]`, `Pi` or `E` beside a logarithm used to stay undecided,
+because the decision could create the same constant itself (`Log[-1] = I Pi`, `Log[2 u]
+= Log[2] + Log[u]`). Now:
+- the logarithms of rational numbers are normalised to primes (`Log[12] = 2 Log[2] +
+  Log[3]`, `Log[-3] = Log[3] + I Pi`) and a positive rational content is split off a log
+  argument;
+- `Pi`, the `Log[p]` and `E^a` (algebraic `a`, linearly independent over Q) are replaced by
+  independent parameters, which they are under Schanuel's conjecture (Lemma T25.1);
+- the decision runs without letting any constant enter the tower.
+
+A `False` from this route assumes the conjecture. `Log[2] Log[u]/(1 + u)`, `Pi Log[u]/(1 + u)`
+and `Log[u]/(u + Log[2])` decide `False`. `EulerGamma`, `Log[Log[2]]` and a power `2^u` stay
+undecided.
+
 **Dependent logarithms (v0.6609, C completeness campaign step 8).** Two log
 kernels can be dependent: `Log[1 + I x] = Log[x - I] + I Pi/2`,
 `Log[-x] = Log[x] + I Pi`, `Log[2 + 2 x] = Log[1 + x] + Log[2]`. The structure

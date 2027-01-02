@@ -2676,6 +2676,12 @@ C marks closed: tower/decide dependent monomials, Liouvillian level (2), more th
   marks `log-derivative branch integral undecided` / `antidifferentiation D H = c` remain only as the exits
   where both the linear decision and the fallback are undecided. Coverage limit (review): the field
   integrator's new parametric branch is never reached by the hunts (the elementary route decides first).
+- **2027-01-02, v0.7769 (Phase 3, step 1).** Transcendental constants beside logarithmic kernels, under Schanuel's
+  conjecture (Lemma T25.1): Log of rationals normalised to primes, rational contents split off log arguments, Pi/Log[p]/E^a
+  as parameters, and no constant may enter the tower while the decision runs (g_rt_no_new_constants; derivations of
+  Erf-type levels are written in the parameters). The review found 70 Erf-class false certificates in the first version;
+  they are fixed. Hunts: 16 undecided (from 22). Next: step 2, algebraic constants beside parameters (the base solver's
+  exact mode over Q(i)(theta)(params)).
 - **2027-01-02, v0.7766, v0.7768 (Phase 1, part 4).** v0.7766: a use-after-free in rt_li_pinned_c (the RischDeriv
   borrows the rules it was built from). v0.7767: several new logarithms at once: the leftovers are reduced over a basis
   grown modulo the tower (Lemma T24.1). The review's two older false-certificate classes are fixed: a RootSum's bound log,
