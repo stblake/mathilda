@@ -159,7 +159,7 @@ The parent's operator and precedence are passed down, and decide where parenthes
   their characters (`ToString[SequenceForm["(", 1, ") dx"]]` is `"(1) dx"`), in
   InputForm with each argument in its input form (`"a"1`), and in `TeXForm`
   with strings as `\text{...}`.
-- [MakeBoxes and ToBoxes](../boxes/index.md) use matching formatting rules when
+- [MakeBoxes and ToBoxes](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/boxes.md) use matching formatting rules when
   constructing a box tree, including rules for nested arguments. The notebook
   typesets a result through the same `Format` and `MakeBoxes` rules, taking the
   `StandardForm` or `TraditionalForm` ones for the notation it shows.

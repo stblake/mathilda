@@ -744,6 +744,11 @@ def rewrite_spec_links(text, cat_slugs, anchor_to_cat):
         if slug == FLINT_SLUG:
             return f"](../{FLINT_SLUG}/index.md)"
         if slug not in cat_slugs:
+            # A spec file none of whose builtins has its page there (boxes.md:
+            # its functions are filed elsewhere) has no category on the site.
+            if (SPEC_DIR / f"{slug}.md").is_file():
+                rel = (SPEC_DIR / f"{slug}.md").relative_to(ROOT).as_posix()
+                return f"]({GITHUB_BLOB}/{rel}{anchor or ''})"
             return m.group(0)
         if anchor:
             hit = anchor_to_cat.get(anchor[1:].lower())
@@ -2187,6 +2192,7 @@ def main():
         sec = sections.get(nm)
         return CATEGORY_OVERRIDES.get(nm) or (sec["category"] if sec else None) or OTHER_SLUG
 
+    cat_slugs &= {_cat_of(nm) for nm in names}      # a category without pages has no index
     anchor_to_cat = {nm.lower(): (_cat_of(nm), nm) for nm in names}
 
     # ---- enrichment indices, computed once for the whole run ----
