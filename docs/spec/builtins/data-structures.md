@@ -504,16 +504,14 @@ Notes:
 - Group order is first-occurrence order, not sorted order.
 - Elements are grouped by structural identity (`expr_eq`), so `1` and `1.0` are
   distinct: `Gather[{1, 1.0}]` gives `{{1}, {1.0}}`.
-- Over an association, the entries are gathered by value into sub-associations
-  (keys preserved), matching `GatherBy[assoc, Identity]`.
-- Anything other than a list or association, and any arity other than 1, is
+- Anything other than a list (an association included), and any arity other than 1, is
   returned unevaluated.
 
 ## GatherBy
 Gathers the elements with equal `f[element]` into sublists, in first-appearance
-order (like `GroupBy` but returning the groups as a plain list of lists). Over an
-association it gathers the **entries** by `f[value]` into sub-associations (keys
-preserved), returned as a list — `GroupBy[assoc, f]` without the outer keys.
+order (like `GroupBy` but returning the groups as a plain list of lists). An
+association is left unevaluated: `Values[GroupBy[assoc, f]]` gives its entries
+gathered by `f[value]`.
 `GatherBy[list, {f1, f2, ...}]` gathers by `f1`, then each group by `f2`, and so
 on, giving a nested list (audit GatherBy#1).
 
@@ -521,7 +519,7 @@ on, giving a nested list (audit GatherBy#1).
 In[1]:= GatherBy[{1, 2, 3, 4, 5, 6}, EvenQ]
 Out[1]= {{1, 3, 5}, {2, 4, 6}}
 
-In[2]:= GatherBy[<|"a" -> 1, "b" -> 2, "c" -> 3, "d" -> 4|>, EvenQ]
+In[2]:= Values[GroupBy[<|"a" -> 1, "b" -> 2, "c" -> 3, "d" -> 4|>, EvenQ]]
 Out[2]= {<|"a" -> 1, "c" -> 3|>, <|"b" -> 2, "d" -> 4|>}
 ```
 
@@ -653,14 +651,13 @@ In[3]:= StandardDeviation[<|"a" -> 2, "b" -> 4, "c" -> 6|>]
 Out[3]= 2
 ```
 
-## Accumulate, Differences, Ratios, FoldList
-These windowed transforms act on the values but — unlike `Total` or `Fold`,
-which collapse — keep the association shape. `Accumulate[assoc]` gives the
+## Accumulate, Differences, Ratios
+These windowed transforms act on the values but — unlike `Total`,
+which collapses — keep the association shape. `Accumulate[assoc]` gives the
 running totals with every key retained; `Differences[assoc]` and `Ratios[assoc]`
 give the successive differences / ratios, keyed by the trailing key of each pair
-(so the leading key drops, `n` entries → `n - 1`); `FoldList[f, assoc]` pairs
-each key with the running result of `f` (`n → n`), the general form of
-`Accumulate`. All share one `assoc_rekey_over_values` mechanism.
+(so the leading key drops, `n` entries → `n - 1`). `Fold` and `FoldList` leave an
+association unevaluated; fold over `Values[assoc]`.
 
 ```mathematica
 In[1]:= Accumulate[<|"a" -> 1, "b" -> 2, "c" -> 3|>]
@@ -672,8 +669,8 @@ Out[2]= <|"b" -> 3, "c" -> 5|>
 In[3]:= Ratios[<|"a" -> 1, "b" -> 2, "c" -> 6|>]
 Out[3]= <|"b" -> 2, "c" -> 3|>
 
-In[4]:= FoldList[Times, <|"a" -> 2, "b" -> 3, "c" -> 4|>]
-Out[4]= <|"a" -> 2, "b" -> 6, "c" -> 24|>
+In[4]:= FoldList[Times, Values[<|"a" -> 2, "b" -> 3, "c" -> 4|>]]
+Out[4]= {2, 6, 24}
 ```
 
 ## Tally, Commonest
@@ -2040,9 +2037,14 @@ is; only `Normal` may, and `make check-linkedlist` checks every head against
 - **Identity.** `ll /. rules` that matches nothing is `ll` itself.
 - **Specifications.** A LinkedList of indices works in `Part` and `Extract`, a
   LinkedList of rules in `ReplaceAll`/`Replace`, of separators or patterns in
-  the string functions; a LinkedList used as a level, position or dimension
-  specification elsewhere (`Delete`, `Reverse[l, levels]`, `Array`,
-  `RotateLeft[l, {n}]`) is not supported.
+  the string functions, a LinkedList of atoms as the sequence of
+  `SequenceCases`/`SequencePosition`; a LinkedList used as a level, position or
+  dimension specification elsewhere (`Delete`, `Reverse[l, levels]`, `Array`,
+  `RotateLeft[l, {n}]`), or as a list of variables or equations (`Solve`,
+  `Reduce`, `SatisfiableQ`, `Collect`), is not supported and the call stays as
+  written (`PolynomialQ` and `Grad` do read one).
+- **Equality.** `ll == list` compares element by element, as two Lists do;
+  `ll === list` is `False`, since the heads differ.
 
 Not covered: matrix-only linear algebra (`Det`, `Inverse`, `Minors`, the
 decompositions), graphs, machine learning, plotting and images take Lists.

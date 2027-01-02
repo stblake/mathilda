@@ -22,6 +22,7 @@
 #include "pack.h"
 #include "print.h"
 #include "checked_int.h"
+#include "linkedlist.h"   /* LinkedList data, read from its slots */
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
@@ -44,9 +45,26 @@ static Expr* mx_fn2(const char* h, Expr* a, Expr* b) {
     return expr_new_function(expr_new_symbol(h), args, 2);
 }
 
+/* Data given as a List or a LinkedList, and its length. */
+static bool mx_is_seq(const Expr* e) { return mx_is_list(e) || e->type == EXPR_LINKEDLIST; }
+static size_t mx_len(const Expr* e) {
+    return e->type == EXPR_LINKEDLIST ? (size_t)ll_length(expr_linkedlist(e))
+                                      : e->data.function.arg_count;
+}
+
 /* Any inexact number among the leaves of e. */
 static bool mx_has_inexact(const Expr* e) {
     if (e->type == EXPR_REAL) return true;
+    if (e->type == EXPR_LINKEDLIST) {
+        LLKind kind = ll_kind(expr_linkedlist(e));
+        if (kind != LL_BOXED) return kind == LL_REAL || kind == LL_CPLX;
+        LLReader r;
+        ll_rd_open(e, &r);
+        bool any = false;
+        for (size_t i = 0; i < r.n && !any; i++) any = mx_has_inexact(ll_rd_at(&r, i));
+        ll_rd_close(&r);
+        return any;
+    }
 #ifdef USE_MPFR
     if (e->type == EXPR_MPFR) return true;
 #endif
@@ -58,6 +76,19 @@ static bool mx_has_inexact(const Expr* e) {
 
 /* A rectangular matrix: a nonempty List of Lists of one common length. */
 static bool mx_is_matrix(const Expr* e) {
+    if (e->type == EXPR_LINKEDLIST) {
+        LLReader r;
+        ll_rd_open(e, &r);
+        size_t w = 0;
+        bool ok = r.n > 0;
+        for (size_t i = 0; ok && i < r.n; i++) {
+            const Expr* row = ll_rd_at(&r, i);
+            ok = mx_is_seq(row) && (i == 0 || mx_len(row) == w);
+            if (ok) w = mx_len(row);
+        }
+        ll_rd_close(&r);
+        return ok && w > 0;
+    }
     if (!mx_is_list(e) || e->data.function.arg_count == 0) return false;
     size_t m = 0;
     for (size_t i = 0; i < e->data.function.arg_count; i++) {
@@ -91,9 +122,9 @@ Expr* builtin_geometricmean(Expr* res) {
         if (!l) return NULL;
         return mx_fn1(SYM_GeometricMean, l);
     }
-    if (!mx_is_list(x) || x->data.function.arg_count == 0) return NULL;
+    if (!mx_is_seq(x) || mx_len(x) == 0) return NULL;
     if (mx_is_matrix(x)) return mx_columnwise("GeometricMean", x);
-    size_t n = x->data.function.arg_count;
+    size_t n = mx_len(x);
     if (mx_has_inexact(x))
         return mx_fn1(SYM_Exp, mx_fn1(SYM_Mean, mx_fn1(SYM_Log, expr_copy(x))));
     Expr* prod = mx_fn2(SYM_Apply, expr_new_symbol(SYM_Times), expr_copy(x));
@@ -111,13 +142,25 @@ Expr* builtin_harmonicmean(Expr* res) {
         if (!l) return NULL;
         return mx_fn1(SYM_HarmonicMean, l);
     }
+    if (x->type == EXPR_NDARRAY) {
+        const double* d = (const double*)x->data.ndarray.data;
+        for (int64_t i = 0; i < x->data.ndarray.dims[0]; i++)
+            if (d[i] == 0.0) return expr_new_integer(0);
+    }
     if (x->type == EXPR_NDARRAY)
         return mx_fn2(SYM_Power, mx_fn1(SYM_Mean, mx_fn2(SYM_Power, expr_copy(x),
                                                            expr_new_integer(-1))),
                       expr_new_integer(-1));
-    if (!mx_is_list(x) || x->data.function.arg_count == 0) return NULL;
+    if (!mx_is_seq(x) || mx_len(x) == 0) return NULL;
     if (mx_is_matrix(x)) return mx_columnwise("HarmonicMean", x);
-    size_t n = x->data.function.arg_count;
+    size_t n = mx_len(x);
+    /* A zero element makes the mean 0; two of them would add two infinities. */
+    LLReader r;
+    ll_rd_open(x, &r);
+    bool zero = false;
+    for (size_t i = 0; i < n && !zero; i++) zero = expr_is_numeric_zero(ll_rd_at(&r, i));
+    ll_rd_close(&r);
+    if (zero) return expr_new_integer(0);
     Expr* recips = mx_fn2(SYM_Power, expr_copy(x), expr_new_integer(-1));
     Expr* tot = mx_fn1(SYM_Total, recips);
     return mx_fn2(SYM_Times, expr_new_integer((int64_t)n),
@@ -192,13 +235,21 @@ typedef struct {
     int64_t nb;
 } BcDim;
 
-/* The data: a boxed List (of numbers, or of k-tuples) or a packed buffer. */
+/* The data: a boxed List (of numbers, or of k-tuples), a LinkedList of them, or
+ * a packed buffer. */
 typedef struct {
+    LLReader* ll;                       /* LinkedList data, or NULL */
     const Expr* list;                   /* boxed, or NULL */
     const Expr* nd;                     /* EXPR_NDARRAY, or NULL */
     size_t n;                           /* number of points */
     size_t k;                           /* coordinates per point */
 } BcData;
+
+/* Point i of boxed data, borrowed. A typed slot's box lasts until the next call;
+ * it is a machine number, which BcVal keeps by value. */
+static const Expr* bc_point(const BcData* D, size_t i) {
+    return D->ll ? ll_rd_at(D->ll, i) : D->list->data.function.args[i];
+}
 
 /* Coordinate j of point i: its Expr (boxed data) or its machine value.
  * Returns false for a non-real coordinate (the point is not counted). */
@@ -216,8 +267,22 @@ static bool bc_get(const BcData* D, size_t i, size_t j, BcVal* v) {
         v->f = re;
         return true;
     }
-    const Expr* p = D->list->data.function.args[i];
-    if (D->k > 1) p = p->data.function.args[j];
+    const Expr* p = bc_point(D, i);
+    if (p->type == EXPR_LINKEDLIST) {             /* a point held as a LinkedList */
+        const LinkedList* pl = p->data.llist;
+        if (ll_kind(pl) == LL_I64) {
+            v->is_i = true;
+            ll_gather(pl, (int64_t)j, 1, &v->i);
+            v->f = (double)v->i;
+            return true;
+        }
+        if (ll_kind(pl) == LL_REAL) {
+            ll_gather(pl, (int64_t)j, 1, &v->f);
+            return isfinite(v->f);
+        }
+        p = ll_peek_boxed(pl, (int64_t)j);
+        if (!p) return false;                     /* complex slots */
+    } else if (D->k > 1) p = p->data.function.args[j];
     if (p->type == EXPR_INTEGER) { v->is_i = true; v->i = p->data.integer; v->f = (double)v->i; return true; }
     if (p->type == EXPR_REAL) { v->f = p->data.real; return isfinite(v->f); }
     if (!mx_real_value(p, &v->f)) return false;
@@ -225,11 +290,16 @@ static bool bc_get(const BcData* D, size_t i, size_t j, BcVal* v) {
     return true;
 }
 
+/* The length of a point given as a List or a LinkedList, 0 for anything else. */
+static size_t bc_point_len(const Expr* p) {
+    return p->type == EXPR_LINKEDLIST ? (size_t)ll_length(p->data.llist)
+         : mx_is_list(p) ? p->data.function.arg_count : 0;
+}
+
 /* Whether point i has the right shape (boxed k-dimensional data). */
 static bool bc_point_ok(const BcData* D, size_t i) {
     if (D->nd || D->k == 1) return true;
-    const Expr* p = D->list->data.function.args[i];
-    return mx_is_list(p) && p->data.function.arg_count == D->k;
+    return bc_point_len(bc_point(D, i)) == D->k;
 }
 
 /* The value as an Expr (owned). */
@@ -469,11 +539,11 @@ static Expr* bc_nest(const int64_t* cnt, const BcDim* dims, size_t k, size_t lev
  * non-real coordinate, and points outside the bins, are not counted.  A count
  * array of at least 100 cells with at most one in ten nonzero is returned as
  * a SparseArray, as the reference does.  Packed data is read off its buffer. */
-Expr* builtin_bincounts(Expr* res) {
+static Expr* bincounts_over(Expr* res, LLReader* ll) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
     Expr* data = res->data.function.args[0];
     size_t nspec = res->data.function.arg_count - 1;
-    BcData D = { NULL, NULL, 0, 1 };
+    BcData D = { ll, NULL, NULL, 0, 1 };
     size_t datadim;                                   /* 1 for a vector, else the tuple length */
     if (is_ndarray(data)) {
         int rank = data->data.ndarray.rank;
@@ -485,16 +555,15 @@ Expr* builtin_bincounts(Expr* res) {
         datadim = rank == 1 ? 1 : (size_t)data->data.ndarray.dims[1];
         D.k = datadim;
     } else {
-        if (!mx_is_list(data)) return NULL;
+        if (!ll && !mx_is_list(data)) return NULL;
         D.list = data;
-        D.n = data->data.function.arg_count;
+        D.n = ll ? ll->n : data->data.function.arg_count;
         datadim = 1;
-        if (D.n > 0 && mx_is_list(data->data.function.args[0])) {
-            datadim = data->data.function.args[0]->data.function.arg_count;
-            for (size_t i = 0; i < D.n; i++)
-                if (!mx_is_list(data->data.function.args[i]) ||
-                    data->data.function.args[i]->data.function.arg_count != datadim) return NULL;
+        if (D.n > 0 && mx_is_seq(bc_point(&D, 0))) {
+            datadim = bc_point_len(bc_point(&D, 0));
             if (datadim == 0) return NULL;
+            for (size_t i = 0; i < D.n; i++)
+                if (bc_point_len(bc_point(&D, i)) != datadim) return NULL;
         }
         D.k = datadim;
     }
@@ -551,6 +620,16 @@ Expr* builtin_bincounts(Expr* res) {
     return r;
 }
 
+Expr* builtin_bincounts(Expr* res) {
+    if (res->type != EXPR_FUNCTION || res->data.function.arg_count < 1) return NULL;
+    if (res->data.function.args[0]->type != EXPR_LINKEDLIST) return bincounts_over(res, NULL);
+    LLReader r;
+    ll_rd_open(res->data.function.args[0], &r);
+    Expr* out = bincounts_over(res, &r);
+    ll_rd_close(&r);
+    return out;
+}
+
 /* ---- VectorAngle ------------------------------------------------------------ */
 
 /* VectorAngle[u, v] = ArcCos[u . v / (Norm[u] Norm[v])], the angle between
@@ -561,11 +640,9 @@ Expr* builtin_vectorangle(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 2) return NULL;
     Expr* u = res->data.function.args[0];
     Expr* v = res->data.function.args[1];
-    if (!mx_is_list(u) || !mx_is_list(v) ||
-        u->data.function.arg_count != v->data.function.arg_count ||
-        u->data.function.arg_count == 0) return NULL;
-    Expr* nu = evaluate(mx_fn1(SYM_Norm, expr_copy(u)));
-    Expr* nvv = evaluate(mx_fn1(SYM_Norm, expr_copy(v)));
+    if (!mx_is_seq(u) || !mx_is_seq(v) || mx_len(u) != mx_len(v) || mx_len(u) == 0) return NULL;
+    Expr* nu = eval_and_free(mx_fn1(SYM_Norm, expr_copy(u)));
+    Expr* nvv = eval_and_free(mx_fn1(SYM_Norm, expr_copy(v)));
     bool zero = expr_is_numeric_zero(nu) || expr_is_numeric_zero(nvv);
     if (zero) { expr_free(nu); expr_free(nvv); return NULL; }
     if (mx_has_inexact(u) || mx_has_inexact(v)) {
@@ -580,7 +657,7 @@ Expr* builtin_vectorangle(Expr* res) {
         return mx_fn2(SYM_Times, expr_new_integer(2), mx_fn2(SYM_ArcTan, s, d));
     }
     Expr* dot = mx_fn2(SYM_Dot, expr_copy(u), mx_fn1(SYM_Conjugate, expr_copy(v)));
-    Expr* cosv = evaluate(mx_fn2(SYM_Times, dot, mx_fn2(SYM_Power,
+    Expr* cosv = eval_and_free(mx_fn2(SYM_Times, dot, mx_fn2(SYM_Power,
                      mx_fn2(SYM_Times, nu, nvv), expr_new_integer(-1))));
     if (cosv->type == EXPR_REAL) {
         double c = cosv->data.real;

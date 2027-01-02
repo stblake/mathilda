@@ -451,7 +451,7 @@ Expr* builtin_wiener_filter(Expr* res) {
     if (argc < 2 || argc > 3) return NULL;
     Expr* const* A = res->data.function.args;
     /* images are not handled here */
-    if (!is_list(A[0]) && A[0]->type != EXPR_NDARRAY) return NULL;
+    if (!is_list(A[0]) && A[0]->type != EXPR_NDARRAY && A[0]->type != EXPR_LINKEDLIST) return NULL;
     SigBuf xb;
     if (!sig_buf_ingest(A[0], SIG_ANYRANK | SIG_NONEMPTY, &xb)) return NULL;
     int64_t r[WF_MAX_RANK];

@@ -1117,11 +1117,10 @@ void test_nearest() {
         /* Non-List head follows RankedMin (sort.c:1014), not MinimalBy, which
          * accepts and preserves any head. */
         {"Nearest[f[1, 5], 3]", "Nearest[f[1, 5], 3]"},
-        /* A visible NDArray is never materialised by the transparency gate, so
-         * is_listq is the only guard against a silently truncated answer.
-         * Unevaluated is the correct conservative result. */
+        /* A visible NDArray is answered as the List of its elements
+         * (src/nd_gate.c); 3 is as far from 1 as from 5. */
         {"Nearest[NDArray[{1., 5., 10.}], 3.]",
-         "Nearest[NDArray[{1.0, 5.0, 10.0}], 3.0]"},
+         "{1.0, 5.0}"},
 
         /* A PACKED list, by contrast, is materialised on the way in because
          * Nearest is not on pack.c's AWARE list. */

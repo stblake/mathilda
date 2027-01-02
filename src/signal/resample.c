@@ -17,6 +17,7 @@
  *
  * The numeric heads treat a matrix as time x channels.
  */
+#include "linkedlist.h"
 #include "signal_internal.h"
 #include "sig_buf.h"
 #include "sig_design.h"
@@ -46,24 +47,54 @@ static bool is_list(const Expr* e) {
 
 #define RS_MAX_RANK 16
 
+/* A level held by a List or a LinkedList, its length, and element i (owned). */
+static bool is_seq(const Expr* e) { return is_list(e) || e->type == EXPR_LINKEDLIST; }
+static int64_t seq_len(const Expr* e) {
+    return e->type == EXPR_LINKEDLIST ? ll_length(e->data.llist) : (int64_t)e->data.function.arg_count;
+}
+static Expr* seq_get(const Expr* e, int64_t i) {
+    return e->type == EXPR_LINKEDLIST ? ll_get(e->data.llist, i) : expr_copy(e->data.function.args[i]);
+}
+
+/* A level of the answer under construction, in the container of `like`. */
+typedef struct { LinkedList* ll; Expr* list; size_t n; } SeqOut;
+static SeqOut seq_out(const Expr* like, int64_t n) {
+    SeqOut o = { NULL, NULL, 0 };
+    if (like->type == EXPR_LINKEDLIST) o.ll = ll_new();
+    else o.list = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)n);
+    return o;
+}
+static void seq_put(SeqOut* o, Expr* v) {
+    if (o->ll) ll_push_back(o->ll, v); else o->list->data.function.args[o->n++] = v;
+}
+static Expr* seq_done(SeqOut* o) { return o->ll ? expr_new_linkedlist(o->ll) : o->list; }
+
 /* Depth of a rectangular List (as ArrayDepth), and its dims. */
 static int list_depth(const Expr* e, int64_t* dims) {
     int r = 0;
-    const Expr* p = e;
-    while (is_list(p) && r < RS_MAX_RANK) {
-        dims[r++] = (int64_t)p->data.function.arg_count;
-        if (p->data.function.arg_count == 0) break;
-        p = p->data.function.args[0];
+    Expr* p = expr_copy((Expr*)e);
+    while (is_seq(p) && r < RS_MAX_RANK) {
+        dims[r] = seq_len(p);
+        if (dims[r++] == 0) break;
+        Expr* c = seq_get(p, 0);
+        expr_free(p);
+        p = c;
     }
+    expr_free(p);
     /* verify rectangularity level by level (cheap: compare child counts) */
     return r;
 }
 
 static bool rect_check(const Expr* e, int lvl, int rank, const int64_t* dims) {
     if (lvl == rank) return true;
-    if (!is_list(e) || (int64_t)e->data.function.arg_count != dims[lvl]) return false;
-    for (int64_t i = 0; i < dims[lvl]; i++)
-        if (!rect_check(e->data.function.args[i], lvl + 1, rank, dims)) return false;
+    if (!is_seq(e) || seq_len(e) != dims[lvl]) return false;
+    if (lvl + 1 == rank) return true;
+    for (int64_t i = 0; i < dims[lvl]; i++) {
+        Expr* c = seq_get(e, i);
+        bool ok = rect_check(c, lvl + 1, rank, dims);
+        expr_free(c);
+        if (!ok) return false;
+    }
     return true;
 }
 
@@ -88,13 +119,15 @@ static bool parse_steps(const Expr* e, int rank, int64_t* out, bool offsets) {
 
 static Expr* down_rec(const Expr* e, int lvl, int rank, const int64_t* n, const int64_t* k) {
     if (lvl == rank) return expr_copy((Expr*)e);
-    int64_t d = (int64_t)e->data.function.arg_count;
+    int64_t d = seq_len(e);
     int64_t cnt = (d >= k[lvl]) ? (d - k[lvl]) / n[lvl] + 1 : 0;
-    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)cnt);
-    for (int64_t j = 0; j < cnt; j++)
-        L->data.function.args[j] = down_rec(e->data.function.args[k[lvl] - 1 + j * n[lvl]],
-                                            lvl + 1, rank, n, k);
-    return L;
+    SeqOut o = seq_out(e, cnt);
+    for (int64_t j = 0; j < cnt; j++) {
+        Expr* c = seq_get(e, k[lvl] - 1 + j * n[lvl]);
+        seq_put(&o, down_rec(c, lvl + 1, rank, n, k));
+        expr_free(c);
+    }
+    return seq_done(&o);
 }
 
 /* A zero block of the given (upsampled) dims below level lvl. */
@@ -109,14 +142,16 @@ static Expr* zero_rec(int lvl, int rank, const int64_t* odims, bool inexact) {
 static Expr* up_rec(const Expr* e, int lvl, int rank, const int64_t* n, const int64_t* k,
                     const int64_t* odims, bool inexact) {
     if (lvl == rank) return expr_copy((Expr*)e);
-    int64_t d = (int64_t)e->data.function.arg_count;
-    Expr* L = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)(d * n[lvl]));
+    int64_t d = seq_len(e);
+    SeqOut o = seq_out(e, d * n[lvl]);
     for (int64_t i = 0; i < d; i++)
-        for (int64_t j = 0; j < n[lvl]; j++)
-            L->data.function.args[i * n[lvl] + j] = (j == k[lvl] - 1)
-                ? up_rec(e->data.function.args[i], lvl + 1, rank, n, k, odims, inexact)
-                : zero_rec(lvl + 1, rank, odims, inexact);
-    return L;
+        for (int64_t j = 0; j < n[lvl]; j++) {
+            if (j != k[lvl] - 1) { seq_put(&o, zero_rec(lvl + 1, rank, odims, inexact)); continue; }
+            Expr* c = seq_get(e, i);
+            seq_put(&o, up_rec(c, lvl + 1, rank, n, k, odims, inexact));
+            expr_free(c);
+        }
+    return seq_done(&o);
 }
 
 /* Every leaf an approximate number: then Upsample's zero is 0. */
@@ -126,8 +161,12 @@ static bool all_inexact(const Expr* e, int lvl, int rank) {
         Expr *re, *im;
         return is_complex((Expr*)e, &re, &im) && (re->type == EXPR_REAL || im->type == EXPR_REAL);
     }
-    for (size_t i = 0; i < e->data.function.arg_count; i++)
-        if (!all_inexact(e->data.function.args[i], lvl + 1, rank)) return false;
+    for (int64_t i = 0; i < seq_len(e); i++) {
+        Expr* c = seq_get(e, i);
+        bool ok = all_inexact(c, lvl + 1, rank);
+        expr_free(c);
+        if (!ok) return false;
+    }
     return true;
 }
 
@@ -202,7 +241,7 @@ static Expr* updown(Expr* res, bool up) {
         if (rank > RS_MAX_RANK) return NULL;
         for (int i = 0; i < rank; i++) dims[i] = x->data.ndarray.dims[i];
     } else {
-        if (!is_list(x)) return NULL;
+        if (!is_seq(x)) return NULL;
         rank = list_depth(x, dims);
         if (rank == 0) return NULL;
         /* the deepest rectangular depth */

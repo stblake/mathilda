@@ -11,6 +11,8 @@
 #include <string.h>
 #include <stdint.h>
 #include "piecewise.h"
+#include "ndstruct.h"
+#include "ndarray.h"
 #include "symtab.h"
 #include "eval.h"
 #include "arithmetic.h"
@@ -684,6 +686,17 @@ Expr* builtin_ramp(Expr* res) {
  * non-real argument, or one whose sign can't be certified on either side,
  * is left unevaluated.
  */
+/* A kernel declined this call over a buffer (three or more factors, or a jump
+ * point): the head is Listable, so answer on the elements.  A factor test on
+ * the buffer itself would read it as one number.  NULL: no buffer argument. */
+static Expr* product_over_buffer(const Expr* res) {
+    if (res->type != EXPR_FUNCTION) return NULL;
+    for (size_t i = 0; i < res->data.function.arg_count; i++)
+        if (is_ndarray(res->data.function.args[i]))
+            return ndstruct_delist_repack(res, res->data.function.args[i]);
+    return NULL;
+}
+
 static Expr* product_of_factors(Expr* res, Expr* (*factor)(Expr*));
 /* One factor of UnitBox: 1 inside the closed box [-1/2, 1/2], 0 outside, NULL
  * when undecided.  A machine Real goes to unitbox_machine_r. */
@@ -714,6 +727,8 @@ bool unitbox2_machine_i(int64_t x, int64_t y, int64_t* out) {
  * and every factor must be known.  UnitBox[] stays unevaluated. */
 Expr* builtin_unitbox(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
+    Expr* over = product_over_buffer(res);
+    if (over) return over;
     size_t n = res->data.function.arg_count;
     if (n == 0) return NULL;
     if (n == 1) return unitbox_factor(res->data.function.args[0]);
@@ -970,6 +985,8 @@ static Expr* product_of_factors(Expr* res, Expr* (*factor)(Expr*)) {
  * products of the one-argument ones.
  */
 Expr* builtin_unittriangle(Expr* res) {
+    Expr* over = product_over_buffer(res);
+    if (over) return over;
     Expr* m = machine_product(res, false);
     return m ? m : product_of_factors(res, unittriangle_factor);
 }
@@ -982,6 +999,8 @@ Expr* builtin_heavisidelambda(Expr* res) { return builtin_unittriangle(res); }
  * there).  Always the exact Integer 0 or 1; multi-argument forms are products.
  */
 Expr* builtin_heavisidepi(Expr* res) {
+    Expr* over = product_over_buffer(res);
+    if (over) return over;
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count > 0) {
         Expr* m = machine_product(res, true);
         if (m) return m;

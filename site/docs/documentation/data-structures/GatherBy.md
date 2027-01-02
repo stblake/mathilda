@@ -19,7 +19,7 @@ Every input below was run against the current Mathilda build and its output reco
 In[1]:= GatherBy[{1, 2, 3, 4, 5, 6}, EvenQ]
 Out[1]= {{1, 3, 5}, {2, 4, 6}}
 
-In[2]:= GatherBy[<|"a" -> 1, "b" -> 2, "c" -> 3, "d" -> 4|>, EvenQ]
+In[2]:= Values[GroupBy[<|"a" -> 1, "b" -> 2, "c" -> 3, "d" -> 4|>, EvenQ]]
 Out[2]= {<|"a" -> 1, "c" -> 3|>, <|"b" -> 2, "d" -> 4|>}
 ```
 

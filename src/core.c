@@ -16,6 +16,7 @@
 #include "settings.h"
 #include "pvec_ops.h"
 #include "core.h"
+#include "nd_gate.h"
 #include "linkedlist.h"
 #include "default_helper.h"   /* builtin_default */
 #include "linkedlist_seq.h"   /* LLSeq: ComposeList over a LinkedList */
@@ -1627,6 +1628,7 @@ void core_init(void) {
         if (d) d->eval_pure = 1;
     }
     tc_register_unwind_counter(eval_builtin_depth_counter());
+    tc_register_unwind_counter(nd_gate_depth_counter());
     tc_register_unwind_counter(eval_c_deny_counter());
     tc_register_unwind_counter(eval_loop_depth_counter());
 #ifdef USE_MPFR

@@ -11,7 +11,7 @@ static void test_gatherby_nested(void) {
                "GatherBy[Range[24], {EvenQ, Mod[#, 3] &, Mod[#, 4] &}] === "
                "Map[GatherBy[#, Mod[#, 4] &] &, GatherBy[Range[24], {EvenQ, Mod[#, 3] &}], {2}]");
     audit_chk("GatherBy#1", "GatherBy[{}, {EvenQ, OddQ}]", "{}");
-    audit_chk("GatherBy#1", "GatherBy[<|a -> 1, b -> 2, c -> 3|>, {OddQ}]", "{<|a -> 1, c -> 3|>, <|b -> 2|>}");
+    audit_chk("GatherBy#1", "GatherBy[<|a -> 1, b -> 2, c -> 3|>, {OddQ}]", "GatherBy[<|a -> 1, b -> 2, c -> 3|>, {OddQ}]");
     /* the single-function form is unchanged */
     audit_chk("GatherBy#1", "GatherBy[Range[6], EvenQ]", "{{1, 3, 5}, {2, 4, 6}}");
 }

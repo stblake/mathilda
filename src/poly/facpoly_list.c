@@ -328,6 +328,9 @@ static Expr* builtin_factorlist_core(Expr* res, bool split_powers) {
      * combination is one (unfactored) factor of itself. */
     {
         Expr* a0 = res->data.function.args[0];
+        if (a0->type == EXPR_LINKEDLIST)
+            return expr_new_function(expr_new_symbol(SYM_List),
+                (Expr*[]){ mk_list2(mk_int(1), mk_int(1)), mk_list2(expr_copy(a0), mk_int(1)) }, 2);
         if (a0->type == EXPR_FUNCTION && a0->data.function.head->type == EXPR_SYMBOL) {
             const char* h = a0->data.function.head->data.symbol.name;
             if (h == SYM_List || h == SYM_Equal || h == SYM_Unequal || h == SYM_Less
@@ -498,6 +501,9 @@ Expr* builtin_factorsquarefreelist(Expr* res) {
     if (!factor_options_valid(res, "FactorSquareFreeList", 1)) return NULL;
     {
         Expr* a0 = res->data.function.args[0];
+        if (a0->type == EXPR_LINKEDLIST)
+            return expr_new_function(expr_new_symbol(SYM_List),
+                (Expr*[]){ mk_list2(mk_int(1), mk_int(1)), mk_list2(expr_copy(a0), mk_int(1)) }, 2);
         if (a0->type == EXPR_FUNCTION && a0->data.function.head->type == EXPR_SYMBOL) {
             const char* h = a0->data.function.head->data.symbol.name;
             if (h == SYM_List || h == SYM_Equal || h == SYM_Unequal || h == SYM_Less

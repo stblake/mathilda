@@ -6,6 +6,9 @@
  * branches; see sparse.h for the representation.
  */
 
+#include "assoc_gate.h"
+#include "nd_gate.h"
+#include "linkedlist_gate.h"
 #include "sparse.h"
 #include "sparse_internal.h"
 #include "sparse_la.h"
@@ -586,6 +589,9 @@ void sparse_init(void) {
     symtab_get_def(SYM_Band)->attributes |= ATTR_PROTECTED;
 
     sparse_gate_init();
+    assoc_gate_init();
+    nd_gate_init();
+    ll_gate_init();
     sparse_reduce_init();
     sparse_struct_init();
     sparse_dot_init();

@@ -277,6 +277,8 @@ enum {
     SPG_RESPARSE = 2,     /* ... and an array answer comes back sparse */
     SPG_ROWS     = 3,     /* replace the array by the List of its level-1 parts */
     SPG_MAP      = 4,     /* SPG_ROWS for rank >= 2; SPG_RESPARSE for a vector */
+    SPG_NESTED   = 5,     /* the head reads an array itself; arrays INSIDE a List
+                           * argument ({s1, s2}) are answered as their Normals */
     SPG_MODE_MASK = 0x0f,
     SPG_NATIVE   = 0x10,  /* the builtin handles sparse itself; gate on decline */
     SPG_DEEP     = 0x20,  /* also convert arrays inside List arguments (2 levels) */

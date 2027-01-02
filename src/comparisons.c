@@ -4,6 +4,7 @@
  * Implements structural comparison functions similar to the Wolfram Language.
  */
 
+#include "linkedlist.h"
 #include "ndarray.h"
 #include "comparisons.h"
 #include "symtab.h"
@@ -1367,9 +1368,36 @@ static bool cmp_is_boolean_constant(const Expr* e) {
            (e->data.symbol.name == SYM_True || e->data.symbol.name == SYM_False);
 }
 
+static int equal_pair_decide(Expr* a, Expr* b);
+
+/* A LinkedList against a List (packed or not) or another LinkedList, element by
+ * element as two Lists compare; ASSOC_EQ_NA for any other pair. */
+static int linked_equal_verdict(Expr* a, Expr* b) {
+    if (a->type != EXPR_LINKEDLIST && b->type != EXPR_LINKEDLIST) return ASSOC_EQ_NA;
+    Expr* other = a->type == EXPR_LINKEDLIST ? b : a;
+    Expr* plain = is_packed_list(other) ? ndarray_to_nested_list(other) : NULL;
+    LLReader x, y;
+    int v = ASSOC_EQ_NA;
+    if (ll_rd_open(a->type == EXPR_LINKEDLIST ? a : b, &x)) {
+        if (ll_rd_open(plain ? plain : other, &y)) {
+            v = x.n == y.n ? ASSOC_EQ_TRUE : ASSOC_EQ_FALSE;
+            for (size_t i = 0; i < x.n && v != ASSOC_EQ_FALSE; i++) {
+                int e = equal_pair_decide(ll_rd_at(&x, i), ll_rd_at(&y, i));
+                if (e != ASSOC_EQ_TRUE) v = e;
+            }
+            ll_rd_close(&y);
+        }
+        ll_rd_close(&x);
+    }
+    expr_free(plain);
+    return v;
+}
+
 static int equal_pair_decide(Expr* a, Expr* b) {
     if (is_nan_operand(a) || is_nan_operand(b)) return ASSOC_EQ_FALSE;
     if (expr_eq(a, b)) return ASSOC_EQ_TRUE;
+    int lv = linked_equal_verdict(a, b);
+    if (lv != ASSOC_EQ_NA) return lv;
     if (cmp_is_boolean_constant(a) && cmp_is_boolean_constant(b)) return ASSOC_EQ_FALSE;
     int av;
     if ((av = cmp_surrogate_equal(a, b)) != ASSOC_EQ_NA) return av;

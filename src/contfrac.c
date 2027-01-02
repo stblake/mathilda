@@ -45,8 +45,8 @@
  * Attributes: Listable, Protected.
  */
 
-#include "expr.h"
 #include "linkedlist.h"
+#include "expr.h"
 #include "symtab.h"
 #include "eval.h"
 #include "attr.h"
@@ -1012,27 +1012,23 @@ static Expr* fcf_terms(const Expr* seq, size_t n) {
 /* The terms of a continued fraction as a plain List (a packed buffer is
  * materialised), or NULL when e is not a flat list -- a periodic expansion
  * {a0, {block}} has no finite list of convergents. */
-static Expr* conv_terms(Expr* e) {
-    Expr* l = (e->type == EXPR_NDARRAY) ? pack_unpack(e) : expr_copy(e);
-    if (!l || l->type != EXPR_FUNCTION || l->data.function.head->type != EXPR_SYMBOL ||
-        l->data.function.head->data.symbol.name != SYM_List) {
-        if (l) expr_free(l);
+static Expr* conv_terms(Expr* e, LLReader* l) {
+    Expr* own = (e->type == EXPR_NDARRAY) ? pack_unpack(e) : expr_copy(e);
+    if (!own || !ll_rd_open(own, l)) {
+        expr_free(own);
         return NULL;
     }
-    for (size_t i = 0; i < l->data.function.arg_count; i++) {
-        const Expr* t = l->data.function.args[i];
-        if (t->type == EXPR_FUNCTION && t->data.function.head->type == EXPR_SYMBOL &&
-            t->data.function.head->data.symbol.name == SYM_List) { expr_free(l); return NULL; }
-    }
-    return l;
+    for (size_t i = 0; i < l->n; i++)
+        if (ll_is_seq(ll_rd_at(l, i))) { ll_rd_close(l); expr_free(own); return NULL; }
+    return own;
 }
 
 /* p_k / q_k from p_k = a_k p_{k-1} + p_{k-2}, q_k = a_k q_{k-1} + q_{k-2},
  * with (p_{-1}, q_{-1}) = (1, 0) and (p_{-2}, q_{-2}) = (0, 1).  Integer
  * terms run in GMP; NULL when a denominator vanishes (the generic path then
  * says so). */
-static Expr* conv_integer(const Expr* l) {
-    size_t n = l->data.function.arg_count;
+static Expr* conv_integer(LLReader* l) {
+    size_t n = l->n;
     mpz_t p0, p1, q0, q1, a, t;
     mpz_inits(p1, q0, a, t, (mpz_ptr)0);
     mpz_init_set_ui(p0, 1);          /* p_{k-1} */
@@ -1042,7 +1038,7 @@ static Expr* conv_integer(const Expr* l) {
     Expr** out = malloc(sizeof(Expr*) * (n ? n : 1));
     size_t k = 0;
     for (; k < n; k++) {
-        expr_set_mpz(l->data.function.args[k], a);
+        expr_set_mpz(ll_rd_at(l, k), a);
         mpz_mul(t, a, p0); mpz_add(t, t, p1); mpz_swap(p1, p0); mpz_swap(p0, t);
         mpz_mul(t, a, q0); mpz_add(t, t, q1); mpz_swap(q1, q0); mpz_swap(q0, t);
         if (mpz_sgn(q0) == 0) break;
@@ -1069,13 +1065,13 @@ static Expr* conv_integer(const Expr* l) {
 
 /* Any other terms (rationals, symbols): the same recurrences in the
  * evaluator, numerator and denominator expanded, each convergent p/q. */
-static Expr* conv_generic(const Expr* l) {
-    size_t n = l->data.function.arg_count;
+static Expr* conv_generic(LLReader* l) {
+    size_t n = l->n;
     Expr *p0 = expr_new_integer(1), *p1 = expr_new_integer(0);   /* p_{k-1}, p_{k-2} */
     Expr *q0 = expr_new_integer(0), *q1 = expr_new_integer(1);
     Expr** out = malloc(sizeof(Expr*) * (n ? n : 1));
     for (size_t k = 0; k < n; k++) {
-        Expr* a = l->data.function.args[k];
+        Expr* a = ll_rd_at(l, k);
         Expr* pa = expr_new_function(expr_new_symbol(SYM_Plus), (Expr*[]){
             expr_new_function(expr_new_symbol(SYM_Times), (Expr*[]){ expr_copy(a), expr_copy(p0) }, 2),
             expr_copy(p1) }, 2);
@@ -1105,12 +1101,12 @@ Expr* builtin_convergents(Expr* res) {
     if (ac == 2) {
         Expr* nn = res->data.function.args[1];
         if (nn->type != EXPR_INTEGER || nn->data.integer <= 0) return NULL;
-        bool is_list = x->type == EXPR_NDARRAY ||
+        bool is_list = x->type == EXPR_NDARRAY || x->type == EXPR_LINKEDLIST ||
             (x->type == EXPR_FUNCTION && x->data.function.head->type == EXPR_SYMBOL &&
              x->data.function.head->data.symbol.name == SYM_List);
         Expr* a[2] = { expr_copy(x), expr_copy(nn) };
         src = eval_and_free(expr_new_function(expr_new_symbol(is_list ? "Take" : SYM_ContinuedFraction), a, 2));
-    } else if (x->type == EXPR_NDARRAY ||
+    } else if (x->type == EXPR_NDARRAY || x->type == EXPR_LINKEDLIST ||
                (x->type == EXPR_FUNCTION && x->data.function.head->type == EXPR_SYMBOL &&
                 x->data.function.head->data.symbol.name == SYM_List)) {
         src = expr_copy(x);
@@ -1118,15 +1114,16 @@ Expr* builtin_convergents(Expr* res) {
         Expr* a[1] = { expr_copy(x) };
         src = eval_and_free(expr_new_function(expr_new_symbol(SYM_ContinuedFraction), a, 1));
     }
-    Expr* l = src ? conv_terms(src) : NULL;
+    LLReader l;
+    Expr* own = src ? conv_terms(src, &l) : NULL;
     if (src) expr_free(src);
-    if (!l) return NULL;
+    if (!own) return NULL;
     bool ints = true;
-    for (size_t i = 0; i < l->data.function.arg_count && ints; i++)
-        ints = expr_is_integer_like(l->data.function.args[i]);
-    Expr* r = ints ? conv_integer(l) : NULL;
-    if (!r) r = conv_generic(l);
-    expr_free(l);
+    for (size_t i = 0; i < l.n && ints; i++) ints = expr_is_integer_like(ll_rd_at(&l, i));
+    Expr* r = ints ? conv_integer(&l) : NULL;
+    if (!r) r = conv_generic(&l);
+    ll_rd_close(&l);
+    expr_free(own);
     return r;
 }
 

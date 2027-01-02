@@ -292,7 +292,7 @@ static void diag_note(const Expr* head) {
 Expr* sp_gate(const Expr* call, int mode_bits, bool* rest) {
     *rest = false;
     int mode = mode_bits & SPG_MODE_MASK;
-    int depth = (mode_bits & SPG_DEEP) ? 2 : 0;
+    int depth = (mode_bits & SPG_DEEP) || mode == SPG_NESTED ? 2 : 0;
     size_t n = call->data.function.arg_count;
     /* Map over a vector: densify, map, and re-sparsify; over a matrix: rows. */
     const Expr* map_vec = NULL;
@@ -305,6 +305,7 @@ Expr* sp_gate(const Expr* call, int mode_bits, bool* rest) {
     bool refused = false, fail = false;
     Expr** args = NULL;
     for (size_t i = 0; i < n; i++) {
+        if (mode == SPG_NESTED && call->data.function.args[i]->type == EXPR_SPARSE) continue;
         Expr* r = gate_arg(call->data.function.args[i], mode, depth, &refused, &fail);
         if (refused || fail) { expr_free(r); break; }
         if (!r) continue;
@@ -427,6 +428,14 @@ static const char* const GATE_DENSE[] = {
     "NMinimize", "NMaximize", "FindMinimum", "FindMaximum",
     /* a graph from its adjacency matrix: the entries are what count */
     "AdjacencyGraph", "GraphPlot",
+    /* signals, sequences and string data held in an array */
+    "AbsoluteCorrelationFunction", "CorrelationFunction", "CovarianceFunction",
+    "FindPeaks", "PeakDetect", "PeriodogramArray", "ShortTimeFourier",
+    "Dilation", "Erosion", "LatticeReduce", "FindIntegerNullVector",
+    "LearnDistribution", "LengthWhile", "SequenceCases", "SequencePosition",
+    "MaximalBy", "MinimalBy", "FromCharacterCode", "StringJoin", "VectorAngle",
+    "GeometricMean", "HarmonicMean", "Tuples", "KeyExistsQ", "QuotientRemainder",
+    "ReIm", "BinCounts",
     NULL
 };
 
@@ -445,7 +454,9 @@ static const char* const GATE_RESPARSE[] = {
     /* order-only rearrangements: answered on Normal[s], kept sparse */
     "Sort", "SortBy", "ReverseSort",
     /* an array of polynomials is an array of answers */
-    "HornerForm",
+    "HornerForm", "ArrayResample", "Downsample", "Upsample", "ComplexExpand",
+    "BooleanMinimize", "TakeWhile", "Indexed",
+    "PossibleZeroQ", "SawtoothWave", "SquareWave", "TriangleWave",
     NULL
 };
 
@@ -467,6 +478,26 @@ void sparse_gate_init(void) {
     /* Arrays nested in a List argument: Flatten[{s, s}]. (Thread reads the
      * arrays inside its f[...] itself, funcprog.c.) */
     symtab_set_sparse_mode("Flatten", SPG_RESPARSE | SPG_DEEP);
+    /* A matrix given as a List of sparse rows, {s1, s2}. */
+    static const char* const ROWS_DENSE[] = {
+        "Covariance", "Correlation", "Median", "Quartiles", "MeanDeviation",
+        "MedianDeviation", "InterquartileRange", "GeometricMean", "HarmonicMean",
+        "Kurtosis", "Skewness", "Norm", "Tr", "Det", "Inverse", "LinearSolve",
+        "LeastSquares", "MatrixRank", "NullSpace", "RowReduce", "LUDecomposition",
+        "QRDecomposition", "SingularValueDecomposition", "SingularValueList",
+        "HermiteDecomposition", "PseudoInverse", "Minors", "Orthogonalize",
+        "PrincipalComponents", "LatticeReduce", "Fourier", "InverseFourier",
+        "FourierDCT", "FourierDST", "CoefficientArrays", "Tuples", "StringJoin",
+        "FromCharacterCode", "ReIm", NULL };
+    for (const char* const* p = ROWS_DENSE; *p; p++)
+        symtab_set_sparse_mode(*p, symtab_get_def(*p)->sparse_mode | SPG_DENSE | SPG_DEEP);
+    /* These read an array themselves, and only {s1, s2} needs its rows. */
+    static const char* const NESTED[] = {
+        "MatrixQ", "VectorQ", "Dimensions", "ArrayRules", NULL };
+    for (const char* const* p = NESTED; *p; p++) symtab_set_sparse_mode(*p, SPG_NESTED);
+    symtab_set_sparse_mode("Transpose", SPG_RESPARSE | SPG_DEEP);
+    symtab_set_sparse_mode("ConjugateTranspose", SPG_RESPARSE | SPG_DEEP);
+    symtab_set_sparse_mode("Diagonal", SPG_RESPARSE | SPG_DEEP);
     symtab_set_sparse_mode("Join", SPG_RESPARSE | SPG_ALLARR);
     symtab_set_sparse_mode("Map", SPG_MAP);
     symtab_set_sparse_mode("MapThread", SPG_ROWS | SPG_DEEP);

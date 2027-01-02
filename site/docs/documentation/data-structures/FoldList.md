@@ -40,8 +40,8 @@ Out[2]= <|"b" -> 3, "c" -> 5|>
 In[3]:= Ratios[<|"a" -> 1, "b" -> 2, "c" -> 6|>]
 Out[3]= <|"b" -> 2, "c" -> 3|>
 
-In[4]:= FoldList[Times, <|"a" -> 2, "b" -> 3, "c" -> 4|>]
-Out[4]= <|"a" -> 2, "b" -> 6, "c" -> 24|>
+In[4]:= FoldList[Times, Values[<|"a" -> 2, "b" -> 3, "c" -> 4|>]]
+Out[4]= {2, 6, 24}
 ```
 
 ### Applications (4)

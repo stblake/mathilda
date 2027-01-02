@@ -31,6 +31,7 @@
 #include "message.h"
 #include "print.h"
 #include "ndarray.h"
+#include "linkedlist.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -51,6 +52,7 @@ static void indexed_msg(const char* tag, const char* fmt, const Expr* a) {
  * progress returns the remainder, whose own evaluation reports it). */
 static Expr* indexed_part(const Expr* cur, const Expr* k, bool say) {
     int64_t len = is_packed_list(cur) ? cur->data.ndarray.dims[0]
+                : cur->type == EXPR_LINKEDLIST ? ll_length(cur->data.llist)
                                       : (int64_t)cur->data.function.arg_count;
     int64_t i = k->type == EXPR_INTEGER ? k->data.integer : 0;
     if (k->type != EXPR_INTEGER || i == 0 || i > len || -i > len) {
@@ -67,6 +69,7 @@ static Expr* indexed_part(const Expr* cur, const Expr* k, bool say) {
         Expr* idx = (Expr*)k;
         return ndarray_part(cur, &idx, 1, &degrade);
     }
+    if (cur->type == EXPR_LINKEDLIST) return ll_get(cur->data.llist, i > 0 ? i - 1 : len + i);
     return expr_copy(cur->data.function.args[i > 0 ? i - 1 : len + i]);
 }
 
@@ -90,7 +93,8 @@ Expr* builtin_indexed(Expr* res) {
     /* Walk the integer indices while the value is a List. */
     Expr* cur = expr_copy(base);
     size_t used = 0;
-    while (used < n && (head_is_sym(cur, SYM_List) || is_packed_list(cur))) {
+    while (used < n && (head_is_sym(cur, SYM_List) || is_packed_list(cur) ||
+                        cur->type == EXPR_LINKEDLIST)) {
         Expr* k = idx[used];
         bool numeric = k->type == EXPR_INTEGER || k->type == EXPR_BIGINT || k->type == EXPR_REAL ||
 #ifdef USE_MPFR

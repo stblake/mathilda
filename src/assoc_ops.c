@@ -1229,6 +1229,19 @@ static Expr* ops_lookup(Expr* res) {
         free(s);
         return NULL;
     }
+    /* Lookup is HoldAll, so a literal list arrives unevaluated: in
+     * Lookup[{a, b}, k] the elements are judged by their values. */
+    if (argc >= 2 && argc <= 3 && is_list(ARG(res, 0)) && ARGC(ARG(res, 0)) > 0) {
+        Expr* v = evaluate(ARG(res, 0));
+        if (!expr_eq(v, ARG(res, 0))) {
+            Expr* la[3] = { v, expr_copy(ARG(res, 1)), argc == 3 ? expr_copy(ARG(res, 2)) : NULL };
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), la, argc);
+            Expr* out = ops_lookup(call);
+            expr_free(call);
+            return out;
+        }
+        expr_free(v);
+    }
     if (argc >= 2 && argc <= 3 && is_list(ARG(res, 0)) && ARGC(ARG(res, 0)) > 0) {
         Expr* lst = ARG(res, 0);
         bool any_nonrule = false, bad = false;

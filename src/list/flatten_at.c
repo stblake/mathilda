@@ -5,6 +5,7 @@
 #include "message.h"
 #include "sym_intern.h"   /* intern_symbol: the splice marker */
 #include "assoc.h"        /* is_association */
+#include "linkedlist.h"
 
 /*
  * FlattenAt[list, n]                     splice element n into its parent.
@@ -41,12 +42,65 @@ static const char* flatten_at_marker(void) {
     return m;
 }
 
+/* The marker of a LinkedList to be spliced: it holds the list itself, whose
+ * elements go to the parent slot by slot. */
+static const char* flatten_at_marker_ll(void) {
+    static const char* m = NULL;
+    if (!m) m = intern_symbol("FlattenAt`Private`spliceLinked");
+    return m;
+}
+
+static bool flatten_at_is_marker(const Expr* e) {
+    return head_is(e, flatten_at_marker()) || head_is(e, flatten_at_marker_ll());
+}
+
+static size_t flatten_at_marked_len(const Expr* m) {
+    return head_is(m, flatten_at_marker_ll())
+        ? (size_t)ll_length(expr_linkedlist(m->data.function.args[0]))
+        : m->data.function.arg_count;
+}
+
+/* Element j of a marker, owned. */
+static Expr* flatten_at_marked_get(const Expr* m, size_t j) {
+    return head_is(m, flatten_at_marker_ll())
+        ? ll_get(expr_linkedlist(m->data.function.args[0]), (int64_t)j)
+        : expr_copy(m->data.function.args[j]);
+}
+
+static Expr* flatten_at_splice(Expr* e);
+
+/* A LinkedList parent: only boxed slots can hold a marker. */
+static Expr* flatten_at_splice_ll(Expr* e) {
+    if (ll_kind(expr_linkedlist(e)) != LL_BOXED) return e;
+    LLReader r;
+    ll_rd_open(e, &r);
+    LinkedList* out = ll_new();
+    bool changed = false;
+    for (size_t i = 0; i < r.n; i++) {
+        const Expr* a = ll_rd_at(&r, i);
+        Expr* k = flatten_at_splice(expr_copy((Expr*)a));
+        if (k != a) changed = true;
+        if (flatten_at_is_marker(k)) {
+            changed = true;
+            size_t m = flatten_at_marked_len(k);
+            for (size_t j = 0; j < m; j++) ll_push_back(out, flatten_at_marked_get(k, j));
+            expr_free(k);
+        } else {
+            ll_push_back(out, k);
+        }
+    }
+    ll_rd_close(&r);
+    if (!changed) { ll_release(out); return e; }
+    expr_free(e);
+    return expr_new_linkedlist(out);
+}
+
 /* Splice every marker node of `e` (owned) into its parent's arguments.  A
  * subtree with no marker is handed back as it is, so only the paths the walk
  * rebuilt are rebuilt again. */
 static Expr* flatten_at_splice(Expr* e) {
-    if (!e || e->type != EXPR_FUNCTION) return e;
-    const char* mk = flatten_at_marker();
+    if (e && e->type == EXPR_LINKEDLIST) return flatten_at_splice_ll(e);
+    if (!e || e->type != EXPR_FUNCTION || head_is(e, flatten_at_marker_ll())) return e;
     size_t n = e->data.function.arg_count;
     Expr** kids = malloc(sizeof(Expr*) * (n ? n : 1));
     bool changed = false;
@@ -55,7 +109,7 @@ static Expr* flatten_at_splice(Expr* e) {
         Expr* a = e->data.function.args[i];
         kids[i] = flatten_at_splice(expr_copy(a));
         if (kids[i] != a) changed = true;
-        if (head_is(kids[i], mk)) { changed = true; total += kids[i]->data.function.arg_count; }
+        if (flatten_at_is_marker(kids[i])) { changed = true; total += flatten_at_marked_len(kids[i]); }
         else total++;
     }
     if (!changed) {
@@ -66,9 +120,9 @@ static Expr* flatten_at_splice(Expr* e) {
     Expr** out = malloc(sizeof(Expr*) * (total ? total : 1));
     size_t k = 0;
     for (size_t i = 0; i < n; i++) {
-        if (head_is(kids[i], mk)) {
-            for (size_t j = 0; j < kids[i]->data.function.arg_count; j++)
-                out[k++] = expr_copy(kids[i]->data.function.args[j]);
+        if (flatten_at_is_marker(kids[i])) {
+            size_t m = flatten_at_marked_len(kids[i]);
+            for (size_t j = 0; j < m; j++) out[k++] = flatten_at_marked_get(kids[i], j);
             expr_free(kids[i]);
         } else {
             out[k++] = kids[i];
@@ -85,7 +139,7 @@ static Expr* flatten_at_splice(Expr* e) {
  * root itself was addressed. */
 static Expr* flatten_at_finish(Expr* walked, Expr* res) {
     if (!walked) return NULL;
-    if (head_is(walked, flatten_at_marker())) {
+    if (flatten_at_is_marker(walked)) {
         char* cs = expr_to_string(res);
         mth_message("FlattenAt", "psl", "Position {} in %s names the whole expression, "
                     "which has no parent to be flattened into.", cs ? cs : "");
@@ -115,6 +169,9 @@ static bool flatten_at_atomic(const Expr* e) {
  * node is newly owned, per the PartLeafFn contract. */
 static Expr* flatten_at_leaf(void* ctx, Expr* leaf) {
     (void)ctx;
+    if (leaf->type == EXPR_LINKEDLIST)
+        return expr_new_function(expr_new_symbol(flatten_at_marker_ll()),
+                                 (Expr*[]){ expr_copy(leaf) }, 1);
     if (flatten_at_atomic(leaf)) return expr_copy(leaf);
 
     size_t n = leaf->data.function.arg_count;

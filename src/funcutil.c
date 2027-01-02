@@ -11,6 +11,7 @@
  * expr_new_function + evaluate, exactly as Fold and Nest apply it, so a pure
  * function, a symbol with DownValues or a builtin all behave the same. */
 
+#include "common.h"
 #include "funcutil.h"
 #include "expr.h"
 #include "eval.h"
@@ -19,6 +20,7 @@
 #include "sym_names.h"
 #include "message.h"
 #include "print.h"
+#include "linkedlist_seq.h"   /* one reader over a List or a LinkedList */
 #include <stdlib.h>
 #include <string.h>
 
@@ -183,12 +185,41 @@ Expr* builtin_blockmap(Expr* res) {
 
 /* Does the sublist list[i .. i+len) match patt (a List pattern)?  The match is
  * MatchQ's, through the evaluator, so conditions and pattern tests apply. */
-static bool fu_seq_match(Expr* list, size_t i, size_t len, Expr* patt) {
+/* The matched window is a List, whatever holds the data: that is what the
+ * pattern {x_, y_} describes. */
+static Expr* fu_sublist(LLSeq* q, size_t i, size_t len) {
     Expr** items = malloc(sizeof(Expr*) * (len ? len : 1));
-    for (size_t k = 0; k < len; k++) items[k] = expr_copy(list->data.function.args[i + k]);
+    for (size_t k = 0; k < len; k++) items[k] = expr_copy(llq_peek(q, i + k));
     Expr* sub = fu_list(items, len);
     free(items);
-    Expr* ma[2] = { sub, expr_copy(patt) };
+    return sub;
+}
+
+/* A LinkedList given as the sequence pattern: usable when each element is an
+ * atom, so that it stands for itself and is compared in place. Any other
+ * element could be a pattern, whose names bind across the whole sequence. */
+static bool fu_patt_usable(const Expr* p) {
+    if (p->type != EXPR_LINKEDLIST) return true;
+    LLReader r;
+    ll_rd_open(p, &r);
+    bool ok = true;
+    for (size_t i = 0; i < r.n && ok; i++) ok = expr_is_plain_atom(ll_rd_at(&r, i));
+    ll_rd_close(&r);
+    return ok;
+}
+
+static bool fu_seq_match(LLSeq* q, size_t i, size_t len, Expr* patt) {
+    if (patt->type == EXPR_LINKEDLIST) {
+        const LinkedList* pl = patt->data.llist;
+        bool same = (size_t)ll_length(pl) == len;
+        for (size_t k = 0; k < len && same; k++) {
+            Expr* e = ll_get(pl, (int64_t)k);
+            same = expr_eq(e, llq_peek(q, i + k));
+            expr_free(e);
+        }
+        return same;
+    }
+    Expr* ma[2] = { fu_sublist(q, i, len), expr_copy(patt) };
     Expr* call = expr_new_function(expr_new_symbol(SYM_MatchQ), ma, 2);
     Expr* r = evaluate(call);
     expr_free(call);
@@ -197,12 +228,38 @@ static bool fu_seq_match(Expr* list, size_t i, size_t len, Expr* patt) {
     return ok;
 }
 
-static Expr* fu_sublist(Expr* list, size_t i, size_t len) {
-    Expr** items = malloc(sizeof(Expr*) * (len ? len : 1));
-    for (size_t k = 0; k < len; k++) items[k] = expr_copy(list->data.function.args[i + k]);
-    Expr* sub = fu_list(items, len);
-    free(items);
-    return sub;
+/* Does p match exactly one element? Only forms where that is certain. */
+static bool fu_patt_single(const Expr* p) {
+    if (p->type == EXPR_INTEGER || p->type == EXPR_REAL || p->type == EXPR_STRING ||
+        p->type == EXPR_BIGINT || p->type == EXPR_SYMBOL) return true;
+    if (fu_is_head(p, SYM_Blank) || fu_is_list(p)) return true;
+    size_t n = p->type == EXPR_FUNCTION ? p->data.function.arg_count : 0;
+    if (fu_is_head(p, SYM_Pattern) && n == 2) return fu_patt_single(p->data.function.args[1]);
+    if ((fu_is_head(p, SYM_PatternTest) || fu_is_head(p, SYM_Condition)) && n == 2)
+        return fu_patt_single(p->data.function.args[0]);
+    return false;
+}
+
+/* The one window length the pattern can match, or SIZE_MAX when it may match
+ * several: {x_, y_} /; x < y needs windows of 2 only, not every length. */
+static size_t fu_patt_len(const Expr* p) {
+    if (p->type == EXPR_LINKEDLIST) return (size_t)ll_length(p->data.llist);
+    while ((fu_is_head(p, SYM_PatternTest) || fu_is_head(p, SYM_Condition) ||
+            fu_is_head(p, SYM_Pattern)) && p->data.function.arg_count == 2)
+        p = p->data.function.args[fu_is_head(p, SYM_Pattern) ? 1 : 0];
+    if (!fu_is_list(p)) return SIZE_MAX;
+    for (size_t i = 0; i < p->data.function.arg_count; i++)
+        if (!fu_patt_single(p->data.function.args[i])) return SIZE_MAX;
+    return p->data.function.arg_count;
+}
+
+/* The longest window at i that matches patt (flen = fu_patt_len(patt)), or 0. */
+static size_t fu_seq_longest(LLSeq* q, size_t i, Expr* patt, size_t flen) {
+    if (flen != SIZE_MAX)
+        return flen >= 1 && flen <= q->n - i && fu_seq_match(q, i, flen, patt) ? flen : 0;
+    for (size_t L = q->n - i; L >= 1; L--)
+        if (fu_seq_match(q, i, L, patt)) return L;
+    return 0;
 }
 
 /* Scan list left to right for non-overlapping (or, with overlaps, every-start)
@@ -210,14 +267,12 @@ static Expr* fu_sublist(Expr* list, size_t i, size_t len) {
  * each start.  Calls `hit` for each; stops after `maxn` hits (SIZE_MAX = no limit). */
 typedef void (*SeqHit)(size_t start, size_t len, void* ctx);
 
-static void fu_seq_scan(Expr* list, Expr* patt, bool overlaps, size_t maxn,
+static void fu_seq_scan(LLSeq* q, Expr* patt, bool overlaps, size_t maxn,
                         SeqHit hit, void* ctx) {
-    size_t n = list->data.function.arg_count, found = 0;
+    size_t n = q->n, found = 0, flen = fu_patt_len(patt);
     size_t i = 0;
     while (i < n && found < maxn) {
-        size_t len = 0;
-        for (size_t L = n - i; L >= 1; L--)
-            if (fu_seq_match(list, i, L, patt)) { len = L; break; }
+        size_t len = fu_seq_longest(q, i, patt, flen);
         if (len) {
             hit(i, len, ctx);
             found++;
@@ -228,7 +283,7 @@ static void fu_seq_scan(Expr* list, Expr* patt, bool overlaps, size_t maxn,
     }
 }
 
-typedef struct { Expr* list; Expr* rhs_rule; Expr** out; size_t n, cap; } SeqCollect;
+typedef struct { LLSeq* q; Expr* rhs_rule; Expr** out; size_t n, cap; } SeqCollect;
 
 static void seq_push(SeqCollect* c, Expr* e) {
     if (c->n == c->cap) { c->cap = c->cap ? 2 * c->cap : 8; c->out = realloc(c->out, sizeof(Expr*) * c->cap); }
@@ -237,7 +292,7 @@ static void seq_push(SeqCollect* c, Expr* e) {
 
 static void hit_cases(size_t start, size_t len, void* ctx) {
     SeqCollect* c = ctx;
-    Expr* sub = fu_sublist(c->list, start, len);
+    Expr* sub = c->rhs_rule ? fu_sublist(c->q, start, len) : llq_range(c->q, start, start + len);
     if (c->rhs_rule) {
         Expr* ra[2] = { sub, expr_copy(c->rhs_rule) };
         Expr* call = expr_new_function(expr_new_symbol("Replace"), ra, 2);
@@ -278,9 +333,10 @@ static bool fu_seq_args(Expr* res, Expr** list, Expr** patt, Expr** rule,
     if (res->type != EXPR_FUNCTION) return false;
     size_t argc = res->data.function.arg_count;
     Expr** A = res->data.function.args;
-    if (argc < 2 || !fu_is_list(A[0])) return false;
+    if (argc < 2 || !(fu_is_list(A[0]) || A[0]->type == EXPR_LINKEDLIST)) return false;
     *list = A[0];
     *patt = fu_seq_pattern(A[1], rule);
+    if (*rule ? (*patt)->type == EXPR_LINKEDLIST : !fu_patt_usable(*patt)) return false;
     *maxn = SIZE_MAX;
     size_t first_opt = 2;
     if (argc >= 3 && A[2]->type == EXPR_INTEGER) {
@@ -301,10 +357,13 @@ static bool fu_seq_args(Expr* res, Expr** list, Expr** patt, Expr** rule,
 Expr* builtin_sequencecases(Expr* res) {
     Expr *list, *patt, *rule; size_t maxn; bool ov;
     if (!fu_seq_args(res, &list, &patt, &rule, &maxn, &ov)) return NULL;
-    SeqCollect c = { list, rule, NULL, 0, 0 };
-    fu_seq_scan(list, patt, ov, maxn, hit_cases, &c);
-    Expr* r = fu_list(c.out, c.n);
+    LLSeq q;
+    llq_open(list, &q);
+    SeqCollect c = { &q, rule, NULL, 0, 0 };
+    fu_seq_scan(&q, patt, ov, maxn, hit_cases, &c);
+    Expr* r = llq_result(&q, c.out, c.n);
     free(c.out);
+    llq_close(&q);
     return r;
 }
 
@@ -313,10 +372,13 @@ Expr* builtin_sequencecases(Expr* res) {
 Expr* builtin_sequenceposition(Expr* res) {
     Expr *list, *patt, *rule; size_t maxn; bool ov;
     if (!fu_seq_args(res, &list, &patt, &rule, &maxn, &ov) || rule) return NULL;
-    SeqCollect c = { list, NULL, NULL, 0, 0 };
-    fu_seq_scan(list, patt, ov, maxn, hit_position, &c);
+    LLSeq q;
+    llq_open(list, &q);
+    SeqCollect c = { &q, NULL, NULL, 0, 0 };
+    fu_seq_scan(&q, patt, ov, maxn, hit_position, &c);
     Expr* r = fu_list(c.out, c.n);
     free(c.out);
+    llq_close(&q);
     return r;
 }
 
@@ -328,7 +390,7 @@ Expr* builtin_sequencereplace(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     size_t argc = res->data.function.arg_count;
     Expr** A = res->data.function.args;
-    if (argc < 2 || argc > 3 || !fu_is_list(A[0])) return NULL;
+    if (argc < 2 || argc > 3 || !(fu_is_list(A[0]) || A[0]->type == EXPR_LINKEDLIST)) return NULL;
     size_t maxn = SIZE_MAX;
     if (argc == 3) {
         if (A[2]->type != EXPR_INTEGER || A[2]->data.integer < 0) return NULL;
@@ -342,32 +404,37 @@ Expr* builtin_sequencereplace(Expr* res) {
         if (!(fu_is_head(rules[k], SYM_Rule) || fu_is_head(rules[k], SYM_RuleDelayed)) ||
             rules[k]->data.function.arg_count != 2) return NULL;
 
-    Expr* list = A[0];
-    size_t n = list->data.function.arg_count, done = 0, i = 0;
-    Expr** out = malloc(sizeof(Expr*) * (n ? n : 1));
-    size_t no = 0;
-    while (i < n) {
+    LLSeq q;
+    llq_open(A[0], &q);
+    size_t* flen = malloc(sizeof(size_t) * (nr ? nr : 1));
+    for (size_t k = 0; k < nr; k++) flen[k] = fu_patt_len(rules[k]->data.function.args[0]);
+    /* A LinkedList answer is filled as it is found; a List's in `out`. */
+    LinkedList* lo = llq_linked(&q) ? ll_new() : NULL;
+    Expr** out = lo ? NULL : malloc(sizeof(Expr*) * (q.n ? q.n : 1));
+    size_t no = 0, done = 0, i = 0;
+    while (i < q.n) {
         size_t len = 0, which = 0;
-        if (done < maxn) {
-            for (size_t k = 0; k < nr && !len; k++)
-                for (size_t L = n - i; L >= 1; L--)
-                    if (fu_seq_match(list, i, L, rules[k]->data.function.args[0])) {
-                        len = L; which = k; break;
-                    }
-        }
+        if (done < maxn)
+            for (size_t k = 0; k < nr && !len; k++) {
+                len = fu_seq_longest(&q, i, rules[k]->data.function.args[0], flen[k]);
+                which = k;
+            }
         if (len) {
-            Expr* sub = fu_sublist(list, i, len);
-            Expr* ra[2] = { sub, expr_copy(rules[which]) };
+            Expr* ra[2] = { fu_sublist(&q, i, len), expr_copy(rules[which]) };
             Expr* call = expr_new_function(expr_new_symbol("Replace"), ra, 2);
-            out[no++] = evaluate(call);
+            Expr* v = evaluate(call);
             expr_free(call);
+            if (lo) ll_push_back(lo, v); else out[no++] = v;
             done++;
             i += len;
         } else {
-            out[no++] = expr_copy(list->data.function.args[i]);
+            if (lo) llq_push(lo, &q, i); else out[no++] = expr_copy(llq_peek(&q, i));
             i++;
         }
     }
+    free(flen);
+    llq_close(&q);
+    if (lo) return expr_new_linkedlist(lo);
     Expr* r = fu_list(out, no);
     free(out);
     return r;

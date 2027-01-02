@@ -455,6 +455,13 @@ static bool convnum_leaves(const ConvSpec* s, Expr** arr, const LLLeaves* L, int
     *re = malloc((size_t)(n ? n : 1) * sizeof(double));
     *im = malloc((size_t)(n ? n : 1) * sizeof(double));
     if (!*re || !*im) return false;
+    const LinkedList* ll = s->use_L && L->rank == 1 && L->nest &&
+                           L->nest->type == EXPR_LINKEDLIST ? L->nest->data.llist : NULL;
+    if (ll && ll_kind(ll) == LL_REAL && ll_length(ll) == n) {   /* slots copied */
+        ll_gather(ll, 0, n, *re);
+        memset(*im, 0, (size_t)n * sizeof(double));
+        return true;
+    }
     for (int64_t i = 0; i < n; i++) {
         Expr* e = cv_get(s, arr, L, i);
         bool ok = leaf_to_cdouble(e, &(*re)[i], &(*im)[i]);
@@ -1914,6 +1921,8 @@ Expr* conv_engine(Expr* res, ConvMode mode) {
         for (int k = 0; k < 2 && !deep; k++) {
             const LLLeaves* L = k ? &s.lL : &s.kL;
             int64_t tot = k ? ltot : ktot;
+            if (L->nest->type == EXPR_LINKEDLIST && ll_kind(L->nest->data.llist) != LL_BOXED)
+                continue;                       /* numbers only */
             for (int64_t i = 0; i < tot && !deep; i++) {
                 bool own;
                 Expr* e = ll_leaf(L, i, &own);

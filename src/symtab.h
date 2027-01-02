@@ -352,6 +352,14 @@ typedef struct SymbolDef {
      * the language itself treats a SparseArray as an atom for pattern and
      * container heads. */
     uint8_t  sparse_mode;
+    /* How this head treats an Association argument: an AG_* mode and the argument
+     * positions it covers (src/assoc_gate.h). 0: the builtin sees it as it is. */
+    uint8_t  assoc_mode;
+    uint8_t  assoc_pos;
+    /* NDG_* bits (src/nd_gate.h): where a visible NDArray is read as its List. */
+    uint8_t  nd_mode;
+    /* LLG_* bits (src/linkedlist_gate.h): a LinkedList argument. */
+    uint8_t  ll_mode;
     /* Declared argument count (src/arity.h, symtab_set_arity): the number of
      * positional arguments, [arity_min, arity_max] (ARITY_UNBOUNDED: no
      * maximum), checked by the evaluator before the builtin runs (arity_flags
@@ -558,6 +566,8 @@ void symtab_set_packed_int64_ok(const char* symbol_name);
 void symtab_set_packed_broadcast_ok(const char* symbol_name);
 /* SymbolDef.sparse_mode (an SPG_* value from sparse/sparse.h). */
 void symtab_set_sparse_mode(const char* symbol_name, int mode);
+/* SymbolDef.assoc_mode / assoc_pos (AG_* from assoc_gate.h). */
+void symtab_set_assoc_mode(const char* symbol_name, int mode, int pos);
 /* SymbolDef.sparse_native (an SpNativeFn from sparse/sparse.h). */
 void symtab_set_sparse_native(const char* symbol_name, const void* fn);
 

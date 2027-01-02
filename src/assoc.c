@@ -466,152 +466,105 @@ static Expr* ll_rules_value(LLSeq* v, const Expr* key) {
     return NULL;
 }
 
-static Expr* lookup_core(Expr* res);
+/* A List or a LinkedList of keys against a List, Association or LinkedList of
+ * rules: one index over the rules, then O(1) per key; the answers in the
+ * keys' container. Key[k] among the keys is the literal key k, as in the
+ * single-key form: Lookup[a, {Key[{1,0}], Key[{2,1}]}] looks up the two
+ * list-valued keys {1,0} and {2,1}. */
+static Expr* lookup_keys(Expr* rules, Expr* keys, Expr* deflt) {
+    LLSeq rv, kv;
+    Expr* vals = NULL;
+    bool fn = rules->type == EXPR_FUNCTION;
+    llq_open(fn ? NULL : rules, &rv);
+    size_t na = fn ? rules->data.function.arg_count : rv.n;
+    KeyIndex ki;
+    if (!ki_init(&ki, na)) { llq_close(&rv); return NULL; }
+    /* The rules themselves (borrowed: a List's arguments, or the boxed slots of
+     * the snapshot; a typed LinkedList holds no rules). */
+    Expr** akeys = malloc(sizeof(Expr*) * (na ? na : 1));
+    for (size_t i = 0; i < na; i++) {
+        Expr* r = fn ? rules->data.function.args[i] : llq_peek(&rv, i);
+        if (!is_rule2(r)) continue;
+        size_t slot, idx = ki_lookup(&ki, akeys, rule_key(r), &slot);
+        if (idx == SIZE_MAX) { akeys[i] = rule_key(r); ki_insert(&ki, slot, i); }
+    }
+    llq_open(keys, &kv);
+    Expr** out = malloc(sizeof(Expr*) * (kv.n ? kv.n : 1));
+    for (size_t j = 0; j < kv.n; j++) {
+        Expr* qk = expr_copy(llq_peek(&kv, j));      /* the default may run code */
+        const Expr* k = head_is(qk, SYM_Key) && qk->data.function.arg_count == 1
+                      ? qk->data.function.args[0] : qk;
+        size_t slot, idx = ki_lookup(&ki, akeys, (Expr*)k, &slot);
+        if (idx != SIZE_MAX)
+            out[j] = expr_copy(rule_val(fn ? rules->data.function.args[idx]
+                                                     : llq_peek(&rv, idx)));
+        else
+            out[j] = deflt ? evaluate(deflt) : make_missing(k);
+        expr_free(qk);
+    }
+    vals = ll_seq_of(keys->type == EXPR_LINKEDLIST, out, kv.n);
+    free(out); free(akeys); ki_free(&ki);
+    llq_close(&kv);
+    llq_close(&rv);
+    return vals;
+}
 
-/* Lookup[ll, ...]: a LinkedList of associations threads (a LinkedList of the
- * lookups), a LinkedList of rules is looked up like a List of rules. */
-static Expr* lookup_ll(Expr* res) {
-    size_t argc = res->data.function.arg_count;
-    Expr* key   = res->data.function.args[1];
-    Expr* deflt = argc == 3 ? res->data.function.args[2] : NULL;
+/* Lookup[{a1, a2, ...}, key, ...] over a List or LinkedList `seq` holding only
+ * associations: the lookups in the same container, key lists and the default
+ * threading through each. NULL when some element is not an association. */
+static Expr* lookup_over_associations(Expr* res) {
     LLSeq v;
-    llq_open(res->data.function.args[0], &v);
-    bool all_assoc = v.n > 0;
-    for (size_t i = 0; i < v.n && all_assoc; i++) all_assoc = is_association(llq_peek(&v, i));
-    Expr* out;
-    if (all_assoc) {
-        Expr** rs = malloc(sizeof(Expr*) * v.n);
+    size_t argc = res->data.function.arg_count;
+    if (!llq_open(res->data.function.args[0], &v)) return NULL;
+    bool all = v.n > 0;
+    for (size_t i = 0; i < v.n && all; i++) all = is_association(llq_peek(&v, i));
+    Expr* r = NULL;
+    if (all) {
+        Expr** out = malloc(sizeof(Expr*) * v.n);
         for (size_t i = 0; i < v.n; i++) {
-            Expr* largs[3] = { expr_copy(llq_peek(&v, i)), expr_copy(key), deflt ? expr_copy(deflt) : NULL };
-            Expr* call = expr_new_function(expr_copy(res->data.function.head), largs, argc);
-            rs[i] = eval_callback(call);
+            Expr* la[3] = { expr_copy(llq_peek(&v, i)), expr_copy(res->data.function.args[1]),
+                            argc == 3 ? expr_copy(res->data.function.args[2]) : NULL };
+            Expr* call = expr_new_function(expr_copy(res->data.function.head), la, argc);
+            out[i] = eval_callback(call);
             expr_free(call);
         }
-        out = ll_seq_of(true, rs, v.n);
-        free(rs);
-    } else if (head_is(key, SYM_Key) && key->data.function.arg_count == 1) {
-        Expr* inner = key->data.function.args[0];
-        Expr* val = ll_rules_value(&v, inner);
-        out = val ? expr_copy(val) : deflt ? evaluate(deflt) : make_missing(inner);
-    } else if (head_is(key, SYM_List)) {
-        size_t nk = key->data.function.arg_count;
-        Expr** vals = malloc(sizeof(Expr*) * (nk ? nk : 1));
-        for (size_t j = 0; j < nk; j++) {
-            Expr* qk = key->data.function.args[j];
-            if (head_is(qk, SYM_Key) && qk->data.function.arg_count == 1)
-                qk = qk->data.function.args[0];
-            Expr* val = ll_rules_value(&v, qk);
-            vals[j] = val ? expr_copy(val) : deflt ? evaluate(deflt) : make_missing(qk);
-        }
-        out = make_list(vals, nk);
-        free(vals);
-    } else {
-        Expr* val = ll_rules_value(&v, key);
-        out = val ? expr_copy(val) : deflt ? evaluate(deflt) : make_missing(key);
+        r = llq_result(&v, out, v.n);
+        free(out);
     }
     llq_close(&v);
-    return out;
+    return r;
 }
 
 static Expr* lookup_core(Expr* res) {
-    size_t argc = res->data.function.arg_count;
     Expr* assoc = res->data.function.args[0];
     Expr* key   = res->data.function.args[1];
-    Expr* deflt = argc == 3 ? res->data.function.args[2] : NULL;
-    if (key->type == EXPR_LINKEDLIST && (assoc->type == EXPR_LINKEDLIST || is_assoc_or_rule_list(assoc))) {
-        /* A LinkedList of keys: a LinkedList of the lookups, key by key. */
-        LLSeq kv;
-        llq_open(key, &kv);
-        Expr** rs = malloc(sizeof(Expr*) * (kv.n ? kv.n : 1));
-        for (size_t i = 0; i < kv.n; i++) {
-            Expr* largs[3] = { expr_copy(assoc), expr_copy(llq_peek(&kv, i)), deflt ? expr_copy(deflt) : NULL };
-            Expr* call = expr_new_function(expr_copy(res->data.function.head), largs, argc);
-            rs[i] = lookup_core(call);
-            if (!rs[i]) rs[i] = eval_callback(call);
-            expr_free(call);
-        }
-        Expr* out = ll_seq_of(true, rs, kv.n);
-        free(rs);
-        llq_close(&kv);
-        return out;
-    }
-    if (assoc->type == EXPR_LINKEDLIST) return lookup_ll(res);
-    if (!is_assoc_or_rule_list(assoc)) return NULL;
+    Expr* deflt = res->data.function.arg_count == 3 ? res->data.function.args[2] : NULL;
+    bool linked = assoc->type == EXPR_LINKEDLIST;
+    if (!linked && !is_assoc_or_rule_list(assoc)) return NULL;
 
-    /* Lookup threads over a (non-empty) list of associations, extracting the
-     * key from each: Lookup[{a1, a2, ...}, key] -> {Lookup[a1, key], ...}. This
-     * is distinct from the rule-list form (whose elements are Rules, not
-     * associations). Each element is delegated to Lookup, so a key-list and a
-     * default thread through unchanged. */
-    if (head_is(assoc, SYM_List) && assoc->data.function.arg_count > 0) {
-        bool all_assoc = true;
-        for (size_t i = 0; i < assoc->data.function.arg_count; i++)
-            if (!is_association(assoc->data.function.args[i])) { all_assoc = false; break; }
-        if (all_assoc) {
-            size_t m = assoc->data.function.arg_count;
-            Expr** out = malloc(sizeof(Expr*) * m);
-            for (size_t i = 0; i < m; i++) {
-                Expr** largs = malloc(sizeof(Expr*) * argc);
-                largs[0] = expr_copy(assoc->data.function.args[i]);
-                largs[1] = expr_copy(key);
-                if (argc == 3) largs[2] = expr_copy(deflt);
-                Expr* call = expr_new_function(expr_copy(res->data.function.head), largs, argc);
-                free(largs);
-                out[i] = eval_callback(call);
-                expr_free(call);
-            }
-            Expr* list = make_list(out, m);
-            free(out);
-            return list;
-        }
+    if (linked || head_is(assoc, SYM_List)) {
+        Expr* each = lookup_over_associations(res);
+        if (each) return each;
     }
+    if (head_is(key, SYM_List) || key->type == EXPR_LINKEDLIST)
+        return lookup_keys(assoc, key, deflt);
 
-    /* Key[k] wraps a single literal key -- even a list-valued one -- so it must
-     * bypass the list-of-keys threading below (A5): Lookup[a, Key[{1,0}]] looks
-     * up the one key {1,0}, not the two keys 1 and 0. (Placed after the
-     * list-of-associations threading so Lookup[{a1,a2}, Key[k]] still threads.) */
-    if (head_is(key, SYM_Key) && key->data.function.arg_count == 1) {
-        Expr* inner = key->data.function.args[0];
-        Expr* v = assoc_lookup_value(assoc, inner);
-        if (v) return expr_copy(v);
-        return deflt ? evaluate(deflt) : make_missing(inner);
+    /* Key[k] wraps one literal key, even a list-valued one (A5):
+     * Lookup[a, Key[{1,0}]] looks up {1,0}, not the two keys 1 and 0. */
+    if (head_is(key, SYM_Key) && key->data.function.arg_count == 1)
+        key = key->data.function.args[0];
+    Expr* out;
+    if (linked) {
+        LLSeq v;
+        llq_open(assoc, &v);
+        Expr* val = ll_rules_value(&v, key);
+        out = val ? expr_copy(val) : NULL;
+        llq_close(&v);
+    } else {
+        Expr* val = assoc_lookup_value(assoc, key);
+        out = val ? expr_copy(val) : NULL;
     }
-
-    /* Lookup over a list of keys: single index build, then O(1) per key. */
-    if (head_is(key, SYM_List)) {
-        size_t na = assoc->data.function.arg_count;
-        size_t nk = key->data.function.arg_count;
-        KeyIndex ki;
-        if (!ki_init(&ki, na)) return NULL;
-        Expr** akeys = malloc(sizeof(Expr*) * (na ? na : 1));
-        for (size_t i = 0; i < na; i++) {
-            Expr* r = assoc->data.function.args[i];
-            if (!is_rule2(r)) continue;
-            size_t slot, idx = ki_lookup(&ki, akeys, rule_key(r), &slot);
-            if (idx == SIZE_MAX) { akeys[i] = rule_key(r); ki_insert(&ki, slot, i); }
-        }
-        Expr** out = malloc(sizeof(Expr*) * (nk ? nk : 1));
-        for (size_t j = 0; j < nk; j++) {
-            Expr* qk = key->data.function.args[j];
-            /* Key[k] inside the list is the literal key k, as in the
-             * single-key form above: Lookup[a, {Key[{1,0}], Key[{2,1}]}]
-             * looks up the two list-valued keys {1,0} and {2,1}. */
-            if (head_is(qk, SYM_Key) && qk->data.function.arg_count == 1)
-                qk = qk->data.function.args[0];
-            size_t slot, idx = ki_lookup(&ki, akeys, qk, &slot);
-            if (idx != SIZE_MAX)
-                out[j] = expr_copy(rule_val(assoc->data.function.args[idx]));
-            else
-                out[j] = deflt ? evaluate(deflt) : make_missing(qk);
-        }
-        Expr* list = make_list(out, nk);
-        free(out); free(akeys); ki_free(&ki);
-        return list;
-    }
-
-    Expr* v = assoc_lookup_value(assoc, key);
-    if (v) return expr_copy(v);
-    return deflt ? evaluate(deflt) : make_missing(key);
+    return out ? out : deflt ? evaluate(deflt) : make_missing(key);
 }
 
 /* Lookup is HoldAll (as in Mathematica) so that the default stays lazy: the

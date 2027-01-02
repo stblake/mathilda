@@ -446,6 +446,40 @@ Expr* ll_replace_part(Expr* res) {
     return result;
 }
 
+/* ReplacePart[ll, new, pos]: the rules pos -> new, after the check that each
+ * position starts inside the list. */
+static Expr* ll_replace_part_at(Expr* res) {
+    Expr* list = res->data.function.args[0];
+    Expr* poss = rp_positions(res->data.function.args[2]);
+    if (!poss) return replace_part_legacy(res);          /* ::psl */
+    int64_t len = ll_length(list->data.llist);
+    size_t np = poss->data.function.arg_count;
+    Expr** rules = malloc(sizeof(Expr*) * (np ? np : 1));
+    size_t nr = 0;
+    for (; nr < np; nr++) {
+        Expr* pos = poss->data.function.args[nr];
+        const Expr* first = head_is(pos, SYM_List) && pos->data.function.arg_count
+                          ? pos->data.function.args[0] : pos;
+        int64_t i = first->type == EXPR_INTEGER ? first->data.integer : 0;
+        if (i == 0 || i > len || -i > len) { rp_partw(pos, list); break; }
+        rules[nr] = expr_new_function(expr_new_symbol(SYM_Rule),
+            (Expr*[]){ expr_copy(pos), expr_copy(res->data.function.args[1]) }, 2);
+    }
+    expr_free(poss);
+    if (nr < np) {
+        for (size_t i = 0; i < nr; i++) expr_free(rules[i]);
+        free(rules);
+        return NULL;
+    }
+    Expr* rl = expr_new_function(expr_new_symbol(SYM_List), rules, nr);
+    free(rules);
+    Expr* call = expr_new_function(expr_new_symbol(SYM_ReplacePart),
+                                   (Expr*[]){ expr_copy(list), rl }, 2);
+    Expr* r = ll_replace_part(call);
+    expr_free(call);
+    return r;
+}
+
 Expr* builtin_replace_part(Expr* res) {
     if (res->type != EXPR_FUNCTION) return NULL;
     if (res->data.function.arg_count == 2) { bool dh; Expr* dr = ds_native(res->data.function.args[0], SYM_ReplacePart, res, &dh); if (dh) return dr; }
@@ -467,6 +501,10 @@ Expr* builtin_replace_part(Expr* res) {
         expr_free(call);
         return r;                /* NULL: the rule form declined; stays as written */
     }
+    /* ReplacePart[assoc, new, pos] is not a form; only the rules are. */
+    if (res->data.function.arg_count >= 3 && is_association(res->data.function.args[0])) return NULL;
+    if (res->data.function.arg_count == 3 && res->data.function.args[0]->type == EXPR_LINKEDLIST)
+        return ll_replace_part_at(res);
     if (res->data.function.arg_count == 3 || res->data.function.arg_count == 4)
         return replace_part_legacy(res);
     if (res->data.function.arg_count == 1) {

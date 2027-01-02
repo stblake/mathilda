@@ -30,6 +30,7 @@
  */
 #include "signal_internal.h"
 #include "sig_buf.h"
+#include "linkedlist.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -280,7 +281,7 @@ static Expr* fp_common(Expr* res, bool detect) {
         int64_t* o = calloc((size_t)n, sizeof(int64_t));
         for (int64_t k = 0; k < np; k++)
             for (int64_t i = (int64_t)pk[k].lo; i <= (int64_t)pk[k].hi; i++) o[i] = 1;
-        if (xb.like) r = expr_new_ndarray_like(xb.like, 1, &n, o, NDT_INT64);
+        if (xb.like && xb.like->type == EXPR_NDARRAY) r = expr_new_ndarray_like(xb.like, 1, &n, o, NDT_INT64);
         else {
             r = expr_new_function(expr_new_symbol(SYM_List), NULL, (size_t)n);
             for (int64_t i = 0; i < n; i++) r->data.function.args[i] = expr_new_integer(o[i]);
@@ -296,7 +297,8 @@ static Expr* fp_common(Expr* res, bool detect) {
                                 (Expr*[]){ expr_new_integer(p2), expr_new_integer(2) }, 2));
             Expr* val;
             int64_t li = (int64_t)pk[k].lo;
-            if (!xb.like && is_list(A[0])) val = expr_copy(A[0]->data.function.args[li]);
+            if (A[0]->type == EXPR_LINKEDLIST) val = ll_get(expr_linkedlist(A[0]), li);
+            else if (!xb.like && is_list(A[0])) val = expr_copy(A[0]->data.function.args[li]);
             else val = expr_new_real(xb.data[li]);
             r->data.function.args[k] = expr_new_function(expr_new_symbol(SYM_List), (Expr*[]){ pos, val }, 2);
         }

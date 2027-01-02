@@ -13,6 +13,7 @@
 #include "pack.h"         /* pack_enabled, pack_min_elements */
 #include "sym_names.h"
 #include "eval.h"
+#include "linkedlist.h"   /* LLReader, ll_gather: a LinkedList signal */
 
 static bool is_list(const Expr* e) {
     return e && e->type == EXPR_FUNCTION
@@ -67,27 +68,39 @@ bool sig_scalar_int(const Expr* e, int64_t* out) {
     return true;
 }
 
-/* Shape of a rectangular nested List: rank and dims, false when jagged or
- * deeper than SIG_MAX_RANK. The depth is read down the first element and then
- * every element is checked against it. */
-static bool list_dims(const Expr* e, int* rank, int64_t* dims) {
-    int r = 0;
-    const Expr* p = e;
-    while (is_list(p)) {
-        if (r >= SIG_MAX_RANK) return false;
-        dims[r++] = (int64_t)p->data.function.arg_count;
-        if (p->data.function.arg_count == 0) break;
-        p = p->data.function.args[0];
+/* Shape of a rectangular nest of Lists, LinkedLists and packed rows: rank and
+ * dims, false when deeper than `room` levels. The depth is read down the first
+ * element; list_walk then checks every element against it. */
+static bool seq_dims(const Expr* e, int room, int* rank, int64_t* dims) {
+    *rank = 0;
+    if (is_packed_list(e)) {
+        if (e->data.ndarray.rank > room) return false;
+        for (; *rank < e->data.ndarray.rank; (*rank)++) dims[*rank] = e->data.ndarray.dims[*rank];
+        return true;
     }
-    *rank = r;
-    return true;
+    bool linked = e->type == EXPR_LINKEDLIST;
+    if (!linked && !is_list(e)) return true;
+    if (room == 0) return false;
+    dims[0] = linked ? ll_length(e->data.llist) : (int64_t)e->data.function.arg_count;
+    int sub = 0;
+    bool ok = true;
+    if (dims[0] > 0) {
+        Expr* first = linked ? ll_get(e->data.llist, 0) : e->data.function.args[0];
+        ok = seq_dims(first, room - 1, &sub, dims + 1);
+        if (linked) expr_free(first);
+    }
+    *rank = sub + 1;
+    return ok;
+}
+static bool list_dims(const Expr* e, int* rank, int64_t* dims) {
+    return seq_dims(e, SIG_MAX_RANK, rank, dims);
 }
 
 /* Walk the leaves of a rectangular list in row-major order, checking shape. */
 static bool list_walk(const Expr* e, int lvl, int rank, const int64_t* dims,
                       double* re, double** im, size_t total, size_t* k, unsigned flags) {
     if (lvl == rank) {
-        if (is_list(e)) return false;
+        if (is_list(e) || e->type == EXPR_LINKEDLIST) return false;
         double a, b;
         if (!leaf_value(e, &a, &b, 0)) return false;
         re[*k] = a;
@@ -101,6 +114,23 @@ static bool list_walk(const Expr* e, int lvl, int rank, const int64_t* dims,
         }
         (*k)++;
         return true;
+    }
+    if (is_packed_list(e)) {                /* a packed row of a LinkedList */
+        if (e->data.ndarray.rank != rank - lvl) return false;
+        for (int i = lvl; i < rank; i++) if (e->data.ndarray.dims[i - lvl] != dims[i]) return false;
+        Expr* l = ndarray_to_nested_list(e);
+        bool ok = l && list_walk(l, lvl, rank, dims, re, im, total, k, flags);
+        expr_free(l);
+        return ok;
+    }
+    if (e->type == EXPR_LINKEDLIST) {       /* slot by slot, never a List */
+        LLReader rd;
+        ll_rd_open(e, &rd);
+        bool ok = (int64_t)rd.n == dims[lvl];
+        for (size_t i = 0; ok && i < rd.n; i++)
+            ok = list_walk(ll_rd_at(&rd, i), lvl + 1, rank, dims, re, im, total, k, flags);
+        ll_rd_close(&rd);
+        return ok;
     }
     if (!is_list(e) || (int64_t)e->data.function.arg_count != dims[lvl]) return false;
     for (int64_t i = 0; i < dims[lvl]; i++)
@@ -173,9 +203,23 @@ bool sig_buf_ingest(const Expr* e, unsigned flags, SigBuf* out) {
         return true;
     }
 
-    if (!is_list(e)) return false;
+    bool linked = e->type == EXPR_LINKEDLIST;
+    if (linked && !want_c && ll_kind(expr_linkedlist(e)) == LL_REAL) {
+        /* machine-real slots: copied as they are */
+        int64_t n = ll_length(expr_linkedlist(e));
+        if (!rank_ok(1, flags)) return false;
+        double* d = malloc((size_t)(n ? n : 1) * sizeof(double));
+        if (!d) return false;
+        ll_gather(expr_linkedlist(e), 0, n, d);
+        if (!all_finite(d, (size_t)n)) { free(d); return false; }
+        out->data = d; out->owned = true;
+        out->dims[0] = out->n = out->total = n;
+        out->nch = n ? 1 : 0; out->rank = 1; out->cplx = false; out->like = e;
+        return true;
+    }
+    if (!is_list(e) && !linked) return false;
     int rank;
-    int64_t dims[SIG_MAX_RANK];
+    int64_t dims[SIG_MAX_RANK + 1];
     if (!list_dims(e, &rank, dims) || !rank_ok(rank, flags)) return false;
     size_t tot = 1;
     for (int i = 0; i < rank; i++) tot *= (size_t)dims[i];
@@ -201,7 +245,7 @@ bool sig_buf_ingest(const Expr* e, unsigned flags, SigBuf* out) {
     out->data = re; out->owned = true;
     for (int i = 0; i < rank; i++) out->dims[i] = dims[i];
     out->n = dims[0]; out->nch = dims[0] ? (int64_t)(tot / (size_t)dims[0]) : 0;
-    out->rank = rank; out->total = (int64_t)tot; out->cplx = cplx; out->like = NULL;
+    out->rank = rank; out->total = (int64_t)tot; out->cplx = cplx; out->like = linked ? e : NULL;
     return true;
 }
 
@@ -274,9 +318,31 @@ Expr* sig_emit(const Expr* like, int rank, const int64_t* dims, double* buf, boo
 
     size_t tot = 1;
     for (int i = 0; i < rank; i++) tot *= (size_t)dims[i];
-    bool empty_axis = false;
-    for (int i = 0; i < rank; i++) if (dims[i] == 0) empty_axis = true;
-    if (!empty_axis && pack_enabled() && tot >= pack_min_elements()) {
+    bool packs = pack_enabled() && tot > 0 && tot >= pack_min_elements();
+    if (like && like->type == EXPR_LINKEDLIST) {
+        /* a LinkedList of numbers, or of the rows a List answer would have */
+        LinkedList* ll;
+        if (rank == 1) {
+            ll = ll_from_buffer(cplx ? LL_CPLX : LL_REAL, buf, dims[0]);
+        } else {
+            size_t row = (dims[0] ? tot / (size_t)dims[0] : 0) * (cplx ? 2 : 1);
+            ll = ll_new();
+            for (int64_t i = 0; i < dims[0]; i++) {
+                double* rb = malloc((row ? row : 1) * sizeof(double));
+                memcpy(rb, buf + (size_t)i * row, row * sizeof(double));
+                /* a row is packed when the List answer would be packed */
+                size_t k = 0;
+                Expr* r = packs ? expr_new_ndarray_raw(rank - 1, dims + 1, rb, dt)
+                                : emit_level(rb, cplx, rank, dims, 1, &k);
+                if (packs) r->data.ndarray.present_as = NDA_HEAD_LIST;
+                else free(rb);
+                ll_push_back(ll, r);
+            }
+        }
+        free(buf);
+        return expr_new_linkedlist(ll);
+    }
+    if (packs) {
         Expr* e = expr_new_ndarray_raw(rank, dims, buf, dt);
         if (e) e->data.ndarray.present_as = NDA_HEAD_LIST;
         return e;

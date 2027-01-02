@@ -24,6 +24,7 @@
  */
 #include "signal_internal.h"
 #include "sig_buf.h"
+#include "linkedlist.h"
 
 #include <math.h>
 #include <stdlib.h>
@@ -132,6 +133,7 @@ static Expr* wave_builtin(Expr* res, WaveKind k) {
     size_t argc = res->data.function.arg_count;
     if (argc == 1) {
         const Expr* x = res->data.function.args[0];
+        if (x->type == EXPR_LINKEDLIST) return ll_map_arg(res, 0);
         if (is_list(x)) {
             /* thread (the head is not Listable; a List argument maps) */
             size_t n = x->data.function.arg_count;
@@ -176,7 +178,7 @@ static Expr* wave_builtin(Expr* res, WaveKind k) {
         double lv, hv;
         bool num = sig_scalar_real(lo, &lv) && sig_scalar_real(hi, &hv);
         bool machine_spec = lo->type == EXPR_REAL && hi->type == EXPR_REAL;
-        if (num && k == WV_SQ && !machine_spec && (is_list(x) || x->type == EXPR_NDARRAY)) {
+        if (num && k == WV_SQ && !machine_spec && (is_list(x) || x->type == EXPR_NDARRAY || x->type == EXPR_LINKEDLIST)) {
             /* SquareWave picks one of the two levels: structural, so exact
              * levels stay exact (SquareWave[{2, 5}, {0.1, 0.6}] is {5, 2}). */
             SigBuf xb;
@@ -187,7 +189,7 @@ static Expr* wave_builtin(Expr* res, WaveKind k) {
                 out = L;
                 sig_buf_free(&xb);
             }
-        } else if (num && (is_list(x) || x->type == EXPR_NDARRAY)) {
+        } else if (num && (is_list(x) || x->type == EXPR_NDARRAY || x->type == EXPR_LINKEDLIST)) {
             /* the buffer form */
             SigBuf xb;
             if (sig_buf_ingest(x, SIG_ANYRANK, &xb)) {

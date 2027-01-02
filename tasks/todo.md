@@ -3533,3 +3533,22 @@ Graphics (reported by the writer of the pages; "source" = read in the code, not 
 - [ ] ParametricPlot regions scale only the first parameter for `ColorFunction` (source).
 - [ ] `ToExpression[ToBoxes[Tooltip[x^2, "square"]]]` gains a `TooltipStyle` option.
 - [ ] Help text against `Options`: ParametricPlot `AspectRatio`, ParametricPlot3D `Mesh`, Plot3D `ExclusionStyle`.
+
+# Container audit: List, Association, LinkedList, NDArray, SparseArray (2027-01-02)
+
+Decisions (user): a LinkedList behaves as a List, never by conversion; matrix functions
+stay out of scope and unevaluated;
+solvers do not accept a LinkedList of variables or equations (stay unevaluated);
+Association and SparseArray follow the reference behaviour head by head, so there
+is no central "act on the values" rule in the evaluator.
+
+- [x] Sweep every head over every container (`tools/container_surface.py`)
+- [x] Compare the flagged Association and SparseArray calls with the reference
+- [x] Malformed results: Riffle, Tuples, three-argument ReplacePart on an Association
+- [x] Packed List: UnitBox, UnitTriangle, HeavisidePi, HeavisideLambda with several arguments
+- [x] NDArray: distances, FreeQ, Replace, structural heads, nested `{x, x}` threading
+- [x] LinkedList: the remaining heads except matrix functions; review the other exemptions
+- [x] Association: heads that act in the reference; heads that should stay unevaluated
+- [x] SparseArray: heads that act in the reference
+- [x] Timing pass
+- [x] Tests, docs, changelog, version

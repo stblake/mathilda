@@ -293,6 +293,23 @@ static Expr* apply_at_level_ll(Expr* f, Expr* expr, int64_t current_level, Level
 static Expr* apply_at_level(Expr* f, Expr* expr, int64_t current_level, LevelSpec spec,
                             bool held) {
     if (expr->type == EXPR_LINKEDLIST) return apply_at_level_ll(f, expr, current_level, spec);
+    /* An array inside the expression, at a level f applies to: f of its parts
+     * (Apply[f, {NDArray[{1, 2}]}, {1}] is {f[1, 2]}). */
+    if ((expr->type == EXPR_NDARRAY || expr->type == EXPR_SPARSE) && current_level >= 1 &&
+        spec.min >= 0 && current_level <= (spec.max < 0 ? INT64_MAX : spec.max)) {
+        bool refused = false;
+        Expr* l = expr->type == EXPR_SPARSE ? sp_gate_dense(expr, &refused)
+                                            : ndarray_to_nested_list(expr);
+        if (l && l->type == EXPR_NDARRAY) {          /* Normal may come packed */
+            Expr* u = ndarray_to_nested_list(l);
+            expr_free(l);
+            l = u;
+        }
+        if (!l) return expr_copy(expr);
+        Expr* r = apply_at_level(f, l, current_level, spec, held);
+        expr_free(l);
+        return r;
+    }
     if (expr->type != EXPR_FUNCTION || is_atomic_number(expr)) {
         return expr_copy(expr);
     }
@@ -4103,8 +4120,10 @@ Expr* builtin_permute(Expr* res) {
     Expr* x = res->data.function.args[0];
     Expr* perm = res->data.function.args[1];
     if (is_ndarray(x)) return ndarray_delist_and_reeval(res);
-    if (x->type != EXPR_FUNCTION) return NULL;
-    size_t n = x->data.function.arg_count;
+    if (x->type != EXPR_FUNCTION && x->type != EXPR_LINKEDLIST) return NULL;
+    if (x->type == EXPR_LINKEDLIST && perm_is_group(perm)) return NULL;
+    size_t n = x->type == EXPR_LINKEDLIST ? (size_t)ll_length(expr_linkedlist(x))
+                                          : x->data.function.arg_count;
 
     /* dest[i] = 0-based target of the element at 0-based position i. */
     size_t* dest = malloc((n ? n : 1) * sizeof(size_t));
@@ -4219,6 +4238,17 @@ Expr* builtin_permute(Expr* res) {
         return NULL;
     }
 
+    if (x->type == EXPR_LINKEDLIST) {            /* slot to slot, by index */
+        size_t* from = malloc((n ? n : 1) * sizeof(size_t));
+        for (size_t i = 0; i < n; i++) from[dest[i]] = i;
+        LLSeq q;
+        llq_open(x, &q);
+        Expr* lr = llq_emit(&q, from, n);
+        llq_close(&q);
+        free(from);
+        free(dest);
+        return lr;
+    }
     Expr** out = malloc((n ? n : 1) * sizeof(Expr*));
     for (size_t i = 0; i < n; i++) out[dest[i]] = expr_copy(x->data.function.args[i]);
     free(dest);

@@ -639,6 +639,24 @@ Expr* ndstruct_riffle(Expr* res) {
     Expr* sep = res->data.function.args[1];
     if (!is_ndarray(a) || a->data.ndarray.rank != 1) return NULL;
     NDType dt = a->data.ndarray.dtype;
+    /* Separators in a buffer of the same dtype: cycled through the gaps, the
+     * last one trailing when there are as many as elements (riffle.c). */
+    if (is_ndarray(sep) && sep->data.ndarray.rank == 1 && sep->data.ndarray.dtype == dt &&
+        sep->data.ndarray.dims[0] > 0 && a->data.ndarray.dims[0] > 1) {
+        int64_t na = a->data.ndarray.dims[0], k = sep->data.ndarray.dims[0];
+        int64_t m2 = 2 * na - (k == na ? 0 : 1);
+        size_t sz = ndt_elem_size(dt);
+        char* o = malloc((size_t)m2 * sz);
+        if (!o) return NULL;
+        const char *sa = a->data.ndarray.data, *ss = sep->data.ndarray.data;
+        for (int64_t i = 0, j = 0; i < na; i++) {
+            memcpy(o + (size_t)(2 * i) * sz, sa + (size_t)i * sz, sz);
+            if (2 * i + 1 < m2) memcpy(o + (size_t)(2 * i + 1) * sz, ss + (size_t)j * sz, sz);
+            if (++j == k) j = 0;
+        }
+        int64_t od[1] = { m2 };
+        return expr_new_ndarray_like(a, 1, od, o, dt);
+    }
     double re = 0.0; int64_t iv = 0;
     if (!nd_fill_value(sep, dt, &re, &iv)) return NULL;
     int64_t n = a->data.ndarray.dims[0];

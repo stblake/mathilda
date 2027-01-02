@@ -906,6 +906,9 @@ set(COMMON_SRC
     ../src/linkedlist_ops.c
     ../src/linkedlist_struct.c
     ../src/linkedlist_seq.c
+    ../src/linkedlist_gate.c
+    ../src/assoc_gate.c
+    ../src/nd_gate.c
     ../src/stats/stats.c
     ../src/stats/means_extra.c
     ../src/stats/stats_common.c
@@ -2250,6 +2253,10 @@ target_link_libraries(radical_canon_tests m)
 target_include_directories(radical_canon_tests PRIVATE ../src)
 add_test(NAME radical_canon_tests COMMAND radical_canon_tests)
 
+add_executable(container_semantics_tests test_container_semantics.c $<TARGET_OBJECTS:mathilda_common>)
+target_link_libraries(container_semantics_tests m)
+target_include_directories(container_semantics_tests PRIVATE ../src)
+add_test(NAME container_semantics_tests COMMAND container_semantics_tests)
 add_executable(linkedlist_sets_tests test_linkedlist_sets.c $<TARGET_OBJECTS:mathilda_common>)
 target_link_libraries(linkedlist_sets_tests m)
 target_include_directories(linkedlist_sets_tests PRIVATE ../src)

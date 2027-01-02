@@ -165,6 +165,11 @@ ordinary list. Where a buffer cannot hold the exact answer — an overflow, a
 `Rational`, a radical, a symbolic result — the operation abandons and the list
 implementation runs.
 
+A head with no array form of its own answers a visible `NDArray` as it answers
+the List of its elements (`src/nd_gate.c`): `Median[{NDArray[{1., 2.}],
+NDArray[{3., 6.}]}]` is `{2., 4.}`. Arithmetic with a symbol, `a + NDArray[...]`,
+stays symbolic.
+
 The same rule holds for a **visible** `NDArray`, and it has to be enforced in a
 different place. A packed list is protected by the transparency gate, which
 materialises an `int64` buffer for any head that has not declared itself exact

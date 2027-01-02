@@ -38,6 +38,7 @@
 #include "print.h"
 #include "parse.h"
 #include "assoc.h"
+#include "linkedlist.h"
 #include "message.h"
 #include <stdlib.h>
 #include <string.h>
@@ -86,6 +87,60 @@ static char* st_text(Expr* e) {
         return r;
     }
     return expr_to_string(e);
+}
+
+/* A growing C string. */
+typedef struct { char* s; size_t n, cap; } TsBuf;
+static void ts_add(TsBuf* b, const char* t) {
+    size_t k = strlen(t);
+    if (b->n + k + 1 > b->cap) {
+        b->cap = 2 * (b->n + k + 1);
+        b->s = realloc(b->s, b->cap);
+    }
+    memcpy(b->s + b->n, t, k + 1);
+    b->n += k;
+}
+
+/* A container, whose text is not what the printer writes for it. */
+static bool ts_special(const Expr* e) {
+    return e->type == EXPR_LINKEDLIST || is_association(e) || st_is_head(e, SYM_List);
+}
+
+/* The text of a List, LinkedList or Association: strings without quotes, a
+ * LinkedList as the List of its elements. */
+static void ts_write(TsBuf* b, const Expr* e) {
+    if (e->type == EXPR_LINKEDLIST) {
+        LLReader r;
+        ll_rd_open(e, &r);
+        ts_add(b, "{");
+        for (size_t i = 0; i < r.n; i++) {
+            if (i) ts_add(b, ", ");
+            ts_write(b, ll_rd_at(&r, i));
+        }
+        ll_rd_close(&r);
+        ts_add(b, "}");
+    } else if (is_association(e)) {
+        ts_add(b, "<|");
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            const Expr* rule = e->data.function.args[i];
+            if (i) ts_add(b, ", ");
+            ts_write(b, rule->data.function.args[0]);
+            ts_add(b, st_is_head(rule, SYM_RuleDelayed) ? " :> " : " -> ");
+            ts_write(b, rule->data.function.args[1]);
+        }
+        ts_add(b, "|>");
+    } else if (st_is_head(e, SYM_List)) {
+        ts_add(b, "{");
+        for (size_t i = 0; i < e->data.function.arg_count; i++) {
+            if (i) ts_add(b, ", ");
+            ts_write(b, e->data.function.args[i]);
+        }
+        ts_add(b, "}");
+    } else {
+        char* t = st_text((Expr*)e);
+        ts_add(b, t);
+        free(t);
+    }
 }
 
 /* ---- parsing a template string ------------------------------------------- */
@@ -353,8 +408,13 @@ Expr* builtin_templateapply(Expr* res) {
  * itself, anything else its printed form (TextString[1/2] is "1/2"). */
 Expr* builtin_textstring(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 1) return NULL;
-    char* s = st_text(res->data.function.args[0]);
-    return expr_new_string_adopt(s);
+    Expr* e = res->data.function.args[0];
+    if (ts_special(e)) {
+        TsBuf b = { NULL, 0, 0 };
+        ts_write(&b, e);
+        return expr_new_string_adopt(b.s);
+    }
+    return expr_new_string_adopt(st_text(e));
 }
 
 /* PrintableASCIIQ[s]: True if every character of the string s is a printable

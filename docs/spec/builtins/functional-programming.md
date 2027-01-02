@@ -1585,13 +1585,13 @@ In[4]:= Scan[Print, {a, b}, Heads -> True]
 ```
 
 ## Fold, FoldList over associations
-`Fold`/`FoldList` fold over an association's **values** (in key order).
+`Fold` and `FoldList` leave an association unevaluated; fold over its `Values`.
 
 ```mathematica
-In[1]:= Fold[Plus, 0, <|"a" -> 1, "b" -> 2, "c" -> 3|>]
+In[1]:= Fold[Plus, 0, Values[<|"a" -> 1, "b" -> 2, "c" -> 3|>]]
 Out[1]= 6
 
-In[2]:= FoldList[Plus, 0, <|"a" -> 1, "b" -> 2, "c" -> 3|>]
+In[2]:= FoldList[Plus, 0, Values[<|"a" -> 1, "b" -> 2, "c" -> 3|>]]
 Out[2]= {0, 1, 3, 6}
 ```
 

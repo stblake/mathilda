@@ -589,14 +589,11 @@ void test_takewhile_lengthwhile() {
 }
 
 void test_foldlist_over_association_values() {
-    /* FoldList keeps the keys, pairing each with its running result (n -> n);
-     * Fold still collapses to a scalar. */
-    assert_eval_eq("FoldList[Plus, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]",
-                   "<|\"a\" -> 1, \"b\" -> 3, \"c\" -> 6|>", 0);
-    assert_eval_eq("FoldList[Times, <|\"a\" -> 2, \"b\" -> 3, \"c\" -> 4|>]",
-                   "<|\"a\" -> 2, \"b\" -> 6, \"c\" -> 24|>", 0);
-    assert_eval_eq("FoldList[Plus, <|\"x\" -> 5|>]", "<|\"x\" -> 5|>", 0);
-    assert_eval_eq("Fold[Plus, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]", "6", 0);
+    /* An association is no list to fold over, as in the reference: the calls
+     * stay as written, and Values gives the list. */
+    assert_eval_eq("FoldList[Plus, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]", "FoldList[Plus, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]", 0);
+    assert_eval_eq("Fold[Plus, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]", "Fold[Plus, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]", 0);
+    assert_eval_eq("FoldList[Plus, Values[<|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]]", "{1, 3, 6}", 0);
 }
 
 void test_accumulate_over_association_values() {
@@ -870,14 +867,9 @@ void test_gatherby_stringlength() {
 }
 
 void test_gatherby_over_association() {
-    /* GatherBy[assoc, f] gathers entries by f[value] into sub-associations
-     * (keys preserved), as a list in first-appearance order. */
-    assert_eval_eq("GatherBy[<|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3, \"d\" -> 4|>, EvenQ]",
-                   "{<|\"a\" -> 1, \"c\" -> 3|>, <|\"b\" -> 2, \"d\" -> 4|>}", 0);
-    assert_eval_eq("GatherBy[<|\"x\" -> 10, \"y\" -> 20, \"z\" -> 10|>, Identity]",
-                   "{<|\"x\" -> 10, \"z\" -> 10|>, <|\"y\" -> 20|>}", 0);
-    assert_eval_eq("GatherBy[<||>, EvenQ]", "{}", 0);
-    assert_eval_eq("GatherBy[<|\"a\" -> 1|>, EvenQ]", "{<|\"a\" -> 1|>}", 0);
+    /* left unevaluated, as in the reference; GroupBy gathers the entries */
+    assert_eval_eq("GatherBy[<|\"a\" -> 1, \"b\" -> 2|>, EvenQ]", "GatherBy[<|\"a\" -> 1, \"b\" -> 2|>, EvenQ]", 0);
+    assert_eval_eq("Values[GroupBy[<|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>, OddQ]]", "{<|\"a\" -> 1, \"c\" -> 3|>, <|\"b\" -> 2|>}", 0);
 }
 
 /* ---------- ReverseSort / ReverseSortBy ---------- */
@@ -1134,15 +1126,15 @@ void test_except_downvalue() {
 /* ---------- Fold / FoldList / Scan over association values ---------- */
 
 void test_fold_over_values() {
-    assert_eval_eq("Fold[Plus, 0, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]", "6", 0);
+    assert_eval_eq("Fold[Plus, 0, Values[<|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]]", "6", 0);
 }
 
 void test_fold_seed_from_values() {
-    assert_eval_eq("Fold[Plus, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]", "6", 0);
+    assert_eval_eq("Fold[Plus, Values[<|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]]", "6", 0);
 }
 
 void test_foldlist_over_values() {
-    assert_eval_eq("FoldList[Plus, 0, <|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]",
+    assert_eval_eq("FoldList[Plus, 0, Values[<|\"a\" -> 1, \"b\" -> 2, \"c\" -> 3|>]]",
                    "{0, 1, 3, 6}", 0);
 }
 

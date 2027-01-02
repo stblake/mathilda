@@ -27,6 +27,9 @@
 #include "deriv.h"
 #include "sym_names.h"
 #include "sym_intern.h"
+#include "assoc_gate.h"
+#include "nd_gate.h"
+#include "linkedlist_gate.h"
 #include "assoc.h"                  /* assoc_lookup_value — O(1) <|...|>[key] */
 #include "assoc_ops.h"              /* Listable threading over associations, Splice */
 #include "interp.h"
@@ -1977,7 +1980,12 @@ static Expr* listable_sparse(const Expr* res, int la_kind) {
     size_t n = res->data.function.arg_count;
     bool dense = (la_kind & LA_LIST) != 0;
     for (size_t i = 0; i < n && !dense; i++) dense = is_packed_list(res->data.function.args[i]);
-    if (!dense) return sp_thread_listable(res);
+    if (!dense) {
+        Expr* sp = sp_thread_listable(res);
+        if (sp) return sp;
+        /* An element's answer is itself a List (Divisors, IntegerDigits), which
+         * no SparseArray can hold: thread over Normal instead. */
+    }
     /* Every threaded operand must share the leading length. */
     int64_t len = -1;
     for (size_t i = 0; i < n; i++) {
@@ -3690,6 +3698,12 @@ static bool eval_sparse_in(const Expr* e, int depth) {
 }
 static bool eval_sparse_gate_applies(const Expr* res, int mode_bits) {
     int depth = (mode_bits & SPG_DEEP) ? 2 : 0;
+    if ((mode_bits & SPG_MODE_MASK) == SPG_NESTED) {
+        for (size_t i = 0; i < res->data.function.arg_count; i++)
+            if (res->data.function.args[i]->type != EXPR_SPARSE &&
+                eval_sparse_in(res->data.function.args[i], 2)) return true;
+        return false;
+    }
     for (size_t i = 0; i < res->data.function.arg_count; i++)
         if (eval_sparse_in(res->data.function.args[i], depth)) return true;
     return false;
@@ -4513,6 +4527,46 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                 }
             }
 
+            /* A visible NDArray for a builtin that cannot read its buffer: a
+             * Listable head without a kernel threads over the List, and a head
+             * in the nd_gate.c table is called on it. */
+            if (hdef && pack_any_created()) {
+                int ndm = hdef->nd_mode;
+                if ((attrs & ATTR_LISTABLE) && (attrs & ATTR_PROTECTED) && !hdef->packed_aware)
+                    ndm |= NDG_TOP;
+                if (ndm && nd_gate_applies(res, ndm)) {
+                    Expr* lists = nd_gate_rewrite(res, ndm);
+                    expr_free(res);
+                    *changed = true;
+                    return lists;
+                }
+            }
+
+            /* The LinkedList table (linkedlist_gate.c): heads that would take
+             * the list for an atom. */
+            if (hdef && hdef->ll_mode) {
+                bool rest = false;
+                Expr* lg = ll_gate(res, hdef->ll_mode, &rest);
+                if (lg) { expr_free(res); *changed = true; return lg; }
+                if (rest) {
+                    g_step_settled_depth = eval_recursion_depth;
+                    return res;
+                }
+            }
+
+            /* The Association table (assoc_gate.c): a head that has no
+             * Association code of its own declares there whether it reads the
+             * values or leaves the call alone. */
+            if (hdef && hdef->assoc_mode) {
+                bool rest = false;
+                Expr* ag = assoc_gate(res, hdef->assoc_mode, hdef->assoc_pos, &rest);
+                if (ag) { expr_free(res); *changed = true; return ag; }
+                if (rest) {
+                    g_step_settled_depth = eval_recursion_depth;
+                    return res;
+                }
+            }
+
             /* The SparseArray transparency gate (sparse/sparse_gate.c): a head
              * that opted in by sparse_mode sees an array argument densified,
              * densified and re-sparsified, or split into its rows -- after its
@@ -5131,6 +5185,19 @@ static Expr* evaluate_step_core(Expr* e, bool* changed) {
                         res->type == EXPR_FUNCTION && eval_args_inexact_numbers(res) &&
                         mth_msg_fired_count() == msg_before)
                         ret = numeric_pole_value(res);
+                    /* 5d. A visible NDArray the builtin declined silently: the
+                     * answer for its List (nd_gate.c). Not a head that holds
+                     * arguments, whose NULL need not mean a decline. */
+                    if (!ret && pack_any_created() && res->type == EXPR_FUNCTION &&
+                        !(attrs & (ATTR_HOLDFIRST | ATTR_HOLDREST | ATTR_HOLDALLCOMPLETE)) &&
+                        mth_msg_fired_count() == msg_before)
+                        ret = nd_gate_retry(res);
+                    /* ... and a rewrite (ReplaceAll) that found nothing in the
+                     * array taken whole looks at its elements. */
+                    if (ret && (hdef->nd_mode & NDG_UNCHANGED) && res->type == EXPR_FUNCTION &&
+                        res->data.function.arg_count > 0 && ret == res->data.function.args[0] &&
+                        ret->type == EXPR_NDARRAY)
+                        ret = nd_gate_elements(res, ret);
                     g_builtin_depth -= opaque;
                     g_dispatch_head = outer_head;
                     g_c_deny = outer_deny;

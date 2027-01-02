@@ -20,6 +20,7 @@
  * nothing aliased is mutated in place and the evaluator remains free to release
  * `res` after a builtin returns.
  */
+#include "assoc.h"
 #include "options.h"
 #include "boxes.h"
 #include "expr.h"
@@ -173,7 +174,8 @@ Expr* builtin_options(Expr* res) {
     if (n < 1 || n > 2) return NULL;
 
     Expr* obj = res->data.function.args[0];
-    Expr* full = options_of_object(obj);
+    /* an Association's rules are its entries, not options */
+    Expr* full = is_association(obj) ? list_from(NULL, 0) : options_of_object(obj);
     if (n == 1) return full;
 
     /* Options[obj, name] / Options[obj, {names}] -> list of selected rules. */
