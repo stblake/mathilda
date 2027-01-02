@@ -40,6 +40,23 @@ In[1]:= Det[{{N[Pi, 40], 1}, {1, N[E, 40]}}]
 Out[1]= 7.5397342226735670654635508695465744950351
 ```
 
+```mathematica
+In[8]:= Det[{{1, 2}, {2, 4}}]  (* a singular matrix has determinant exactly 0 *)
+In[9]:= Det[{{1.5, 2}, {3, 5}}]  (* one machine number makes the computation a machine LU factorisation *)
+In[10]:= Det[{{Sqrt[2], 1}, {1, Sqrt[2]}}]  (* algebraic entries are computed exactly in their number field *)
+In[11]:= Det[{{1, 2}, {3, 4}}, Modulus -> 5]  (* the determinant -2, reduced modulo 5 *)
+In[12]:= Det[{{1/2, 1}, {3, 4}}, Modulus -> 5]  (* a rational entry is allowed when its denominator is invertible modulo 5 *)
+```
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Modulus` | `0` | `0` is the ordinary determinant. An integer `p >= 2` gives the determinant modulo `p`, in `0 .. p-1`; `p` may be composite and as large as `2^63 - 1`. The entries must be integers, or rationals whose denominator is invertible modulo `p`. A negative modulus or a symbolic entry leaves the call unevaluated. |
+
 ### Notes
 
-For a diagonal or triangular matrix the determinant is simply the product of the diagonal entries, as the third and fourth examples illustrate. Exact integer, rational, and symbolic inputs are handled by Bareiss-style fraction-free Gaussian elimination, so intermediate results never introduce spurious denominators and symbolic determinants come back fully factored where possible. A singular matrix returns 0 exactly. The argument must be a square matrix.
+- The argument must be a square matrix; anything else gives `Det::matsq` and stays unevaluated.
+- For a diagonal or triangular matrix the determinant is the product of the diagonal entries. A matrix with exactly dependent rows gives exactly 0.
+- Integer, rational and algebraic matrices give exact answers in polynomial time. A matrix of polynomials gives the expanded polynomial; apply `Factor` to see the structure, as for the Vandermonde matrix above. When an entry has a sum in a denominator the cofactor form is kept.
+- See also `Inverse`, `LinearSolve`, `MatrixRank` and `Permanent`.

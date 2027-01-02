@@ -9,11 +9,11 @@
 
 The quantified statement that there exists a value of x for which expr is True.  Exists\[{x1, x2, ...}, expr\] binds several variables and Exists\[x, cond, expr\] restricts to values satisfying cond. Exists is inert on its own (HoldAll); it is eliminated by Reduce or Resolve over the reals.
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (9)
 
 There is a real square root of 2, so the sentence is True
 
@@ -41,6 +41,41 @@ The image of squaring is the nonnegative half-line
 ```mathematica
 In[4]:= Reduce[Exists[y, x == y^2], x]
 Out[4]= x >= 0
+```
+
+A quadratic has a real root exactly when its discriminant is not negative
+
+```mathematica
+In[5]:= Resolve[Exists[x, x^2 + b x + c == 0], Reals]
+Out[5]= c <= 1/4 b^2
+```
+
+Several variables: does the line cut the open disk?
+
+```mathematica
+In[6]:= Resolve[Exists[{x, y}, x^2 + y^2 < 1 && x + y > 1]]
+Out[6]= True
+```
+
+The middle argument restricts x
+
+```mathematica
+In[7]:= Resolve[Exists[x, x > 0, x^2 == 4]]
+Out[7]= True
+```
+
+No real number exceeds all others
+
+```mathematica
+In[8]:= Resolve[Exists[y, ForAll[x, y > x]]]
+Out[8]= False
+```
+
+On its own the statement is not evaluated
+
+```mathematica
+In[9]:= Exists[x, x^2 == 2]
+Out[9]= Exists[x, x^2 == 2]
 ```
 
 ## Algorithm
@@ -106,13 +141,14 @@ alternating inner block whose elimination declines) returns `NULL`, so the
 
 ## References
 
-**See also:** [Resolve](../../solutions-of-equations/Resolve/), [HoldAll](../../expression-information/HoldAll/), [Reduce](../../solutions-of-equations/Reduce/)
+**See also:** [Resolve](../../solutions-of-equations/Resolve/), [True](../../control-flow/True/), [HoldAll](../../expression-information/HoldAll/), [Reduce](../../solutions-of-equations/Reduce/)
 
 - G. E. Collins and H. Hong, *Partial Cylindrical Algebraic Decomposition for Quantifier Elimination*, J. Symbolic Computation **12** (1991) 299-328.
 - S. McCallum, *An Improved Projection Operation for Cylindrical Algebraic Decomposition*, in *Quantifier Elimination and Cylindrical Algebraic Decomposition* (Springer, 1998) 242-268.
 - Source: [`src/solve/reduce_qe.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_qe.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
 - Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_lean_form.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_form.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
 

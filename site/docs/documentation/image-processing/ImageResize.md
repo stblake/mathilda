@@ -228,7 +228,7 @@ and is declined rather than silently rounded), capped at `10⁶` per axis.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [ImageData](../../image-processing/ImageData/), [List](../../other-advanced/List/), [ImageConvolve](../../image-processing/ImageConvolve/), [GaussianFilter](../../image-processing/GaussianFilter/), [Table](../../lists-and-iteration/Table/)
+**See also:** [Protected](../../expression-information/Protected/), [Automatic](../../expression-information/Automatic/), [NDArray](../../linear-algebra/NDArray/), [ImageData](../../image-processing/ImageData/), [List](../../lists-and-iteration/List/), [ImageConvolve](../../image-processing/ImageConvolve/), [GaussianFilter](../../image-processing/GaussianFilter/), [Table](../../lists-and-iteration/Table/)
 
 - Source: [`src/imagegeom.c`](https://github.com/stblake/mathilda/blob/main/src/imagegeom.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

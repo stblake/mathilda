@@ -32,21 +32,89 @@ FilePrint returns Null on success and $Failed if the file cannot be opened. Nega
 
 </details>
 
-## Examples (2)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (2)
+### Applications (10)
 
 ```mathematica
-In[1]:= Put[x^2 + 1, "/tmp/mathilda_demo.m"]
+In[1]:= Export["/tmp/mathilda_fileprint.txt", "one\ntwo\nthree\nfour"];
+```
 
-In[2]:= FilePrint["/tmp/mathilda_demo.m"]
+Prints all four lines and returns Null
+
+```mathematica
+In[2]:= FilePrint["/tmp/mathilda_fileprint.txt"]
+```
+
+Prints the first two lines: one, two
+
+```mathematica
+In[3]:= FilePrint["/tmp/mathilda_fileprint.txt", 2]
+```
+
+Prints the last line: four
+
+```mathematica
+In[4]:= FilePrint["/tmp/mathilda_fileprint.txt", -1]
+```
+
+Prints lines 2 to 3: two, three
+
+```mathematica
+In[5]:= FilePrint["/tmp/mathilda_fileprint.txt", 2 ;; 3]
+```
+
+Prints the lines in reverse order
+
+```mathematica
+In[6]:= FilePrint["/tmp/mathilda_fileprint.txt", -1 ;; 1 ;; -1]
+```
+
+The text is printed, not returned
+
+```mathematica
+In[7]:= FilePrint["/tmp/mathilda_fileprint.txt", 2] === Null
+Out[7]= True
+```
+
+To get the lines as strings, use ReadList
+
+```mathematica
+In[8]:= ReadList["/tmp/mathilda_fileprint.txt", String, 2]
+Out[8]= {"one", "two"}
+```
+
+See exactly what Put wrote, quotes included
+
+```mathematica
+In[9]:= Put[{x^2, "text"}, "/tmp/mathilda_fileprint.m"]; FilePrint["/tmp/mathilda_fileprint.m"]
+```
+
+A file that cannot be opened
+
+```mathematica
+In[10]:= Quiet[FilePrint["/tmp/mathilda_fileprint_missing.txt"]]
+Out[10]= $Failed
 ```
 
 ## Implementation notes
 
-**Algorithm.** `builtin_fileprint` slurps the whole file into one buffer (`fileprint_slurp`, binary mode via `fopen`/`ftell`/`fread`); on open failure it prints `FilePrint::noopen` and returns `$Failed`. `fileprint_split_lines` then records one `LineSpan {start, len}` per line in a single pass (each line's trailing `\n` is included in its length, and an unterminated final line is captured). The optional selector is decoded by `fileprint_decode_selector` into a 1-based `(start, end, step)` triple: a positive integer `n` selects the first `n` lines, negative the last `|n|`, and `Span[m, n]` / `Span[m, n, s]` an explicit (possibly reverse, signed-step) range with `All` and negative endpoints resolved by `fileprint_resolve_span_slot`. `fileprint_emit` writes the selected lines verbatim with `fwrite` (preserving embedded NULs / non-UTF-8 bytes), appending a `\n` only if the last emitted line lacked one. Returns the symbol `Null`; an ill-formed selector leaves the call unevaluated rather than printing partially. `ATTR_PROTECTED`.
+**Algorithm.** `builtin_fileprint` gets the path with `file_arg_path` (a string or `File["name"]`,
+a leading `~` expanded) and reads the whole file into one buffer with `fileprint_slurp`. A file
+that cannot be opened gives `FilePrint::noopen` and `$Failed`. `fileprint_split_lines` records
+the start and length of each line. `fileprint_decode_selector` turns the second argument into
+a start, an end and a step: `n` is the first `n` lines, `-n` the last `n`, and a `Span` a range,
+in which negative positions count from the end and `All` means the natural end point.
+`fileprint_emit` then writes the chosen lines with `fwrite`.
+
+**Data structures.** The file buffer and an array of `LineSpan {start, len}`; no line is copied.
+
+**Complexity / limits.** Linear in the size of the file, all of which is read even to print one
+line. Bytes pass through unchanged, including zero bytes and text that is not UTF-8. A newline
+is added when the last line printed has none. A selector of another type, or a zero step,
+leaves the call unevaluated. `Protected`.
 
 - `Protected`.
 - Bytes pass through verbatim via `fwrite`, including embedded NULs and non-UTF-8 sequences.
@@ -62,7 +130,7 @@ In[2]:= FilePrint["/tmp/mathilda_demo.m"]
 
 ## References
 
-**See also:** [Span](../../structural-manipulation/Span/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
+**See also:** [Protected](../../expression-information/Protected/), [Span](../../structural-manipulation/Span/), [All](../../expression-information/All/), [Null](../../control-flow/Null/), [$Failed](../../control-flow/$Failed/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
@@ -73,4 +141,11 @@ In[2]:= FilePrint["/tmp/mathilda_demo.m"]
 
 ### Notes
 
-`FilePrint["file"]` writes the raw textual contents of the file to stdout and returns `Null`; it does not parse or evaluate the file (use `Get` for that).
+`FilePrint` copies the text of a file to the terminal. Nothing is parsed or evaluated. Since
+the value is `Null`, the printed text does not appear as an output above; the notes say what
+is printed.
+
+- A count larger than the number of lines prints the whole file.
+- In `m ;; n ;; s`, negative positions count from the end and a negative step goes backwards.
+- To use the contents in a computation: `ReadString` for the whole text, `ReadList` with
+  `String` for the lines, `Get` to evaluate them.

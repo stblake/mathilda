@@ -67,7 +67,7 @@ Out[8]= {9/2, 9/2, 4, 4, 4, 9/2, 9/2, 5/2, 1}
 
 ## References
 
-**See also:** [Median](../../data-structures/Median/), [NumericQ](../../expression-information/NumericQ/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [Median](../../data-structures/Median/), [NumericQ](../../expression-information/NumericQ/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)

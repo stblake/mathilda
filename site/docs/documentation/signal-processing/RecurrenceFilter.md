@@ -114,7 +114,7 @@ An array of rank `r` is filtered along each level in turn. A line along axis `ax
 
 ## References
 
-**See also:** [ArrayPad](../../lists-and-iteration/ArrayPad/)
+**See also:** [ArrayPad](../../lists-and-iteration/ArrayPad/), [Protected](../../expression-information/Protected/)
 
 - A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, 3rd ed. (Prentice Hall, 2010), ch. 6 (structures for discrete-time systems: transposed direct form II).
 - Source: [`src/signal/recurrencefilter.c`](https://github.com/stblake/mathilda/blob/main/src/signal/recurrencefilter.c)

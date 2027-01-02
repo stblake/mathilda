@@ -133,7 +133,7 @@ Out[10]= Needs["NoTick"]
 
 ## References
 
-**See also:** [$Packages](../../expression-information/$Packages/), [$ContextPath](../../scoping-constructs/$ContextPath/), [$ContextAliases](../../expression-information/$ContextAliases/), [BeginPackage](../../scoping-constructs/BeginPackage/), [Get](../../file-io/Get/), [$Path](../../file-io/$Path/), [EndPackage](../../scoping-constructs/EndPackage/)
+**See also:** [$Packages](../../expression-information/$Packages/), [$ContextPath](../../scoping-constructs/$ContextPath/), [$ContextAliases](../../expression-information/$ContextAliases/), [Protected](../../expression-information/Protected/), [Null](../../control-flow/Null/), [BeginPackage](../../scoping-constructs/BeginPackage/), [Get](../../file-io/Get/), [$Path](../../file-io/$Path/)
 
 - Source: [`src/context.c`](https://github.com/stblake/mathilda/blob/main/src/context.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

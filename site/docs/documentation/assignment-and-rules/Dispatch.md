@@ -76,11 +76,12 @@ Out[7]= {a -> 1, b -> 2}
 
 ## References
 
-**See also:** [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Replace](../../assignment-and-rules/Replace/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/), [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [HoldPattern](../../pattern-matching/HoldPattern/)
+**See also:** [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Replace](../../assignment-and-rules/Replace/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/), [Protected](../../expression-information/Protected/), [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/)
 
 - Source: [`src/replace.c`](https://github.com/stblake/mathilda/blob/main/src/replace.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_patterns.c`](https://github.com/stblake/mathilda/blob/main/tests/test_patterns.c)
 - Tests: [`tests/test_replace.c`](https://github.com/stblake/mathilda/blob/main/tests/test_replace.c)
 
 ## Notes & additional examples

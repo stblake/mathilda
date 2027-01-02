@@ -106,7 +106,7 @@ ordinary `Expr` subtrees, so coefficient GCDs recurse through the same machinery
 
 ## References
 
-**See also:** [PolynomialLCM](../../algebra/PolynomialLCM/), [PolynomialQuotient](../../algebra/PolynomialQuotient/), [PolynomialRemainder](../../algebra/PolynomialRemainder/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/), [Modulus](../../other-advanced/Modulus/), [PolynomialExtendedGCD](../../algebra/PolynomialExtendedGCD/), [Resultant](../../algebra/Resultant/), [Log](../../elementary-functions/Log/)
+**See also:** [PolynomialLCM](../../algebra/PolynomialLCM/), [PolynomialQuotient](../../algebra/PolynomialQuotient/), [PolynomialRemainder](../../algebra/PolynomialRemainder/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/), [Modulus](../../algebra/Modulus/), [PolynomialExtendedGCD](../../algebra/PolynomialExtendedGCD/), [Method](../../expression-information/Method/), [Resultant](../../algebra/Resultant/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 6 & 11 (Euclidean and modular GCD).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 7 (polynomial GCD computation).

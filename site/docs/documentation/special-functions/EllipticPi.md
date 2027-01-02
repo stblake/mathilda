@@ -118,7 +118,7 @@ The three-argument shape lowers too, through the n-ary kernel opcode
 
 ```mathematica
 In[18]:= CompileDiagnostics[{{x, _Real}}, EllipticPi[0.5, x, 0.25]]
-Out[18]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 7, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 7}
+Out[18]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 5, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 7}
 ```
 
 A complex characteristic at machine precision goes to Arb: right value, but a 53-bit arbitrary-precision number rather than a machine Complex
@@ -415,7 +415,7 @@ guessed one corrupts every caller silently.
 
 ## References
 
-**See also:** [EllipticK](../../special-functions/EllipticK/), [EllipticF](../../special-functions/EllipticF/), [EllipticE](../../special-functions/EllipticE/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [ArcSin](../../elementary-functions/ArcSin/), [NIntegrate](../../numerical-calculus/NIntegrate/), [$MaxExtraPrecision](../../arithmetic/$MaxExtraPrecision/)
+**See also:** [EllipticK](../../special-functions/EllipticK/), [EllipticF](../../special-functions/EllipticF/), [EllipticE](../../special-functions/EllipticE/), [E](../../mathematical-constants/E/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/)
 
 - B. C. Carlson, *Computing elliptic integrals by duplication*, Numer. Math. **33** (1979) 1-16.
 - B. C. Carlson, *Numerical computation of real or complex elliptic integrals*, Numer. Algorithms **10** (1995) 13-26 — `R_J` and the `p < 0` transformation.

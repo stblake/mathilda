@@ -7,7 +7,7 @@
 
 **`Module[{x, y, ...}, expr]`**
 
-specifies that x, y, ... are local variables.
+specifies that x, y, ... are local variables. Module\[{x = x0, ...}, expr\] gives x the initial value x0; Module\[{x := x0, ...}, expr\] the delayed value x0, evaluated at each use (referring to the symbols outside the Module).
 
 ## Examples (7)
 
@@ -44,7 +44,8 @@ Out[7]= 969581/272890
 
 ## Options & behaviour
 
-- **A malformed local is rejected** (audit Block#2): an entry that is neither a symbol nor `sym = v` (`Module[{f[1]}, 2]`) issues `Module::lvsym` and the call stays unevaluated. Local names of any length stay unique (audit Module#1).
+- **A delayed local** `x := x0` holds `x0` unevaluated and evaluates it at each use, as in the reference (issue #232): `n = 0; Module[{c := (n = n + 1)}, c; c; c]; n` is `3`. Its value is not renamed: it refers to the symbols outside, so `Module[{a = 1, b := a}, {a, b}]` is `{1, a}`. `OwnValues` shows the local's rule as `:>`.
+- **A malformed local is rejected** (audit Block#2): an entry that is neither a symbol nor an assignment to one (`Module[{f[1]}, 2]`) issues `Module::lvsym`, an assignment to a non-symbol (`Module[{f[x_] := x^2}, 1]`) `Module::lvset`, and the call stays unevaluated. Local names of any length stay unique (audit Module#1).
 
 ## Implementation notes
 
@@ -89,7 +90,7 @@ The rename is applied to the body by `substitute_scoping`, a recursive tree walk
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Unique](../../scoping-constructs/Unique/), [Do](../../control-flow/Do/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Unique](../../scoping-constructs/Unique/), [Temporary](../../scoping-constructs/Temporary/), [Do](../../control-flow/Do/), [OwnValues](../../assignment-and-rules/OwnValues/)
 
 - Harold Abelson and Gerald Jay Sussman, *Structure and Interpretation of Computer Programs*, 2nd ed., §3.1 (local state and lexical scoping).
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)

@@ -36,88 +36,111 @@ May return a finite value, Infinity, -Infinity, ComplexInfinity, Indeterminate, 
 
 </details>
 
-## Examples (34)
+## Examples (39)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (16)
+### Basic examples (4)
 
 ```mathematica
-In[1]:= Limit[Sin[x]/x, x -> 0]
-Out[1]= 1
+In[1]:= Limit[Sum[1/n!, {n, 0, k}], k -> Infinity]
+Out[1]= E
 
-In[2]:= Limit[(x^2 - 1)/(x - 1), x -> 1]
-Out[2]= 2
+In[2]:= Limit[Sum[1/(n^2 + 1), {n, -k, k}], k -> Infinity]
+Out[2]= Pi Coth[Pi]
 
-In[3]:= Limit[(1 + 1/x)^x, x -> Infinity]
-Out[3]= E
+In[3]:= Limit[Product[1 - 1/(n + 1)^2, {n, 1, k}], k -> Infinity]
+Out[3]= 1/2
 
-In[4]:= Limit[1/x, x -> 0]
-Out[4]= ComplexInfinity
+In[4]:= Limit[k (Sum[1/n^2, {n, 1, k}] - Pi^2/6), k -> Infinity]
+Out[4]= -1
+```
 
-In[5]:= Limit[x^2 + y^2, {x, y} -> {1, 2}]
-Out[5]= 5
+### Scope (16)
 
-In[6]:= Limit[(3^x + 5^x)^(1/x), x -> Infinity]
-Out[6]= 5
+```mathematica
+In[5]:= Limit[Sin[x]/x, x -> 0]
+Out[5]= 1
 
-In[7]:= Limit[(Erf[x - E^-x] - Erf[x]) E^x E^(x^2), x -> Infinity]
-Out[7]= -2/Sqrt[Pi]
+In[6]:= Limit[(x^2 - 1)/(x - 1), x -> 1]
+Out[6]= 2
 
-In[8]:= Limit[(Cos[x^2]/x^2 - Cos[(x+1)^2]/(x+1)^2)/(1/x^3), x -> Infinity]
-Out[8]= Indeterminate
+In[7]:= Limit[(1 + 1/x)^x, x -> Infinity]
+Out[7]= E
 
-In[9]:= Limit[Sin[x] + Cos[x], x -> Infinity]
-Out[9]= Indeterminate
+In[8]:= Limit[1/x, x -> 0]
+Out[8]= ComplexInfinity
 
-In[10]:= Limit[x^2 (2 + Cos[x]), x -> Infinity]
-Out[10]= Infinity
+In[9]:= Limit[x^2 + y^2, {x, y} -> {1, 2}]
+Out[9]= 5
 
-In[11]:= Limit[a Sin[x], x -> Infinity]
-Out[11]= Limit[a Sin[x], x -> Infinity]
+In[10]:= Limit[(3^x + 5^x)^(1/x), x -> Infinity]
+Out[10]= 5
 
-In[12]:= Limit[Sin[1/x]/x, x -> 0]
+In[11]:= Limit[(Erf[x - E^-x] - Erf[x]) E^x E^(x^2), x -> Infinity]
+Out[11]= -2/Sqrt[Pi]
+
+In[12]:= Limit[(Cos[x^2]/x^2 - Cos[(x+1)^2]/(x+1)^2)/(1/x^3), x -> Infinity]
 Out[12]= Indeterminate
 
-In[13]:= Limit`Series[Sin[x]/x, x -> 0]
-Out[13]= 1
+In[13]:= Limit[Sin[x] + Cos[x], x -> Infinity]
+Out[13]= Indeterminate
 
-In[14]:= Limit`RationalFunction[Sin[x]/x, x -> 0]
-Out[14]= Limit`RationalFunction[Sin[x]/x, x -> 0]
+In[14]:= Limit[x^2 (2 + Cos[x]), x -> Infinity]
+Out[14]= Infinity
 
-In[15]:= Limit`Gruntz[x (E^(1/x) - 1), x -> Infinity]
-Out[15]= 1
+In[15]:= Limit[a Sin[x], x -> Infinity]
+Out[15]= Limit[a Sin[x], x -> Infinity]
 
-In[16]:= Assuming[a > 1, Limit[a^x, x -> Infinity]]
-Out[16]= Infinity
+In[16]:= Limit[Sin[1/x]/x, x -> 0]
+Out[16]= Indeterminate
+
+In[17]:= Limit`Series[Sin[x]/x, x -> 0]
+Out[17]= 1
+
+In[18]:= Limit`RationalFunction[Sin[x]/x, x -> 0]
+Out[18]= Limit`RationalFunction[Sin[x]/x, x -> 0]
+
+In[19]:= Limit`Gruntz[x (E^(1/x) - 1), x -> Infinity]
+Out[19]= 1
+
+In[20]:= Assuming[a > 1, Limit[a^x, x -> Infinity]]
+Out[20]= Infinity
 ```
 
 ### Options (8)
 
 ```mathematica
-In[17]:= Limit[1/x, x -> 0, Direction -> "FromAbove"]
-Out[17]= Infinity
+In[21]:= Limit[1/x, x -> 0, Direction -> "FromAbove"]
+Out[21]= Infinity
 
-In[18]:= Limit[Sin[x]/x, x -> 0, Method -> "Series"]
-Out[18]= 1
-
-In[19]:= Limit[(2 x^2 + 1)/(x^2 + x), x -> Infinity, Method -> "RationalFunction"]
-Out[19]= 2
-
-In[20]:= Limit[Sin[x]/x, x -> 0, Method -> "RationalFunction"]
-Out[20]= Limit[Sin[x]/x, x -> 0, Method -> "RationalFunction"]
-
-In[21]:= Limit[E^x (E^(1/x - E^-x) - E^(1/x)), x -> Infinity, Method -> "Gruntz"]
-Out[21]= -1
-
-In[22]:= Limit[ExpIntegralEi[x + E^-x] E^-x x, x -> Infinity, Method -> "Gruntz"]
+In[22]:= Limit[Sin[x]/x, x -> 0, Method -> "Series"]
 Out[22]= 1
 
-In[23]:= Limit[x^n, x -> Infinity, Assumptions -> n > 0]
-Out[23]= Infinity
+In[23]:= Limit[(2 x^2 + 1)/(x^2 + x), x -> Infinity, Method -> "RationalFunction"]
+Out[23]= 2
 
-In[24]:= Limit[x^a/(x^a + 1), x -> Infinity, Assumptions -> a > 0]
-Out[24]= 1
+In[24]:= Limit[Sin[x]/x, x -> 0, Method -> "RationalFunction"]
+Out[24]= Limit[Sin[x]/x, x -> 0, Method -> "RationalFunction"]
+
+In[25]:= Limit[E^x (E^(1/x - E^-x) - E^(1/x)), x -> Infinity, Method -> "Gruntz"]
+Out[25]= -1
+
+In[26]:= Limit[ExpIntegralEi[x + E^-x] E^-x x, x -> Infinity, Method -> "Gruntz"]
+Out[26]= 1
+
+In[27]:= Limit[x^n, x -> Infinity, Assumptions -> n > 0]
+Out[27]= Infinity
+
+In[28]:= Limit[x^a/(x^a + 1), x -> Infinity, Assumptions -> a > 0]
+Out[28]= 1
+```
+
+### Worked examples (1)
+
+```mathematica
+In[29]:= Sin[x^2 + y]/(x^2 + y)
+Out[29]= Sin[x^2 + y]/(x^2 + y)
 ```
 
 ### Applications (10)
@@ -125,71 +148,71 @@ Out[24]= 1
 The classic removable singularity
 
 ```mathematica
-In[25]:= Limit[Sin[x]/x, x -> 0]
-Out[25]= 1
+In[30]:= Limit[Sin[x]/x, x -> 0]
+Out[30]= 1
 ```
 
 A symbolic 1^Infinity form via the f^g = Exp[g Log f] reduction
 
 ```mathematica
-In[26]:= Limit[(1 + a/x)^x, x -> Infinity]
-Out[26]= E^a
+In[31]:= Limit[(1 + a/x)^x, x -> Infinity]
+Out[31]= E^a
 ```
 
 One-sided; the two-sided limit is ComplexInfinity
 
 ```mathematica
-In[27]:= Limit[1/x, x -> 0, Direction -> "FromAbove"]
-Out[27]= Infinity
+In[32]:= Limit[1/x, x -> 0, Direction -> "FromAbove"]
+Out[32]= Infinity
 ```
 
 One-sided limit of a step function at an integer
 
 ```mathematica
-In[28]:= Limit[Floor[x], x -> 2, Direction -> "FromBelow"]
-Out[28]= 1
+In[33]:= Limit[Floor[x], x -> 2, Direction -> "FromBelow"]
+Out[33]= 1
 ```
 
 Assumptions decide that the power dominates the logarithm
 
 ```mathematica
-In[29]:= Limit[x^a Log[x], x -> 0, Direction -> "FromAbove", Assumptions -> a > 0]
-Out[29]= 0
+In[34]:= Limit[x^a Log[x], x -> 0, Direction -> "FromAbove", Assumptions -> a > 0]
+Out[34]= 0
 ```
 
 Sub-leading incomplete-Gamma asymptotics
 
 ```mathematica
-In[30]:= Limit[x (Gamma[a, x] Exp[x] x^(1 - a) - 1), x -> Infinity]
-Out[30]= -1 + a
+In[35]:= Limit[x (Gamma[a, x] Exp[x] x^(1 - a) - 1), x -> Infinity]
+Out[35]= -1 + a
 ```
 
 The Dirichlet tail of Zeta at infinity
 
 ```mathematica
-In[31]:= Limit[(Zeta[x] - 1) 2^x, x -> Infinity]
-Out[31]= 1
+In[36]:= Limit[(Zeta[x] - 1) 2^x, x -> Infinity]
+Out[36]= 1
 ```
 
 Nested-exponential cancellation by Gruntz's mrv algorithm
 
 ```mathematica
-In[32]:= Limit[Exp[x] (Exp[1/x - Exp[-x]] - Exp[1/x]), x -> Infinity, Method -> "Gruntz"]
-Out[32]= -1
+In[37]:= Limit[Exp[x] (Exp[1/x - Exp[-x]] - Exp[1/x]), x -> Infinity, Method -> "Gruntz"]
+Out[37]= -1
 ```
 
 Two incommensurate oscillations, proved to have no limit
 
 ```mathematica
-In[33]:= Limit[Cos[x] + Sin[Sqrt[2] x], x -> Infinity]
-Out[33]= Indeterminate
+In[38]:= Limit[Cos[x] + Sin[Sqrt[2] x], x -> Infinity]
+Out[38]= Indeterminate
 ```
 
 Limitation: no continuity is assumed for an undefined head
 
 ```mathematica
-In[34]:= Limit[f[x], x -> 0]
-Out[34]= Limit[f[x], x -> 0]
+In[39]:= Limit[f[x], x -> 0]
+Out[39]= Limit[f[x], x -> 0]
 ```
 
 ## Options & behaviour
@@ -289,6 +312,79 @@ endpoint where the antiderivative has such a node
 (`limit_point_on_branch_cut`): `Integrate[Cos[x]^2/(1/25 + x^2), {x, 0,
 Infinity}]` was `5/4 Pi + 5 Pi/(4 E^(2/5)) - 5/4 E^(2/5) Pi`, now
 `5/4 Pi + 5 Pi/(4 E^(2/5))`.
+
+**Inverse functions and nested roots on the cut.** An inverse trigonometric
+or hyperbolic head whose argument sits on its cut at the point is replaced by
+a principal Log form, so the cut reader above picks the side. `ArcCosh` uses
+`2 Log[Sqrt[(z + 1)/2] + Sqrt[(z - 1)/2]]`, whose Log never meets its own
+cut, so the jump is carried by two square roots with linear arguments. The
+reciprocal heads go through their base head at `1/z` (`ArcSec` through
+`ArcCos`, `ArcCsc` through `ArcSin`, `ArcCot` through `ArcTan`, `ArcSech`
+through `ArcCosh`, `ArcCsch` through `ArcSinh`, `ArcCoth` through `ArcTanh`).
+A constant read this way is returned as `Re + I Im` (ComplexExpand). The
+imaginary part of a nested square root is read with `ArcTan[Re w, Im w]` in
+place of `Arg[w]`, and an answer holding `Derivative[k][Arg]` (or `Abs`, `Re`,
+`Im`, `Conjugate`, `Sign`), which comes from a formal chain rule through a
+non-analytic head, is rejected.
+
+**Arg at a zero of its argument.** On one side of a real point, with
+`d = side (x - x0) > 0`, `Arg[g] = Arg[g/d^k]`. When `g -> 0` with leading
+term `c d^k`, `Arg[g]` tends to `Arg[c]` for `c` off the negative real axis.
+For `c` on that axis, `Arg[g/d^k]` goes to the cut reader. A two-sided limit
+through a jump of `Sign`, `UnitStep`, `HeavisideTheta`, `Floor`, `Ceiling`,
+`Round`, `IntegerPart`, `FractionalPart` or `Arg` is decided from the two
+one-sided limits. It is `Indeterminate` when they are proved different.
+
+### No limit at Infinity, proved along the phase (2026-12-30)
+
+When the cascade leaves a limit at `+/-Infinity` held, and `f` is
+`F(x, Sin[u], Cos[u])` with one real phase `u -> +/-Infinity` (`Tan`, `Cot`,
+`Sec`, `Csc` written through `Sin` and `Cos`, and `F` otherwise built from
+`Plus`, `Times`, `Power`, `Log` and `Abs`), then for each angle `t` the phase
+equals `t + 2 k Pi` at points `x_k -> Infinity`. At `t = 0, Pi/2, Pi, 3 Pi/2`,
+`F(x, Sin[t], Cos[t])` is either a function whose limit is `f`'s limit along
+`x_k`, or singular. In the singular case, divergence of
+`F(x, Sin[t + e], Cos[t + e])` as `e -> 0+` shows that `f` is unbounded near
+every `x_k`. Two limits proved different, or unboundedness together with one
+finite limit, give `Indeterminate`. Anything else stays held.
+
+### A power whose exponent vanishes (2026-12-30)
+
+`g^h = Abs[g]^h Exp[I h Arg[g]]` with `|h Arg[g]| <= Pi |h|`. So when `h -> 0`,
+the limit of `g^h`, or of a product with `g^h` as a factor, is the limit with
+`Abs[g]^h` in its place. This is also how a base whose phase rotates, such as
+`x^n` under `1/n`, is handled.
+
+### Alternating partial sums: a unimodular factor times a vanishing product (#322)
+
+`c^g` with numeric `|c| = 1` and real `g` has modulus 1 along a real
+approach. So at `+/-Infinity`, a product of such factors with a cofactor that
+tends to 0 is 0. Inside a `Plus`, a summand of that kind is dropped before the
+rest is evaluated, ahead of the special-function expansions. This is the
+remainder of an alternating Taylor partial sum.
+
+The Gruntz path splits an exponent `A + I B` with imaginary branch constants.
+When both parts are infinite and `B/A -> 0`, it now takes the direction of
+`A`; since v0.7530 it had abstained. The exponent of `(-1)^k Pi^(2k+3)/(2k+3)!`
+after log reduction is of this kind.
+
+### Regularized incomplete Gamma and Beta of a growing parameter (#321)
+
+`Q(s, z) = GammaRegularized[s, z]` with `s -> Infinity`:
+
+- **Fixed `z`, any complex value.** `|1 - Q| <= E^|z| |z|^s/Gamma[s + 1]`, so
+  `Q -> 1`, and this bound is carried as the remainder.
+- **Real `z -> Infinity`.** Let `m = lim (z - s)/Sqrt[s]`. If `m = -Infinity`
+  then `Q -> 1`, and if `m = +Infinity` then `Q -> 0`; both follow from
+  Chebyshev's inequality for a Gamma(s) variable. If `m` is finite, the
+  central limit theorem gives `Q -> Erfc[m/Sqrt[2]]/2`. No rate of
+  convergence is claimed, so this value is used only for `Q` itself or for a
+  nonzero `Q` that enters as a factor.
+
+`GammaRegularized[s, z0, z1]` is `Q(s, z0) - Q(s, z1)`. `Gamma[s, z]` with a
+growing `z` is `Gamma[s] Q(s, z)`. For `BetaRegularized[z, a, b]` with fixed
+`0 < z < 1`, the limit is 0 when `a -> Infinity` with `b > 0` fixed, and 1
+when `b -> Infinity` with `a > 0` fixed.
 
 ### Parametric powers and the incomplete Gamma at a zero of the base
 
@@ -464,6 +560,55 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   `Method -> Automatic`.
 - **Direction** selects the approach: `Reals`/`"TwoSided"` (default),
   `"FromAbove"` (or `-1`), `"FromBelow"` (or `+1`), or `Complexes`.
+- **Complex directions** (v0.7553). `Direction -> d` for any nonzero number
+  `d` approaches along the ray `x = a - d t`, `t -> 0+` (a real `d` is the
+  one-sided limit of its sign). `Limit[Log[x], x -> -1, Direction -> -I]` is
+  `I Pi`, `Limit[Exp[-1/x^2], x -> 0, Direction -> I]` is `Infinity`,
+  `Limit[Log[x], x -> -1, Direction -> 1 - I]` is `I Pi`. `Direction ->
+  Complexes` (also the string) asks for the limit over a whole punctured
+  neighbourhood: eight rays are taken, rays that disagree give
+  `Indeterminate` (`Exp[-1/x^2]` at 0), and rays that agree give the common
+  value only when the expression is certified uniform in the angle — built
+  from rational operations, powers and `Log` whose argument does not tend to
+  the branch cut, and meromorphic heads (`Exp`, trig, hyperbolic) of an
+  argument with a finite limit. Otherwise `Limit` stays unevaluated. An
+  infinite common value is `ComplexInfinity`. The point `ComplexInfinity`
+  is `x = 1/w`, `w -> 0` over `Complexes`:
+  `Limit[(x^2 + 1)/(2 x^2 + 3), x -> ComplexInfinity]` is `1/2`.
+- **Real approach: the variable is real** (v0.7554). At a real point or
+  `+-Infinity` with a real direction, `Re[x]`, `Im[x]`, `Conjugate[x]` of a
+  real-valued `g` become `g`, `0`, `g`, and `Abs` splits over products and
+  real-exponent powers (`|c^h| = |c|^h`). `Limit[Re[x]/x, x -> Infinity]` is 1,
+  `Limit[Abs[x^n/n]^(1/n), n -> Infinity]` is `Abs[x]`,
+  `Limit[Abs[2^n/n]^(1/n), n -> Infinity]` is 2. `DiracDelta[g]` is 0 off the
+  point. A Series prefactor that still mentions `x` (a non-analytic head) is
+  never multiplied into a 0 or `ComplexInfinity` read off the series.
+- **Winding powers are not differentiated through** (v0.7554). A `Log` or
+  non-integer power of an argument holding `c^h` (a constant `c` not known to be
+  `>= 0`, an `h` depending on `x`) is refused unless the argument settles off
+  the cut: `Log[x^n]/n` crosses the cut infinitely often, so L'Hospital's `Log[x]`
+  and the power-tower collapse `(x^n)^(1/n) = x` were wrong (the truth is
+  `Abs[x]`); both stay unevaluated. `Sqrt[4 + (-1/2)^n]` still gives 2.
+- **Validity checks** (v0.7554). L'Hospital rejects a derivative ratio that
+  holds an oscillation envelope (`Cos[Infinity]`); its `g`-only form (|g| -> oo,
+  `g` a real exp-log function, so eventually monotone) is used when the
+  numerator's value cannot be classified. The squeeze bound of a negative power
+  is the exact magnitude, not an upper bound raised to a negative power. Gruntz
+  accepts `Sin`/`Cos`/`Tan`/`Cot`/`Sec`/`Csc` only of an argument with a finite
+  limit, and fails on `Gamma` at `-Infinity` (it used to be read through the
+  `Erfc` reflection). `Exp[-x] Sec[x]`, `1/(x Sin[x] + 1/x)`, `x/(x + Sin[x])`
+  at `Infinity` stay unevaluated rather than 0 or an `Interval`.
+- **Two-variable limits at the origin** (v0.7554). The polar value is
+  certified for a rational `N/D` when the lowest homogeneous part `D_m` has no
+  real zero direction (then 0, or the constant `N_m/D_m`); otherwise the curves
+  `y = l x + c x^k` and `x = c y^k` tangent to a zero direction are tried, and a
+  different value gives `Indeterminate` (`x^2 y/(x^4 + y^2)` is 1/2 on
+  `y = x^2`). Agreement without a certificate leaves the limit unevaluated.
+- **Inverse functions on their cut** (v0.7554). `ArcTan`, `ArcTanh`, `ArcSin`,
+  `ArcCos`, `ArcSinh` whose argument sits on the cut (or a branch point) at the
+  point are rewritten to their principal `Log` form, so the side of the
+  approach decides: `Limit[ArcTan[2 I + x], x -> 0, Direction -> "FromBelow"]`
+  is `-Pi/2 + I Log[3]/2`; `Limit[ArcTan[x], x -> I]` is `I Infinity`.
 - **A numeric constant factor is taken out first.** For a finite nonzero
   number `c`, `Limit[c g, x -> a]` is `c Limit[g, x -> a]`, and the cascade
   runs once, on `g` alone. So a single-head layer sees the bare call:
@@ -506,6 +651,52 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   phase winds without bound. `Limit[(-2)^t, t -> Infinity]` is
   `ComplexInfinity`, `Limit[(-1)^t, t -> Infinity]` is `Indeterminate`, and
   `Limit[x (-1)^x, x -> Infinity]` is `ComplexInfinity`.
+- **Exponential polynomials with constant bases** (v0.7484, issue #291;
+  `src/calculus/limit_expoly.c`). This covers any rational function of atoms
+  `b^(k G(x))`. The bases `b` are free of `x` and may be numbers or
+  parameters of any sign or phase. All atoms share one real scale
+  `G -> +-Infinity`, and the coefficients can be any expressions in `x`. The
+  limit is decided from moduli alone. A monomial `prod A_j^e_j` has modulus
+  `B^G` with `B = prod |b_j|^(k_j e_j)`, and its phase has modulus 1. So
+  comparing two terms needs only `beta = B/B*` against 1, which `Refine`
+  decides from the assumptions (`Abs[r] < 1` from `-1 < r < 1`), and the
+  growth `l = lim Log|c|/G` of the coefficient ratio: the term vanishes when
+  `l = -Infinity`, or when `E^l beta < 1`. Limit picks the dominant monomial
+  of the denominator. If every other numerator term is negligible against
+  it, the answer is the limit of the ratio of the two coefficients of that
+  monomial. If instead one numerator monomial dominates and outgrows the
+  denominator, the answer is `ComplexInfinity`, or a signed infinity when
+  every base involved is positive. Three further rules handle atoms inside
+  other functions:
+  - When `f` depends on `x` only through one atom `t`, and `t -> 0`, the
+    answer is the complex limit at `t = 0`, read from the Laurent series. A
+    gate requires every head to be analytic at `t = 0` and keeps every `Log`
+    and fractional power off its branch cut.
+  - A subterm that vanishes at `t = 0` is written as `c t^k Phi` with
+    `Phi -> 1`.
+  - `Log[E] = Log[m*] + Log[E/m*]`, where the dominant monomial `m*` of `E`
+    has positive bases.
+
+  `Limit[(1 - r^n)/(1 - r), n -> Infinity, Assumptions -> -1 < r < 1]` is
+  `1/(1 - r)`, under `Abs[r] < 1` too. More examples:
+  - `Limit[1/(1 + (-1/2)^n), n -> Infinity]` is `1`. It was `Infinity`.
+  - `Limit[((-2)^n + 1)/((-2)^n + 3), n -> Infinity]` is `1`.
+  - `Limit[n p (1 - p)^(n - 1), n -> Infinity, Assumptions -> 0 < p < 2]` is
+    `0`.
+  - `Limit[(r^n - 1)/(r^n + 1), n -> Infinity, Assumptions -> r < -1]` is
+    `1`.
+  - `Limit[Log[1 + (-1/2)^n]/(-1/2)^n, n -> Infinity]` is `1`.
+  - `Limit[(1 + (-1/2)^n)^n, n -> Infinity]` is `1`.
+  - `Limit[(a^n + b^n)^(1/n), n -> Infinity, Assumptions -> a > b > 0]` is
+    `a`.
+
+  Some inputs stay unevaluated. Without an assumption, or under
+  `-1 <= r < 1`, a symbolic base cannot be classified. Two scales together
+  (`2^n` and `2^(n^2)`) are also left alone. An oscillation that does not
+  wash out (`(2^n + (-2)^n)/2^n`) is left to the oscillatory layer, which
+  returns `Indeterminate`. A parameter that the assumptions allow to be zero
+  is treated as nonzero: the answer holds for generic parameter values, as
+  elsewhere in `Limit`.
 - **Method** restricts the internal strategy cascade to a single named
   group. `Automatic` runs the full cascade in order; a named method runs
   only that group and leaves `Limit` unevaluated if it does not apply
@@ -763,19 +954,41 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
   echoes the head the user asked for
   (`Limit`RationalFunction[Sin[x]/x, x -> 0]` stays unevaluated) rather than
   falling back to the cascade.
-- **Joint multivariate** limits at the origin or `+Infinity` are decided by a
-  polar/spherical substitution: the integrand is `Simplify`-normalised in
-  `r`/angle coordinates (cancelling common `r`-powers so buried `0/0` shapes
-  like `ArcTan[y^2/(x^2 + x^3)]` do not fold to a spurious value), the radial
-  `r`-limit is taken, and the resulting angular form is inspected — an
-  angle-free constant is the limit, while two probe directions that disagree
-  yield `Indeterminate`. Direction sampling of the original integrand is used
-  only as a fallback when the polar analysis is inconclusive. A value found
-  at the origin is checked on each coordinate hyperplane through it, where
-  `f` may be a different function that the generic angle cannot see. A
-  restriction that is undefined throughout (`Sin[x y]/(x y)` at `x = 0`) is
-  skipped. `Limit[x^y, {x, y} -> {0, 0}]` is `Indeterminate`, because `0^y`
-  on `x = 0` has no limit.
+- **Joint multivariate** limits `Limit[f, {x1, ..., xn} -> {a1, ..., an}]`,
+  any `n >= 2`, at finite, `Infinity`, `-Infinity` or mixed points. The point
+  is moved to the origin (`x -> a + x`, and `x -> 1/x^2` at `Infinity`). A
+  value is returned only with a **proof** over a whole punctured
+  neighbourhood (`src/calculus/limit_mv.c`):
+  - continuity: every subterm finite at the point, no discontinuous or
+    unknown head (`Floor`, `Sign`, an undefined `f`) on the variables, every
+    branch-cut argument off its cut (also for the cancelled `Together` form,
+    so `(x^2 - y^2)/(x - y)` at `{1, 1}` is `2`);
+  - a squeeze: `x y Sin[1/x]`, `x^2 y/(x^2 + y^2) Cos[1/(x y)]` -> `0`
+    (a factor tending to `0` times globally bounded `Sin`, `Cos`, `ArcTan`,
+    `Tanh`, `Erf` of a real argument);
+  - a norm majorant uniform in the direction: `|f| <= B(rho)`,
+    `rho = |(x1, ..., xn)|`, `B -> 0`, from `|xi| <= rho`, `|Sin u| <= |u|`,
+    `x^2 + y^2 >= rho^2`, `|x|^p + |y|^p >= c rho^p`, a denominator replaced
+    by one of its nonnegative terms or by `Sqrt[T1 T2]`
+    (`x^2 y^2/(x^2 + y^4) <= y^2`, `x Log[x^2 + y^2]`, `x y/(Abs[x] + Abs[y])`);
+  - a radial `f` (a function of `x1^2 + ... + xn^2`), a removable `g(u)` with
+    `u` linear in one variable (`Sin[x y]/(x y)`, `Sin[x^2 + y]/(x^2 + y)`
+    -> `1`), first-order replacements in a product (`Sin[u] -> u`,
+    `E^u - 1 -> u`, `1 - Cos[u] -> u^2/2`, `Csc[u] -> 1/u` for `u -> 0`), and
+    two-variable rational functions with a definite lowest denominator part;
+  - `Infinity`/`-Infinity` for a radial `f` or a sign-definite `f` with a
+    minorant tending to `Infinity` (`1/(x^2 + y^4)`).
+
+  `Indeterminate` is returned only with a proof of **two paths with
+  different limits** (or one with none): rays read off the polar/spherical
+  radial limit at fixed angles, sampled rays, the coordinate hyperplanes
+  (where `f` may be a different function: `x^y` is `0^y` on `x = 0`), and
+  two-variable curves `y = l x + c x^k` hugging a real zero direction of the
+  denominator's lowest homogeneous part, with powers `k` from the Newton
+  polygon of numerator and denominator (`x^5 y/(x^10 + y^2)` is `1/2` on
+  `y = x^5`). Rays that agree prove nothing: the radial limit at a fixed angle
+  is a path value, never the answer. Anything neither certified nor refuted
+  stays unevaluated (`(Sin[x] - Sin[y])/(x - y)` at the origin).
 - May return a finite value, `Infinity`, `-Infinity`, `ComplexInfinity`,
   `Indeterminate`, an `Interval[{lo, hi}]`, or the original expression
   unevaluated when the limit cannot be determined.
@@ -784,7 +997,7 @@ oscillation such as `Sin[x]` at infinity gives `Indeterminate`.
 
 ## References
 
-**See also:** [Root](../../solutions-of-equations/Root/), [Sign](../../arithmetic/Sign/), [UnitStep](../../elementary-functions/UnitStep/), [Abs](../../arithmetic/Abs/), [Log](../../elementary-functions/Log/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Plus](../../arithmetic/Plus/)
+**See also:** [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [Infinity](../../mathematical-constants/Infinity/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Root](../../solutions-of-equations/Root/), [Sign](../../arithmetic/Sign/), [UnitStep](../../elementary-functions/UnitStep/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 3.
 - D. Gruntz, *On Computing Limits in a Symbolic Manipulation System*, PhD thesis, ETH Zürich, 1996.

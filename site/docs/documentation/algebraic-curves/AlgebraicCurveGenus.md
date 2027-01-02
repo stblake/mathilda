@@ -137,6 +137,8 @@ The method heads are registered with `ac_register_method`, so `Method -> "Rieman
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Method](../../expression-information/Method/), [Automatic](../../expression-information/Automatic/)
+
 - D. Duval, Rational Puiseux expansions, Compositio Math. 70(2) (1989) 119-154.
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package 'algcurves', in Computational Approach to Riemann Surfaces, LNM 2013, Springer 2011, 67-123.
 - Source: [`src/alg_curves/ac_singular.c`](https://github.com/stblake/mathilda/blob/main/src/alg_curves/ac_singular.c)

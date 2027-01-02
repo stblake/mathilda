@@ -9,32 +9,85 @@
 
 gives the number of bytes used internally by Mathilda to store expr.
 
-## Examples (5)
+## Examples (8)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (5)
+### Applications (8)
+
+One number
 
 ```mathematica
 In[1]:= ByteCount[5]
 Out[1]= 56
+```
 
-In[2]:= ByteCount[{1, 2, 3}]
-Out[2]= 309
+Large integers need more memory
 
-In[3]:= ByteCount[x^2 + 1]
-Out[3]= 437
+```mathematica
+In[2]:= ByteCount[2^10000] > ByteCount[2^1000]
+Out[2]= True
+```
 
-In[4]:= ByteCount[Range[100]]
-Out[4]= 864
+A list with three symbols: the list, its head and the elements
 
-In[5]:= ByteCount[Factorial[50]]
-Out[5]= 88
+```mathematica
+In[3]:= ByteCount[{a, b, c}]
+Out[3]= 315
+```
+
+A packed list of integers takes 8 bytes for each element
+
+```mathematica
+In[4]:= ByteCount[Range[1000]]
+Out[4]= 8064
+```
+
+General expressions need far more
+
+```mathematica
+In[5]:= ByteCount[Table[f[i], {i, 1000}]]
+Out[5]= 186117
+```
+
+The cost of 900 more digits
+
+```mathematica
+In[6]:= ByteCount[N[Pi, 1000]] - ByteCount[N[Pi, 100]]
+Out[6]= 376
+```
+
+Only the nonzero elements are stored
+
+```mathematica
+In[7]:= ByteCount[SparseArray[{1 -> 1}, 10^6]] < 1000
+Out[7]= True
+```
+
+Shared parts are counted each time they occur
+
+```mathematica
+In[8]:= v = Range[10^5]; {ByteCount[f[v, v]] > 2 ByteCount[v], ByteCount[v] == 64 + 8 10^5}
+Out[8]= {True, True}
 ```
 
 ## Implementation notes
 
-`builtin_bytecount` (`src/core.c`) recursively sums `byte_count_internal` over the tree: `sizeof(Expr)` per node, plus `strlen+1` for symbol/string payloads and `sizeof(Expr*) * arg_count` for each function's argument array, descending into the head and all arguments. It returns an integer; the count is a structural estimate and does not account for GMP/MPFR limb storage of bigints/reals.
+**Algorithm.** `builtin_bytecount` calls `byte_count_internal`, which walks the expression with an
+explicit stack, so that deep nesting cannot overflow the C stack, and adds `byte_count_node` for
+each node. A node costs `sizeof(Expr)` plus its own storage:
+
+- a symbol or string: its characters;
+- a function node: one pointer for each argument;
+- a big integer: its GMP limbs; an MPFR number: its significand;
+- a packed list or `NDArray`: the dimensions and the numeric buffer;
+- a `SparseArray`: the index arrays and the stored values; a `LinkedList`: its blocks.
+
+**Limits.** Shared nodes are counted at every occurrence, as if the expression were copied. Overhead
+of the memory allocator, and the definitions of the symbols that occur, are not included.
+
+**Complexity.** Linear in the number of nodes; constant for a packed list. Attribute:
+`Protected`.
 
 - `Protected`.
 - Uses `sizeof()` in C and measures the internal AST memory allocation boundaries, dynamically capturing sizes of individual strings, symbols, allocated blocks, arrays, and expression structs.
@@ -48,7 +101,7 @@ Out[5]= 88
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
+**See also:** [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -61,4 +114,7 @@ Out[5]= 88
 
 ### Notes
 
-`ByteCount` reports the number of bytes Mathilda uses internally to store an expression, including every subexpression node. The exact figures are an implementation detail of the build and are useful mainly for comparing the relative size of expressions. Note that an arbitrary-precision integer such as `Factorial[50]` reports the same node size as a small integer (`48`) because the count measures the expression node, not the heap-allocated GMP limbs behind a bignum — whereas a 100-element list scales linearly with its elements.
+`ByteCount[expr]` gives the number of bytes used to store `expr`. Parts that occur more than once are
+counted once per occurrence even if they share memory, so the actual use can be smaller. The
+numbers depend on the version and the platform; use them to compare representations. For the
+memory of the whole process use `MemoryInUse`.

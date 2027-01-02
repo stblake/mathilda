@@ -105,7 +105,7 @@ function returns the bare edge List, this returns a validated `Hypergraph`
 
 ## References
 
-**See also:** [Hypergraph](../../hypergraphs/Hypergraph/), [EdgeList](../../graphs/EdgeList/), [SeedRandom](../../random-number-generation/SeedRandom/), [RandomInteger](../../random-number-generation/RandomInteger/), [List](../../other-advanced/List/)
+**See also:** [Hypergraph](../../hypergraphs/Hypergraph/), [EdgeList](../../graphs/EdgeList/), [SeedRandom](../../random-number-generation/SeedRandom/), [RandomInteger](../../random-number-generation/RandomInteger/), [List](../../lists-and-iteration/List/)
 
 - J. Bentley and B. Floyd, *Programming pearls: a sample of brilliance*, Communications of the ACM **30**(9) (1987) 754-757 (Floyd's sampling).
 - Source: [`src/graph/hyp_random.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_random.c)

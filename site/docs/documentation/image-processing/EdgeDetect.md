@@ -221,7 +221,7 @@ gradient field (no two Otsu classes) honestly yields no edges.
 
 ## References
 
-**See also:** [DerivativeFilter](../../image-processing/DerivativeFilter/)
+**See also:** [Protected](../../expression-information/Protected/), [DerivativeFilter](../../image-processing/DerivativeFilter/)
 
 - J. Canny, *A computational approach to edge detection*, IEEE TPAMI **8** (1986) 679-698.
 - N. Otsu, *A threshold selection method from gray-level histograms*, IEEE Trans. Systems, Man, and Cybernetics **9** (1979) 62-66.

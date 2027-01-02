@@ -75,7 +75,7 @@ through the message funnel.
 
 ## References
 
-**See also:** [Lookup](../../data-structures/Lookup/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Lookup](../../data-structures/Lookup/)
 
 - Source: [`src/assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/src/assoc_ops.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

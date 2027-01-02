@@ -153,7 +153,7 @@ Positions are CHARACTER positions (UTF-8 code points), consistent with StringLen
 
 ## References
 
-**See also:** [StringTake](../../string-operations/StringTake/), [StringDrop](../../string-operations/StringDrop/), [StringReplacePart](../../string-operations/StringReplacePart/), [StringCases](../../string-operations/StringCases/), [SetOptions](../../assignment-and-rules/SetOptions/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [StringTake](../../string-operations/StringTake/), [StringDrop](../../string-operations/StringDrop/), [StringReplacePart](../../string-operations/StringReplacePart/), [StringCases](../../string-operations/StringCases/), [Alternatives](../../pattern-matching/Alternatives/), [SetOptions](../../assignment-and-rules/SetOptions/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/regex/stringposition.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringposition.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

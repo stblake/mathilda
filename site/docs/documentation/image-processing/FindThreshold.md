@@ -143,7 +143,7 @@ threshold.
 
 ## References
 
-**See also:** [Image3D](../../image-processing/Image3D/), [Image](../../image-processing/Image/)
+**See also:** [Image3D](../../image-processing/Image3D/), [Protected](../../expression-information/Protected/), [Image](../../image-processing/Image/)
 
 - N. Otsu, *A threshold selection method from gray-level histograms*, IEEE Trans. Systems, Man, and Cybernetics **9** (1979) 62-66.
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)

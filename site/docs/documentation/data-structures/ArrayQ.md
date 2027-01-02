@@ -91,6 +91,8 @@ Out[8]= {True, False, True}
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/)
+
 - Source: [`src/sparse/sparse_builtins.c`](https://github.com/stblake/mathilda/blob/main/src/sparse/sparse_builtins.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_audit_data_structures.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_data_structures.c)

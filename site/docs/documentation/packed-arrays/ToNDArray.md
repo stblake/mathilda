@@ -129,7 +129,7 @@ answers exactly as the ordinary list does or falls back to it.
 
 ## References
 
-**See also:** [DataType](../../other-advanced/DataType/), [FromNDArray](../../packed-arrays/FromNDArray/), [FromPackedArray](../../packed-arrays/FromPackedArray/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Real](../../other-advanced/Real/), [ToPackedArray](../../packed-arrays/ToPackedArray/), [List](../../other-advanced/List/)
+**See also:** [DataType](../../packed-arrays/DataType/), [FromNDArray](../../packed-arrays/FromNDArray/), [FromPackedArray](../../packed-arrays/FromPackedArray/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Integer](../../expression-information/Integer/), [Real](../../expression-information/Real/), [False](../../control-flow/False/)
 
 - Source: [`src/pack.c`](https://github.com/stblake/mathilda/blob/main/src/pack.c)
 - Specification: [`docs/spec/builtins/packed-arrays.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/packed-arrays.md)

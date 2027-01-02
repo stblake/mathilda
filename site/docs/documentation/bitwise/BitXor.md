@@ -180,7 +180,7 @@ All three compute the same int64 `a ^ b` as the machine-integer path below, so e
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Orderless](../../expression-information/Orderless/), [BitNot](../../bitwise/BitNot/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
+**See also:** [Flat](../../expression-information/Flat/), [Listable](../../expression-information/Listable/), [OneIdentity](../../expression-information/OneIdentity/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/), [BitNot](../../bitwise/BitNot/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/)
 
 - Source: [`src/bitwise/bitxor.c`](https://github.com/stblake/mathilda/blob/main/src/bitwise/bitxor.c)
 - Specification: [`docs/spec/builtins/bitwise.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/bitwise.md)

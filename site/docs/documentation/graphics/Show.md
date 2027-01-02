@@ -127,7 +127,7 @@ it contributes no extent; a combined object keeps only `g1`'s non-merged options
 
 ## References
 
-**See also:** [$RaylibVerbose](../../other-advanced/$RaylibVerbose/), [Plot](../../graphics/Plot/), [ListPlot](../../graphics/ListPlot/), [ParametricPlot](../../graphics/ParametricPlot/), [PlotRange](../../graphics/PlotRange/), [GraphicsRow](../../graphics/GraphicsRow/), [GraphicsColumn](../../graphics/GraphicsColumn/), [GraphicsGrid](../../graphics/GraphicsGrid/)
+**See also:** [Graphics](../../graphics/Graphics/), [$RaylibVerbose](../../graphics/$RaylibVerbose/), [False](../../control-flow/False/), [True](../../control-flow/True/), [Plot](../../graphics/Plot/), [ListPlot](../../graphics/ListPlot/), [ParametricPlot](../../graphics/ParametricPlot/), [Dashing](../../graphics/Dashing/)
 
 - Source: [`src/graphics/show.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/show.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

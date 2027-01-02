@@ -85,7 +85,7 @@ Out[9]= 1.39435 + 0.104306*I
 
 ## References
 
-**See also:** [AppellF1](../../special-functions/AppellF1/), [AppellF3](../../special-functions/AppellF3/), [AppellF4](../../special-functions/AppellF4/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
+**See also:** [AppellF1](../../special-functions/AppellF1/), [AppellF3](../../special-functions/AppellF3/), [AppellF4](../../special-functions/AppellF4/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - NIST Digital Library of Mathematical Functions, §16.13–16.16 (Appell functions).
 - Source: [`src/special_functions/appell.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/appell.c)

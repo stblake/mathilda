@@ -76,7 +76,7 @@ Out[6]= True
 
 ## References
 
-**See also:** [SameQ](../../comparisons/SameQ/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [SameQ](../../comparisons/SameQ/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - Source: [`src/list/setops.c`](https://github.com/stblake/mathilda/blob/main/src/list/setops.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

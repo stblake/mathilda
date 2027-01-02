@@ -94,6 +94,8 @@ rest. `Nest` and `NestList` are the same `nest_impl`, differing only in the
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)

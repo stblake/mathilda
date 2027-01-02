@@ -145,7 +145,7 @@ emits `PartitionsP::argx`.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [PartitionsQ](../../number-theory/PartitionsQ/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [N](../../arithmetic/N/), [PartitionsQ](../../number-theory/PartitionsQ/)
 
 - G. E. Andrews, *The Theory of Partitions*, Cambridge University Press, 1998.
 - H. Rademacher, "On the partition function p(n)", *Proc. London Math. Soc.* 43 (1937), 241–254 — the exact convergent series.

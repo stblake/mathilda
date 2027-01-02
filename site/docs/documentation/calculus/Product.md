@@ -18,7 +18,7 @@ Options: Method (Automatic | "Telescoping" | "Rational" | "Geometric" | "QProduc
 
 </details>
 
-## Examples (23)
+## Examples (35)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -72,57 +72,133 @@ Out[12]= Hyperfactorial[n]
 In[13]:= Product[Gamma[i], {i, 1, n-1}]
 Out[13]= BarnesG[n]
 
-In[14]:= Product[1 + c/k^2, {k, 1, Infinity}]
-Out[14]= Sinh[Sqrt[c] Pi]/(Sqrt[c] Pi)
+In[14]:= Product[Sin[k Pi/n], {k, 1, n - 1}]
+Out[14]= 2^(1 - n) n
 
-In[15]:= Product[1 + (1/3)^(2^k), {k, 0, Infinity}]
-Out[15]= 3/2
+In[15]:= Tan[k Pi/(2n+1)]
+Out[15]= Tan[(k Pi)/(1 + 2 n)]
 
-In[16]:= Product[Cos[Pi/2^(k+1)], {k, 1, Infinity}]
-Out[16]= 2/Pi
+In[16]:= Tan[k Pi/(2n)]
+Out[16]= Tan[(k Pi)/(2 n)]
 
-In[17]:= Product[Cos[x/2^k], {k, 1, Infinity}]
-Out[17]= Sin[x]/x
+In[17]:= Product[1 + c/k^2, {k, 1, Infinity}]
+Out[17]= Sinh[Sqrt[c] Pi]/(Sqrt[c] Pi)
 
-In[18]:= Product[1/(1 - Prime[i]^-s)]
-Out[18]= Product[1/(1 - Prime[i]^(-s))]
+In[18]:= Product[1 + (1/3)^(2^k), {k, 0, Infinity}]
+Out[18]= 3/2
 ```
 
-### Applications (5)
+### Applications (17)
 
-A symbolic finite product is a factorial
+A symbolic product in closed form
 
 ```mathematica
 In[19]:= Product[k, {k, 1, n}]
 Out[19]= Factorial[n]
 ```
 
-A finite numeric range is multiplied out
+A numeric range is multiplied out; the lower limit defaults to 1
 
 ```mathematica
-In[20]:= Product[k^2, {k, 1, 5}]
+In[20]:= Product[k^2, {k, 5}]
 Out[20]= 14400
 ```
 
-A telescoping rational product
+The index can run over a list
 
 ```mathematica
-In[21]:= Product[(k + 1)/k, {k, 1, n}]
-Out[21]= 1 + n
+In[21]:= Product[2 k, {k, {1, 3, 5}}]
+Out[21]= 120
 ```
 
-A polynomial-exponential (geometric) product
+Nested products
 
 ```mathematica
-In[22]:= Product[2^k, {k, 1, n}]
-Out[22]= 2^(1/2 n (1 + n))
+In[22]:= Product[i + j, {i, 1, 2}, {j, 1, i}]
+Out[22]= 24
 ```
 
-A convergent infinite product
+The indefinite product, starting from 1
 
 ```mathematica
-In[23]:= Product[1 - 1/k^2, {k, 2, Infinity}]
-Out[23]= 1/2
+In[23]:= Product[k, k]
+Out[23]= Factorial[-1 + k]
+```
+
+An empty range gives 1
+
+```mathematica
+In[24]:= Product[k, {k, 1, 0}]
+Out[24]= 1
+```
+
+Neighbouring factors cancel
+
+```mathematica
+In[25]:= Product[(k + 1)/(k + 2), {k, 1, n}, Method -> "Telescoping"]
+Out[25]= 2/(2 + n)
+```
+
+Rising factorials of the complex roots
+
+```mathematica
+In[26]:= Product[k^2 + 1, {k, 1, n}, Method -> "Rational"]
+Out[26]= Pochhammer[1 - I, n] Pochhammer[1 + I, n]
+```
+
+```mathematica
+In[27]:= Product[a^k, {k, 1, n}, Method -> "Geometric"]
+Out[27]= a^(1/2 n (1 + n))
+
+In[28]:= Product[1 - q^k, {k, 1, n}, Method -> "QProduct"]
+Out[28]= QPochhammer[q, q, n]
+```
+
+Euler's product for the sine
+
+```mathematica
+In[29]:= Product[1 - x^2/k^2, {k, 1, Infinity}]
+Out[29]= Sin[Pi x]/(Pi x)
+```
+
+Over the primes: 1/Zeta[2]
+
+```mathematica
+In[30]:= Product[1 - 1/Prime[k]^2, {k, 1, Infinity}]
+Out[30]= 6/Pi^2
+```
+
+Viete's product
+
+```mathematica
+In[31]:= Product[Cos[x/2^k], {k, 1, Infinity}]
+Out[31]= Sin[x]/x
+```
+
+```mathematica
+In[32]:= Product[1 - q^k, {k, 1, Infinity}, Assumptions -> 0 < q < 1]
+Out[32]= QPochhammer[q, q]
+```
+
+A divergent product gives a message and is returned as it is
+
+```mathematica
+In[33]:= Product[1 + 1/k, {k, 1, Infinity}]
+Out[33]= Product[1 + 1/k, {k, 1, Infinity}]
+```
+
+One that tends to zero has the value 0
+
+```mathematica
+In[34]:= Product[1 - 1/k, {k, 2, Infinity}]
+Out[34]= 0
+```
+
+The logarithm of a product is the sum of the logarithms
+
+```mathematica
+In[35]:= Log[Product[1 + 1/k^2, {k, 1, 50}]] - Sum[Log[1 + 1/k^2], {k, 1, 50}] // N // Chop
+Out[35]= 0
 ```
 
 ## Algorithm
@@ -163,45 +239,17 @@ Memory contract: builtin_product takes ownership of res but must not free it
 
 ## Implementation notes
 
-**Algorithm.** `builtin_product` is the multiplicative analogue of `Sum`, and is
-`HoldAll` so the iterator is not evaluated against an outer binding. It strips
-trailing options (`Method`, `VerifyConvergence`), rewrites multiple iterators
-`Product[f, s1, ..., sk]` into nested single-spec products, then dispatches on
-the one spec in `product_one_spec`. A finite numeric range or an explicit list
-is multiplied out directly: `expand_list`/`expand_range` bind the index and fold
-the evaluated terms with `Times` (an empty product is `1`). Before the slow
-evaluate-per-factor loop, a unit-step integer range whose body is inexact at the
-first index takes a compiled machine multiply–accumulate (`product_try_compiled`,
-via auto-compilation); an exact body (e.g. `n!`) stays on the interpreter so it
-keeps exact bignum arithmetic.
+**Algorithm.** `builtin_product` reads the options, turns several iterators into nested one-iterator products, puts `Assumptions` into `$Assumptions`, and calls `product_one_spec`. A numeric range of up to 10^4 factors (`PRODUCT_ENUMERATE_MAX`) or a list is enumerated. An inexact body runs as one compiled machine loop. An infinite product is first classified as convergent, zero, divergent or undecided. The closed-form stages then run in order: Telescoping, Rational, Geometric, QProduct, Special, FiniteSpecial, Cantor, Viete, EulerPrime, RationalInfinite, BesselZero, Infinite, RationalInfiniteReal and LogSum. An indefinite product uses the first four, or is read as the product from 1 to `k - 1`. A `Method` runs one of the first four alone.
 
-**Data structures.** `Expr` trees, the `IterSpec` lattice parser
-(`iter_spec_parse_lattice`), and the iterator shadow/restore pair
-(`iter_spec_shadow`/`iter_spec_restore`) that localises the bound index. For
-symbolic bounds, `Infinity`, or the indefinite form `Product[f, i]`, it runs a
-`Method` cascade over context-qualified sub-builtins
-(`Product\`Telescoping`, `Product\`Rational`, `Product\`Geometric`,
-`Product\`QProduct`, then `Product\`Special`, `Product\`Cantor`,
-`Product\`Viete`, `Product\`EulerPrime`, `Product\`RationalInfinite`,
-`Product\`BesselZero`, `Product\`Infinite`, `Product\`LogSum`), each returning a
-closed form or coming back unevaluated to signal "fall through"
-(`result_is_unresolved`). The cascade is ordered cheapest/most-specific first so
-the nicest closed form wins.
+**Data structures.** An `IterSpec` holds the evaluated limits and step. The index is unbound with `iter_spec_shadow` while the body is examined. Exact factors are multiplied by binary splitting, which keeps the large integers balanced.
 
-**Complexity / limits.** A closed-form stage is independent of the span width; a
-finite enumeration is linear in the number of factors (guarded by
-`PRODUCT_MAX_FINITE_TERMS`, 10^8). The closed-form stages assume a unit step, so
-a non-unit step (`{i, 1, n, 2}`) with symbolic/over-wide bounds is left held
-rather than given a wrong step-1 form. A finite range whose body hides an
-index-dependent predicate (`EvenQ[k]`, `PrimeQ[k]`, ...) is forced to enumerate,
-since symbolic evaluation would collapse the predicate and telescope the wrong
-factor. When every stage falls through, `Product[...]` is returned unevaluated.
+**Complexity / limits.** Enumeration is linear in the number of factors, with a cap of 10^8, or 10^12 in the compiled loop. A closed form costs the same for any range. With a symbolic limit and a step other than 1 the product stays unevaluated. The attributes are `HoldAll` and `Protected`. `GenerateConditions`, `GeneratedParameters` and `Regularization` are accepted but not read.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [Sum](../../calculus/Sum/), [HoldAll](../../expression-information/HoldAll/), [NProduct](../../numerical-calculus/NProduct/), [Pochhammer](../../special-functions/Pochhammer/), [Factorial](../../arithmetic/Factorial/), [Together](../../algebra/Together/), [Factor](../../algebra/Factor/), [QPochhammer](../../special-functions/QPochhammer/)
+**See also:** [Sum](../../calculus/Sum/), [Throw](../../control-flow/Throw/), [TimeConstrained](../../time-and-date/TimeConstrained/), [HoldAll](../../expression-information/HoldAll/), [NProduct](../../numerical-calculus/NProduct/), [List](../../lists-and-iteration/List/), [Automatic](../../expression-information/Automatic/), [True](../../control-flow/True/)
 
 - Source: [`src/product/product.c`](https://github.com/stblake/mathilda/blob/main/src/product/product.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
@@ -212,19 +260,32 @@ factor. When every stage falls through, `Product[...]` is returned unevaluated.
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Assumptions` | `$Assumptions` | Conditions on the parameters, in force while the product is computed. |
+| `GenerateConditions` | `False` | Accepted. It has no effect: no conditions are attached to an infinite product. |
+| `GeneratedParameters` | `None` | Accepted. It has no effect: an indefinite product is returned without an arbitrary constant. |
+| `Method` | `Automatic` | `Automatic` or the name of one algorithm, below. |
+| `Regularization` | `None` | Accepted. It has no effect: a divergent product stays unevaluated. |
+| `VerifyConvergence` | `True` | `False` skips the convergence test made before an infinite product is attempted. |
+
+Values of `Method`. A named method runs alone: if it does not apply, the product stays unevaluated.
+
+| Method | Algorithm and use |
+|---|---|
+| `Automatic` | Tries all the families in a fixed order, the cheapest first. |
+| `"Telescoping"` | Rational factors whose numerator and denominator are shifts of each other. The answer is a rational function. |
+| `"Rational"`, `"Hypergeometric"` | Factors the rational function into linear factors and returns `Pochhammer` or `Factorial` terms. |
+| `"Geometric"`, `"PolynomialExponential"` | Factors of the form `c^p(k)`, by summing the exponent. |
+| `"QProduct"` | Factors linear in `q^k`, as `QPochhammer`. |
+
 ### Notes
 
-`Product` is the multiplicative analogue of `Sum`. It is `HoldAll`, so the index
-is localised and the iterator bounds are not evaluated against an outer binding.
-A finite numeric range (or an explicit list of values) is multiplied out
-directly, with an empty product giving `1`; a symbolic, indefinite, or convergent
-infinite product is handed to a closed-form method cascade.
-
-The cascade tries, cheapest-first, the telescoping (Gamma-free rational),
-rational (Pochhammer / Gamma), geometric (`base^k`) and q-product families, plus
-several infinite-product specialists. The method can be pinned with
-`Method -> "Telescoping" | "Rational" | "Geometric" | "QProduct"`, and
-convergence testing for infinite products can be disabled with
-`VerifyConvergence -> False`. Multiple iterators `Product[f, s1, s2]` form nested
-products, so an inner bound may depend on an outer index. When no method applies
-the `Product[...]` is returned unevaluated.
+- `Product` has the attribute `HoldAll`. The index is local, and the limits are evaluated before the body.
+- `Product[f, k]` is the product of `f` from 1 to `k - 1`, so its value at `k + 1` divided by its value at `k` is `f`.
+- A numeric range of up to 10^4 factors is multiplied out. A longer one tries a closed form first.
+- An infinite product that tends to `0` is given the value `0`. One that tends to infinity, or has no limit, gives `Product::div`.
+- `N` of a product that stays unevaluated uses `NProduct`.
+- See also `Sum`, `NProduct`, `Pochhammer`, `QPochhammer`, `Factorial`.

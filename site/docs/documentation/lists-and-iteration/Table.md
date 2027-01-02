@@ -175,14 +175,14 @@ For a single iterator the spec is parsed by the shared `iter_spec_parse` (`src/i
 
 ## References
 
-**See also:** [Range](../../lists-and-iteration/Range/), [Do](../../control-flow/Do/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [HoldAll](../../expression-information/HoldAll/), [CompiledFunction](../../control-flow/CompiledFunction/), [Rational](../../arithmetic/Rational/), [Plus](../../arithmetic/Plus/)
+**See also:** [Range](../../lists-and-iteration/Range/), [Do](../../control-flow/Do/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [Throw](../../control-flow/Throw/), [Print](../../expression-information/Print/), [TimeConstrained](../../time-and-date/TimeConstrained/), [MemoryConstrained](../../control-flow/MemoryConstrained/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
+- Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
+- Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
-- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
-- Tests: [`tests/test_alg_curves_modp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_modp.c)
 
 ## Notes & additional examples
 

@@ -75,6 +75,8 @@ Out[9]= {1, 4, 10, 16, 19, 16, 10, 4, 1}
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (dense polynomial coefficient vectors).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

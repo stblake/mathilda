@@ -89,7 +89,7 @@ Out[6]= ParentDirectory["/no/such/mthdoc"]
 
 ## References
 
-**See also:** [DirectoryName](../../file-io/DirectoryName/)
+**See also:** [Protected](../../expression-information/Protected/), [DirectoryName](../../file-io/DirectoryName/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

@@ -118,13 +118,14 @@ Attributes: Listable, NumericFunction, Protected (both heads).
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Surd](../../special-functions/Surd/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [Surd](../../special-functions/Surd/)
 
 - Source: [`src/special_functions/surd.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/surd.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_cuberoot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cuberoot.c)
-- Tests: [`tests/test_trager_adversarial_r6.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trager_adversarial_r6.c)
+- Tests: [`tests/test_nsolve_bnp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsolve_bnp.c)
 
 ## Notes & additional examples
 

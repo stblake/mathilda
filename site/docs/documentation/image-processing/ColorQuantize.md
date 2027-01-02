@@ -125,6 +125,8 @@ through.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - P. Heckbert, *Color image quantization for frame buffer display*, Computer Graphics (SIGGRAPH) **16** (1982) 297-307.
 - Source: [`src/imagecolor.c`](https://github.com/stblake/mathilda/blob/main/src/imagecolor.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

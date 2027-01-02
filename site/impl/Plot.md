@@ -2,11 +2,10 @@
 source: src/graphics/plot.c
 ---
 **Algorithm.** `builtin_plot` is `HoldAll`, so the body `f` and the iterator
-`{x, xmin, xmax}` reach it unevaluated. It parses the iterator with
-`iter_spec_parse` (requiring an `ITER_KIND_RANGE`), numericises the bounds
-through `numericize_bound` (= `expr_to_real_double(N[...])`, so `2 Pi` or
-`Sqrt[2]` are valid limits), and declines (returns `NULL`) unless
-`xmin < xmax`. `split_options` partitions the trailing `Rule`s into a
+`{x, xmin, xmax}` reach it unevaluated. `plot_range_bounds` checks the iterator and turns
+its limits into machine numbers through `numericize_bound`, so `2 Pi` or `Sqrt[2]` are valid
+limits. Limits in reverse order are accepted; equal limits or limits that are not numbers send
+a message (`Plot::plld`, `Plot::plln`) and the call returns `NULL`. `split_options` partitions the trailing `Rule`s into a
 `PlotSampleOpts` bundle consumed here and a pass-through array that is each
 `evaluate`d once (so `Red` becomes `RGBColor[...]`) and copied onto the result;
 a trailing argument that is not a `Rule`, or a known option with a bad value,

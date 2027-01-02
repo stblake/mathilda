@@ -119,7 +119,7 @@ So `DirectedInfinity[1 + I]` becomes `((1 + I)/Sqrt[2]) Infinity`, and `Directed
 
 ## References
 
-**See also:** [SameQ](../../comparisons/SameQ/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [SameQ](../../comparisons/SameQ/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/infinity_rules.c`](https://github.com/stblake/mathilda/blob/main/src/infinity_rules.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

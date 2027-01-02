@@ -1,19 +1,20 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= $MachineEpsilon  (* the smallest e for which 1 + e differs from 1 in machine arithmetic *)
-```
-
-```mathematica
-In[1]:= $MachineEpsilon == 2^-52  (* exactly two to the minus fifty-two for an IEEE 754 double *)
+In[1]:= $MachineEpsilon  (* The gap between 1. and the next machine number *)
+In[2]:= $MachineEpsilon == 2^-52  (* Exactly two to the power -52 *)
+In[3]:= (1. + $MachineEpsilon) - 1.  (* The sum is a different number from 1. *)
+In[4]:= (1. + $MachineEpsilon/4) - 1.  (* A smaller term is rounded away *)
+In[5]:= eps = 1.; While[(1. + eps/2) - 1. > 0, eps = eps/2]; eps  (* Found by halving until the sum no longer changes *)
+In[6]:= Log[2, $MachineEpsilon]  (* A double has 52 stored fraction bits *)
 ```
 
 ### Notes
 
-`$MachineEpsilon` is a read-only system constant: the `<float.h>` `DBL_EPSILON` of the
-local IEEE 754 `double`, bound as a Protected OwnValue. It is the gap between `1.0` and
-the next representable double, `2^-52 ≈ 2.22045×10⁻¹⁶`, and is the natural unit for
-machine-precision round-off tolerances.
+`$MachineEpsilon` is the distance from `1.` to the next larger machine number, `2^-52`. It
+is the natural unit for rounding errors in machine arithmetic: one rounded operation has a
+relative error of at most half of it. A tolerance for comparing two computed values is
+usually a small multiple of `$MachineEpsilon` times their size.
 
-The value is a fixed machine constant on every IEEE 754 platform, so it is safe to quote
-literally.
+The symbol is `Protected`. It describes machine numbers only; an arbitrary-precision
+number has an error set by its own `Precision`.

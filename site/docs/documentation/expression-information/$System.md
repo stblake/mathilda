@@ -62,7 +62,7 @@ Out[5]= {Locked, Protected}
 
 ## References
 
-**See also:** [$SystemID](../../expression-information/$SystemID/), [$SystemWordLength](../../expression-information/$SystemWordLength/)
+**See also:** [$SystemID](../../expression-information/$SystemID/), [$SystemWordLength](../../expression-information/$SystemWordLength/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

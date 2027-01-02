@@ -123,7 +123,7 @@ If any term declines, the whole call is unevaluated.
 
 ## References
 
-**See also:** [RatCanonNormalize](../../algebra/RatCanonNormalize/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [RatCanonPrototype](../../other-advanced/RatCanonPrototype/), [I](../../mathematical-constants/I/), [Sin](../../elementary-functions/Sin/)
+**See also:** [RatCanonNormalize](../../algebra/RatCanonNormalize/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [RatCanonPrototype](../../calculus/RatCanonPrototype/), [Protected](../../expression-information/Protected/), [I](../../mathematical-constants/I/), [Sin](../../elementary-functions/Sin/)
 
 - Source: [`src/poly/ratcanon.c`](https://github.com/stblake/mathilda/blob/main/src/poly/ratcanon.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)

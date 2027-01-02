@@ -52,7 +52,7 @@ Out[3]= True
 
 ## References
 
-**See also:** [Equal](../../comparisons/Equal/), [MemberQ](../../expression-information/MemberQ/), [Count](../../data-structures/Count/), [Cases](../../data-structures/Cases/), [Union](../../structural-manipulation/Union/), [Gather](../../data-structures/Gather/), [DeleteDuplicates](../../data-structures/DeleteDuplicates/), [Tally](../../data-structures/Tally/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Equal](../../comparisons/Equal/), [MemberQ](../../expression-information/MemberQ/), [Count](../../data-structures/Count/), [Cases](../../data-structures/Cases/), [Union](../../structural-manipulation/Union/), [Gather](../../data-structures/Gather/)
 
 - Source: [`src/comparisons.c`](https://github.com/stblake/mathilda/blob/main/src/comparisons.c)
 - Specification: [`docs/spec/builtins/comparisons.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/comparisons.md)

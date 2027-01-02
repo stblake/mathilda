@@ -229,7 +229,7 @@ image is thresholded at `0.5` — apply `Binarize` first for any other rule.
 
 ## References
 
-**See also:** [Binarize](../../image-processing/Binarize/)
+**See also:** [Protected](../../expression-information/Protected/), [Binarize](../../image-processing/Binarize/)
 
 - T. Y. Zhang and C. Y. Suen, *A fast parallel algorithm for thinning digital patterns*, Comm. ACM **27** (1984) 236-239.
 - Source: [`src/imagethin.c`](https://github.com/stblake/mathilda/blob/main/src/imagethin.c)

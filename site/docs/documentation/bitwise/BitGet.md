@@ -163,7 +163,7 @@ All three, and the machine path below, call ndint_bitget_i64, so every surface a
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/)
 
 - Source: [`src/bitwise/bitget.c`](https://github.com/stblake/mathilda/blob/main/src/bitwise/bitget.c)
 - Specification: [`docs/spec/builtins/bitwise.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/bitwise.md)

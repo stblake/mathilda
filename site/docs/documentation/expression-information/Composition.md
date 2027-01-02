@@ -24,7 +24,7 @@ Composition\[f, InverseFunction\[f\]\]  -\>  Identity.
 
 </details>
 
-## Examples (11)
+## Examples (18)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -60,28 +60,101 @@ In[8]:= Composition[f, InverseFunction[f]]
 Out[8]= Identity
 ```
 
-### Applications (3)
+### Applications (10)
+
+The last function is applied first
 
 ```mathematica
 In[9]:= Composition[f, g, h][x]
 Out[9]= f[g[h[x]]]
+```
 
-In[10]:= Composition[Sqrt, Abs][-16]
-Out[10]= 4
+Infix form; the innermost function gets all the arguments
 
-In[11]:= Composition[f, InverseFunction[f]]
-Out[11]= Identity
+```mathematica
+In[10]:= (f @* g)[x, y]
+Out[10]= f[g[x, y]]
+```
+
+Abs, then Sqrt
+
+```mathematica
+In[11]:= Composition[Sqrt, Abs][-16]
+Out[11]= 4
+```
+
+A function built from two others, without naming a variable
+
+```mathematica
+In[12]:= Map[StringReverse @* ToString, {123, 456}]
+Out[12]= {"321", "654"}
+```
+
+Identity is dropped
+
+```mathematica
+In[13]:= Composition[f, Identity, g]
+Out[13]= Composition[f, g]
+```
+
+A function and its inverse cancel
+
+```mathematica
+In[14]:= Composition[f, InverseFunction[f], g]
+Out[14]= g
+```
+
+Nested compositions are flattened
+
+```mathematica
+In[15]:= Composition[Composition[f, g], h]
+Out[15]= Composition[f, g, h]
+```
+
+The inverses in reverse order
+
+```mathematica
+In[16]:= InverseFunction[Composition[Sin, Exp]]
+Out[16]= Composition[Log, ArcSin]
+```
+
+The chain rule
+
+```mathematica
+In[17]:= D[Composition[Sin, Exp][x], x]
+Out[17]= E^x Cos[E^x]
+```
+
+From a list of functions: square, double, add 1
+
+```mathematica
+In[18]:= steps = {# + 1 &, 2 # &, #^2 &}; (Composition @@ steps)[3]
+Out[18]= 19
 ```
 
 ## Implementation notes
 
-`builtin_composition` (`src/core.c`) handles only the algebraic simplifications of `Composition[f1,...,fn]`: `Composition[]` -> `Identity`, `Composition[f]` -> `f`, dropping `Identity` arguments, and cancelling adjacent `f`/`InverseFunction[f]` pairs (in either order, iterated to fixed point). The actual application `Composition[f1,...,fn][args]` -> `f1[f2[...fn[args]...]]` is performed in the evaluator (`eval.c`). The symbol carries `ATTR_FLAT | ATTR_ONEIDENTITY`.
+**Algorithm.** Two parts of the system work together.
+
+`builtin_composition` calls `composition_simplify`, which removes `Identity` and cancels adjacent pairs
+of `f` and `InverseFunction[f]` in either order, repeating until no pair is left. No arguments give
+`Identity`, and one argument gives the function itself. If nothing changes, the composition stays
+as it is, since it is a normal form.
+
+The application `Composition[f1, ..., fn][args]` is handled in `evaluate_step_core` in `src/eval.c`, which
+builds `f1[f2[... fn[args]]]` and lets the evaluator continue. Only the innermost function receives
+several arguments.
+
+**Attributes.** `Flat`, `OneIdentity` and `Protected`. The attribute `Flat` merges nested compositions.
+
+**Complexity / limits.** Linear in the number of functions, except that cancelling many pairs rescans the
+list after each one. Inverses are recognised only in the form `InverseFunction[f]`.
 
 **Attributes:** `Flat`, `OneIdentity`, `Protected`.
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Identity](../../expression-information/Identity/)
+**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [Identity](../../expression-information/Identity/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -94,4 +167,6 @@ Out[11]= Identity
 
 ### Notes
 
-`Composition[f1, f2, ...]` represents a function that acts innermost-first when applied. It has attributes `Flat` and `OneIdentity`, and can be entered as `f1 @* f2 @* ...`. Compositions containing `Identity` or `InverseFunction[f]` automatically simplify.
+`Composition[f1, ..., fn]`, or `f1 @* ... @* fn`, is the function that applies `fn` first and `f1` last. It
+is useful as an argument of `Map`, `Select` and similar functions. `RightComposition` applies the
+functions in the order in which they are written. `Composition[]` is `Identity` and `Composition[f]` is `f`.

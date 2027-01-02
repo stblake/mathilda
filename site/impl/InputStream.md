@@ -1,20 +1,16 @@
 ---
 source: src/io/streams.c
 ---
-**Definition.** `InputStream["name", n]` is the object that represents an open input
-stream, as returned by `OpenRead`. It has no builtin and no value of its own — it is an
-inert stream handle. `"name"` is the source (a file name), and the integer `n` is an
-internal handle into the stream registry.
+**What it is.** The head of the expression that stands for an open input stream. It is inert:
+`streams_init` makes it `Protected`, and it has no builtin and no rules.
 
-**Representation.** A two-argument `EXPR_FUNCTION` with head `InputStream` (interned
-`SYM_InputStream`). `src/io/streams.c` builds it from an entry in the open-stream
-registry (`InputStream[name, id]` for an input stream, `OutputStream[name, id]` for an
-output stream) and resolves it back to that registry entry whenever `Read`, `ReadList`,
-`SetStreamPosition`, `Skip` or `Close` is handed a stream. `Read`/`ReadList` also accept
-a bare `"file"` or `File["file"]`, which they open, read, and leave open as an
-`InputStream`.
+**Representation.** `src/io/streams.c` keeps a registry of open streams, each with a name, a
+direction, an integer id and its file. The expression handed to the user is
+`InputStream[name, id]`, an ordinary function expression with a string and an integer. The
+id is the key. When `Read`, `ReadList`, `Skip`, `StreamPosition`, `SetStreamPosition` or
+`Close` gets such an expression, `stream_handle` checks the head and reads the id, and
+`stream_by_handle` finds the registry entry.
 
-**Usage & limits.** The handle is valid only while the underlying stream is open;
-`Close` invalidates it. Reading from an already-open `InputStream` continues from its
-current point and leaves it open (unlike a named-file read, which `ReadList` opens and
-closes itself). The companion output object is `OutputStream`.
+**Limits.** `Close` removes the entry, and every copy of the expression then stands for
+nothing; reading from one gives a message and `$Failed`. The expression has no meaning in
+another session. Copying it does not copy the position: two copies share one stream.

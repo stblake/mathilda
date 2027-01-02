@@ -1,6 +1,6 @@
 # Structural Manipulation
 
-39 built-in function(s) in this category.
+41 built-in function(s) in this category.
 
 - [`AppendTo`](AppendTo.md) — AppendTo[x, elem]  _(Stable)_
 - [`ArrayFlatten`](ArrayFlatten.md) — ArrayFlatten[a]  _(Stable)_
@@ -39,5 +39,7 @@
 - [`RotateRight`](RotateRight.md) — RotateRight[expr, n]  _(Stable)_
 - [`Span`](Span.md) — i;;j represents a span of elements i through j. i;;j;;k represents a span in steps of k.  _(Stable)_
 - [`Split`](Split.md) — Split[list]  _(Stable)_
+- [`SplitBy`](SplitBy.md) — SplitBy[list, f]  _(Stable)_
+- [`Subsets`](Subsets.md) — Subsets[list]  _(Stable)_
 - [`Union`](Union.md) — Union[list]  _(Stable)_
 - [`UpTo`](UpTo.md) — UpTo[n]  _(Stable)_

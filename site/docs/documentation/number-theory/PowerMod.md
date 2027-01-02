@@ -130,7 +130,7 @@ Out[14]= 352941179
 
 ## References
 
-**See also:** [Compile](../../control-flow/Compile/), [Mod](../../arithmetic/Mod/), [Do](../../control-flow/Do/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Compile](../../control-flow/Compile/), [Mod](../../arithmetic/Mod/), [Do](../../control-flow/Do/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on modular exponentiation and modular inverses.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on the extended Euclidean algorithm.

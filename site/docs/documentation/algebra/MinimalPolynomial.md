@@ -144,7 +144,7 @@ return an owned result; numericalize does not consume its input.
 
 ## References
 
-**See also:** [Root](../../solutions-of-equations/Root/), [List](../../other-advanced/List/), [Sqrt](../../arithmetic/Sqrt/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Pi](../../mathematical-constants/Pi/), [Resultant](../../algebra/Resultant/)
+**See also:** [Root](../../solutions-of-equations/Root/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Sqrt](../../arithmetic/Sqrt/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/)
 
 - Source: [`src/poly/minpoly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/minpoly.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)

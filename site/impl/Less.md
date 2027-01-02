@@ -1,4 +1,15 @@
 ---
 source: src/comparisons.c
 ---
-`builtin_less` delegates to the shared `evaluate_inequality(res, -1, -1)`, which walks adjacent argument pairs and calls `compare_numeric` on each. `compare_numeric` returns -1/0/+1 using exact GMP comparison for integer-like operands, exact cross-multiplied `long double` comparison for rationals, and a `2^-46` relative-tolerance comparison for inexact reals. `Less` accepts a pair only when the sign is in `{-1, -1}` (strictly less). If every pair is strictly increasing → `True`; any pair that compares `0` or `+1` → `False`; any pair that is not numerically comparable → NULL (the whole chain stays unevaluated). This implements the chained semantics of `a < b < c`. `Greater`/`LessEqual`/`GreaterEqual` are the same function with different accepted sign sets.
+**Algorithm.** `builtin_less` calls `evaluate_inequality` with the accepted sign -1. If an argument is `Indeterminate` or a NaN the result is `False`. Otherwise each neighbouring pair is ordered on its own by `compare_numeric_ex`, which chooses the method by the kind of the operands:
+
+- integers and rationals: exactly, in machine integers or GMP;
+- the real infinities: by sign; an interval against a number: when the interval lies on one side;
+- two inexact numbers, or an exact and an inexact one: with a relative tolerance, 2^-46 at machine precision;
+- exact constants: from their machine values if these are clearly apart, otherwise at increasing MPFR precision (`cmp_exact_order`), with an exact zero test for equality.
+
+A pair that certainly fails makes the chain `False`; pairs that certainly hold are dropped; if nothing is decided the call stays unevaluated. A complex number issues `Less::nord` once.
+
+**Data structures.** One verdict per pair, on the stack for up to 16 pairs.
+
+**Complexity / limits.** Linear in the number of arguments. The head is not `Listable`. `Compile` lowers the two-argument form. Attributes: `Protected`.

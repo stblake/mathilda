@@ -39,7 +39,7 @@ Default implementation: fraction-free Gauss-Jordan elimination on the augmented 
 
 </details>
 
-## Examples (12)
+## Examples (19)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -69,7 +69,7 @@ In[6]:= LinearSolve[{{1, 2}, {3, 4}}, {5, 6}, Method -> "CofactorExpansion"]
 Out[6]= {-4, 9/2}
 ```
 
-### Applications (6)
+### Applications (13)
 
 ```mathematica
 In[7]:= LinearSolve[{{1, 2}, {3, 4}}, {5, 6}]
@@ -86,9 +86,62 @@ Out[10]= {-1/(-1 + c^2), c/(-1 + c^2)}
 
 In[11]:= LinearSolve[{{1, 2}, {3, 4}}, {{1, 0}, {0, 1}}]
 Out[11]= {{-2, 1}, {3/2, -1/2}}
+```
 
+Inconsistent: the message LinearSolve::nosol is given and the call stays unevaluated
+
+```mathematica
 In[12]:= LinearSolve[{{1, 2}, {2, 4}}, {1, 3}]
 Out[12]= LinearSolve[{{1, 2}, {2, 4}}, {1, 3}]
+```
+
+An underdetermined system: one solution, with the free unknowns 0
+
+```mathematica
+In[13]:= LinearSolve[{{1, 2, 3}}, {6}]
+Out[13]= {6, 0, 0}
+```
+
+With the matrix alone, a reusable solver for several right-hand sides
+
+```mathematica
+In[14]:= f = LinearSolve[{{1, 2}, {3, 4}}]; {f[{5, 6}], f[{1, 0}]}
+Out[14]= {{-4, 9/2}, {-2, 3/2}}
+```
+
+The solution over the integers modulo 7
+
+```mathematica
+In[15]:= LinearSolve[{{2, 1}, {1, 3}}, {1, 0}, Modulus -> 7]
+Out[15]= {2, 4}
+```
+
+Check
+
+```mathematica
+In[16]:= Mod[{{2, 1}, {1, 3}} . {2, 4}, 7]
+Out[16]= {1, 0}
+```
+
+A symmetric positive definite machine matrix
+
+```mathematica
+In[17]:= LinearSolve[{{2., 1}, {1, 3}}, {1, 0}, Method -> "Cholesky"]
+Out[17]= {0.6, -0.2}
+```
+
+Cramer's rule on a small symbolic system
+
+```mathematica
+In[18]:= LinearSolve[{{a, b}, {b, a}}, {1, 0}, Method -> "CofactorExpansion"]
+Out[18]= {a/(a^2 - b^2), -b/(a^2 - b^2)}
+```
+
+Automatic is the only accepted zero test
+
+```mathematica
+In[19]:= LinearSolve[{{1, 2}, {3, 4}}, {1, 2}, ZeroTest -> Automatic]
+Out[19]= {0, 1/2}
 ```
 
 ## Options & behaviour
@@ -263,17 +316,19 @@ Algorithm choice for the four supported matrix families:
 
 ## Implementation notes
 
-**Algorithm.** `builtin_linearsolve` solves `m . x = b` and shares its method dispatcher (`MatsolMethod`, `matsol_parse_method_option`) with `RowReduce` and `Inverse`. An optional `Method` argument selects:
+**Algorithm.** `builtin_linearsolve` tries the following in order.
 
-- `"DivisionFreeRowReduction"` (default / `Automatic`): `linearsolve_divfree` performs Bareiss-like **fraction-free Gauss-Jordan** elimination on the augmented matrix `[m | b]` with a running pivot product to keep arithmetic exact (no GCD blow-up). After reduction it reads off a particular solution; the implementation handles rectangular/under-determined systems (pivot column bookkeeping per row) and inconsistent systems (emitting the appropriate diagnostic), and supports vector, matrix, and higher-rank RHS by tracking the trailing dimensions of `b`.
-- `"OneStepRowReduction"`: classical Gauss-Jordan, one division per pivot.
-- `"CofactorExpansion"`: Cramer's rule via Laplace cofactor expansion (small square non-singular systems).
+- `LinearSolve[m]` builds a `LinearSolveFunction` (`linsolvefn_make`).
+- `Modulus -> p`: `linalg_mod_linearsolve` reduces `[m | b]` over the integers modulo `p`, with FLINT's `nmod_mat_rref` when `p` is prime and a Gauss-Jordan loop that looks for invertible pivots otherwise.
+- `Method` naming `"Krylov"`, `"Multifrontal"` or `"Cholesky"`: the sparse solver `spla_linearsolve_call`, which also takes dense machine matrices.
+- Machine numbers: `ndla_linearsolve` on the packed matrix, using an LU factorisation.
+- Arbitrary precision numbers: one `mpfr_lu_factor` and two triangular solves for a square nonsingular matrix, otherwise the Gauss-Jordan elimination `rref_numeric_linearsolve`.
+- Algebraic numbers: `flint_qqbar_alg_mat_solve` over the number field they generate.
+- Everything else: `linearsolve_divfree` (fraction-free Gauss-Jordan in the style of Bareiss), `linearsolve_onestep`, or `linearsolve_cofactor`, as `Method` asks. `Automatic` takes the fraction-free one for exact entries and the one-step one when any entry is inexact.
 
-The RHS shape is normalised: a rank-1 `b` against a rank-2 `m` returns a flat solution vector; a matrix RHS returns shape `{c, k}`; higher-rank `b` returns `{c, trail_dims…}`. Non-rectangular `m` emits a `LinearSolve` shape diagnostic.
+**Data structures.** The exact eliminators use a flat row-major `Expr**` augmented matrix of `r` rows and `c + k` columns, with an array of pivot columns per row. A matrix of rank above 2 is read as a system whose leading dimensions together index the rows, and the trailing dimensions of `b` become trailing dimensions of the answer.
 
-**Data structures.** Dense flat `Expr**` augmented matrix `r × (c + k)`, row-major; `int* pivot_col_for_row` records pivot columns; the pivot product is a single `Expr*`. All arithmetic is symbolic/exact via the evaluator, so integer, rational, and symbolic systems solve exactly.
-
-**Complexity / limits.** Fraction-free elimination is `O(r·c·(c+k))` arithmetic ops with bounded intermediate-coefficient growth (Bareiss). Inexact input is handled by the same exact pipeline used elsewhere in `linalg` (rationalise → solve → numericalise) rather than a floating-point LU.
+**Complexity / limits.** `O(r c (c + k))` arithmetic operations for elimination. In the symbolic eliminators a pivot that is zero only by a trigonometric or similar identity is not recognised as zero; simplify the matrix first. `Protected`.
 
 - `Protected`.
 - **Rational functions of symbols** (2026-11-27). A system over `Q(t1, ..., tk)`
@@ -349,7 +404,7 @@ The RHS shape is normalised: a rank-1 `b` against a rank-2 `m` returns a flat so
 
 ## References
 
-**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [RowReduce](../../linear-algebra/RowReduce/), [NullSpace](../../linear-algebra/NullSpace/), [Inverse](../../linear-algebra/Inverse/), [LinearSolveFunction](../../linear-algebra/LinearSolveFunction/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Det](../../linear-algebra/Det/)
+**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [RowReduce](../../linear-algebra/RowReduce/), [NullSpace](../../linear-algebra/NullSpace/), [Inverse](../../linear-algebra/Inverse/), [LinearSolveFunction](../../linear-algebra/LinearSolveFunction/), [Protected](../../expression-information/Protected/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — solving linear systems by Gaussian elimination.
 - L. N. Trefethen and D. Bau III, *Numerical Linear Algebra*, SIAM, 1997 — LU factorisation and triangular solves.
@@ -363,6 +418,27 @@ The RHS shape is normalised: a rank-1 `b` against a rank-2 `m` returns a flat so
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Method` | `Automatic` | The algorithm; see the list below. |
+| `Modulus` | `0` | `0` is the ordinary solve. An integer `p >= 2` solves over the integers modulo `p`, for integer entries or rationals with an invertible denominator. A prime `p` always works; for a composite `p` the elimination needs an invertible pivot in every column it uses, otherwise the call stays unevaluated. |
+| `ZeroTest` | `Automatic` | Only `Automatic` is accepted: an entry is zero when it is 0 after expansion as a polynomial in its symbols, or is an exact constant equal to 0. Any other value gives a message and leaves the call unevaluated. |
+
+Values of `Method`:
+
+- `Automatic`: chosen from the entries. Machine numbers use an LU factorisation, arbitrary precision numbers an LU at that precision, algebraic numbers elimination in their number field, and other exact or symbolic entries `"DivisionFreeRowReduction"`.
+- `"DivisionFreeRowReduction"`: fraction-free elimination. Use it for exact and symbolic matrices, where fractions would swell.
+- `"OneStepRowReduction"`: ordinary Gauss-Jordan elimination with one division per pivot.
+- `"CofactorExpansion"`: Cramer's rule. Only for small square nonsingular systems.
+- `"Cholesky"`: for a symmetric positive definite machine matrix, dense or sparse.
+- `"Multifrontal"`: a direct sparse factorisation, for large sparse machine matrices.
+- `"Krylov"`: an iterative method, for very large sparse machine matrices. `{"Krylov", opts}` passes settings to it. An exact system is solved exactly instead, with a message.
+
 ### Notes
 
-`LinearSolve[m, b]` returns an `x` satisfying `m . x == b`; over exact integer inputs the solution is exact rational, as in the first example. The default algorithm is fraction-free (Bareiss-like) Gauss-Jordan elimination on the augmented matrix `[m | b]`, so no spurious denominators appear during elimination. When the system is inconsistent (last example) `LinearSolve::nosol` is emitted on stderr and the call is returned unevaluated; for under-determined systems a particular solution with free variables set to 0 is returned. The right-hand side may also be a matrix (one column per system), giving a matrix of solutions.
+- `LinearSolve[m, b]` returns an `x` with `m . x == b`. Exact input gives an exact answer. The right-hand side may be a matrix, one column per system, giving a matrix of solutions; `LinearSolve[m, IdentityMatrix[n]]` is the inverse.
+- An inconsistent system gives `LinearSolve::nosol` and stays unevaluated. Use `LeastSquares` for the best approximate solution.
+- An underdetermined system gives one solution with every free unknown 0; add vectors of `NullSpace[m]` for the others.
+- `LinearSolve[m]` returns a `LinearSolveFunction` that is applied to right-hand sides.

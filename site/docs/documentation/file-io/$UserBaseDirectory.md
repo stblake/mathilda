@@ -7,7 +7,7 @@
 
 **`$UserBaseDirectory`**
 
-gives the base directory in which user-specific files to be loaded by Mathilda are conventionally placed, as a string: ~/Library/Mathilda on macOS, ~/.Mathilda on Unix, %APPDATA%\Mathilda on Windows. The MATHILDA\_USERBASE environment variable overrides it.
+gives the base directory in which user-specific files to be loaded by Mathilda are conventionally placed, as a string: ~/Library/Mathilda on macOS, ~/.Mathilda on Unix, %APPDATA%\Mathilda on Windows. The MATHILDA\_USERBASE environment variable overrides it. Its folders Applications, Autoload and Kernel are created at startup, and Kernel/init.m is evaluated each time Mathilda starts, after that of $BaseDirectory.
 
 ## Examples (5)
 
@@ -62,7 +62,7 @@ Out[5]= {Protected}
 
 ## References
 
-**See also:** [$BaseDirectory](../../file-io/$BaseDirectory/), [$HomeDirectory](../../file-io/$HomeDirectory/)
+**See also:** [$BaseDirectory](../../file-io/$BaseDirectory/), [$HomeDirectory](../../file-io/$HomeDirectory/), [Protected](../../expression-information/Protected/), [$Path](../../file-io/$Path/), [InitializationValue](../../file-io/InitializationValue/), [Throw](../../control-flow/Throw/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

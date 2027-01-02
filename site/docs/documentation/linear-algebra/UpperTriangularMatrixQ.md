@@ -116,7 +116,7 @@ Out[13]= True
 
 ## References
 
-**See also:** [Rule](../../assignment-and-rules/Rule/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Rule](../../assignment-and-rules/Rule/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

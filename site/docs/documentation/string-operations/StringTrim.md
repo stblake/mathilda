@@ -129,6 +129,8 @@ Both ends go through the shared string-pattern engine (regex_common.c), so the f
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/strings/stringtrim.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringtrim.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)

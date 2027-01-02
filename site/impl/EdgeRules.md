@@ -1,14 +1,8 @@
 ---
 source: src/graph/gops_edit.c
 ---
-**Algorithm.** `builtin_edge_rules` maps each edge of the graph to a `Rule` `u -> v`, in
-`EdgeList` order. It reads the edge list directly and, for each edge, copies its two endpoints
-and wraps them in `Rule` — regardless of whether the edge was a `DirectedEdge` or an
-`UndirectedEdge`. Direction is therefore *not* encoded in the output: every edge becomes a plain
-`->` rule, which is the form the `Graph` constructor accepts as input sugar.
+**Algorithm.** `builtin_edge_rules` checks that its argument is a valid graph (`graph_is_valid`), then goes through the stored edge list. For each edge it takes the two endpoints and puts them in a `Rule`, without looking at whether the head is `DirectedEdge` or `UndirectedEdge`. The order is the stored order, the same as in `EdgeList`.
 
-**Data structures.** None beyond the result `List` of `Rule` nodes; no adjacency or vertex index
-is built, and the edge order is the graph's stored order.
+**Data structures.** None apart from the resulting `List`. Vertices are shared with the graph by reference count, so large vertex expressions are not copied. No adjacency structure is built.
 
-**Complexity / limits.** `O(E)`. Exactly one argument; a non-graph argument returns unevaluated.
-The result is a plain list of rules, not a `Graph`.
+**Complexity / limits.** Linear in the number of edges. Takes exactly one argument; an argument that is not a valid graph leaves the call unevaluated. Edge weights and options of the graph do not appear in the result. `Protected`.

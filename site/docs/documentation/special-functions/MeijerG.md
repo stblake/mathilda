@@ -16,7 +16,7 @@ is the generalized form, s -\> r s with a factor r
 <details>
 <summary>Notes</summary>
 
-(1/(2 Pi I)) Int prod\_{j\<=m} Gamma\[bj+s\] prod\_{j\<=n} Gamma\[1-aj-s\] / (prod\_{j\>n} Gamma\[aj+s\] prod\_{j\>m} Gamma\[1-bj-s\]) z^-s ds. (equal to MeijerG\[alist, blist, z^(1/r)\] on the principal branch). Parameters are sorted within each group. Simple cases reduce automatically to Exp, powers, Bessel functions, HypergeometricU, EllipticK/E and HypergeometricPFQ (Slater's theorem); z = 0 gives 0, a finite value or ComplexInfinity. Evaluates to machine, arbitrary-precision and complex numbers (output precision = lowest input precision), including the log case of integer-spaced parameters; threads over a list or packed/NDArray z and compiles. Inconsistent parameters (m = n = 0, or ak - bj a positive integer for k \<= n, j \<= m) give MeijerG::hdiv.
+(1/(2 Pi I)) Int prod\_{j\<=m} Gamma\[bj+s\] prod\_{j\<=n} Gamma\[1-aj-s\] / (prod\_{j\>n} Gamma\[aj+s\] prod\_{j\>m} Gamma\[1-bj-s\]) z^-s ds. (log w = log z / r: not the principal z^(1/r) when |Arg z| \> r Pi). Parameters are sorted within each group. Simple cases reduce automatically to Exp, powers, Bessel functions, HypergeometricU, EllipticK/E and HypergeometricPFQ (Slater's theorem); z = 0 gives 0, a finite value or ComplexInfinity. Evaluates to machine, arbitrary-precision and complex numbers (output precision = lowest input precision), including the log case of integer-spaced parameters; threads over a list or packed/NDArray z and compiles. Inconsistent parameters (m = n = 0, or ak - bj a positive integer for k \<= n, j \<= m) give MeijerG::hdiv.
 
 </details>
 
@@ -151,7 +151,7 @@ defined by the Mellin-Barnes integral
         2 pi i  /  prod_{j>n} G(a_j+rs) prod_{j>m} G(1-b_j-rs)
 ```
 
-(G = Gamma; r = 1 is the ordinary G-function). Substituting t = r s shows MeijerG[a, b, z, r] = MeijerG[a, b, w] with w = z^(1/r) on the principal branch, which is how every path below treats r.
+(G = Gamma; r = 1 is the ordinary G-function). Substituting t = r s shows MeijerG[a, b, z, r] = MeijerG[a, b, w] with log w = log z / r: w lives on the Riemann surface of the log, and for r < 1 it leaves the principal sheet when |arg z| > r pi. The numeric paths carry log w; a closed-form rewrite that hands Power[z, 1/r] to a function with a cut (U, BesselK, the Bessel normalisation, a 2F1 continued past its circle) is made only where the principal power is that w (mg_sheet_ok, mg_pq_symbolic_ok).
 
 Evaluation order in builtin_meijer_g:
 
@@ -171,6 +171,8 @@ Evaluation order in builtin_meijer_g:
      shared with the buffer and Compile[] surfaces, before any exact rewrite;
   6. arbitrary precision (any MPFR leaf, all leaves numeric): the arb Slater
      engine (flint_num_meijerg), at the minimum input precision;
+  6b. p == q and an exact (or MPFR +-1) z on the unit circle where G has no
+     value (sf_mg_unit_undefined): Indeterminate;
   7. z = 0: 0, a finite value, or ComplexInfinity where the expansion decides;
   8. automatic reduction to simpler functions (see mg_try_reduce);
   9. otherwise unevaluated.
@@ -219,7 +221,7 @@ Reduced forms carry `HypergeometricPFQ[...]/Gamma[...]` because Mathilda has no 
 
 ## References
 
-**See also:** [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Exp](../../elementary-functions/Exp/), [BesselJ](../../special-functions/BesselJ/), [BesselI](../../special-functions/BesselI/), [EllipticK](../../special-functions/EllipticK/), [EllipticE](../../special-functions/EllipticE/), [HypergeometricPFQ](../../special-functions/HypergeometricPFQ/)
+**See also:** [HypergeometricU](../../special-functions/HypergeometricU/), [BesselK](../../special-functions/BesselK/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Exp](../../elementary-functions/Exp/), [BesselJ](../../special-functions/BesselJ/), [BesselI](../../special-functions/BesselI/), [EllipticK](../../special-functions/EllipticK/)
 
 - L. J. Slater, *Generalized Hypergeometric Functions* (Cambridge University Press, 1966) — Slater's theorem, the residue-sum expansion of the G-function.
 - DLMF §16.17 — the Meijer G-function, its Mellin–Barnes definition and expansions in pFq.

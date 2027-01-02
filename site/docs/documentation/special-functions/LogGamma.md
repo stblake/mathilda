@@ -191,7 +191,7 @@ An `Interval` argument routes through `interval_apply_function`.
 
 ## References
 
-**See also:** [Gamma](../../special-functions/Gamma/), [Log](../../elementary-functions/Log/), [NDArray](../../linear-algebra/NDArray/), [PolyGamma](../../special-functions/PolyGamma/)
+**See also:** [Gamma](../../special-functions/Gamma/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Log](../../elementary-functions/Log/), [NDArray](../../linear-algebra/NDArray/), [PolyGamma](../../special-functions/PolyGamma/)
 
 - DLMF §5.11 — Stirling's series for ln Gamma.
 - D. E. G. Hare, *Computing the principal branch of log-Gamma*, J. Algorithms 25 (1997) 221–236.

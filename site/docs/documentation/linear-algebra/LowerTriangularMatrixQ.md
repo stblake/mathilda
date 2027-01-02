@@ -100,7 +100,7 @@ Out[7]= False
 
 ## References
 
-**See also:** [UpperTriangularMatrixQ](../../linear-algebra/UpperTriangularMatrixQ/), [SymmetricMatrixQ](../../linear-algebra/SymmetricMatrixQ/), [HermitianMatrixQ](../../linear-algebra/HermitianMatrixQ/), [SquareMatrixQ](../../linear-algebra/SquareMatrixQ/), [DiagonalMatrixQ](../../linear-algebra/DiagonalMatrixQ/), [PositiveDefiniteMatrixQ](../../linear-algebra/PositiveDefiniteMatrixQ/), [Cross](../../linear-algebra/Cross/)
+**See also:** [Protected](../../expression-information/Protected/), [UpperTriangularMatrixQ](../../linear-algebra/UpperTriangularMatrixQ/), [SymmetricMatrixQ](../../linear-algebra/SymmetricMatrixQ/), [HermitianMatrixQ](../../linear-algebra/HermitianMatrixQ/), [SquareMatrixQ](../../linear-algebra/SquareMatrixQ/), [DiagonalMatrixQ](../../linear-algebra/DiagonalMatrixQ/), [PositiveDefiniteMatrixQ](../../linear-algebra/PositiveDefiniteMatrixQ/), [Cross](../../linear-algebra/Cross/)
 
 - Source: [`src/list/matrixq.c`](https://github.com/stblake/mathilda/blob/main/src/list/matrixq.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

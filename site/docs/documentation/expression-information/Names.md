@@ -149,7 +149,7 @@ fully-qualified name, which is what lets `Names["System`*"]` list the builtins. 
 
 ## References
 
-**See also:** [RegularExpression](../../string-operations/RegularExpression/), [$Context](../../scoping-constructs/$Context/), [$ContextPath](../../scoping-constructs/$ContextPath/)
+**See also:** [RegularExpression](../../string-operations/RegularExpression/), [$Context](../../scoping-constructs/$Context/), [$ContextPath](../../scoping-constructs/$ContextPath/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/names.c`](https://github.com/stblake/mathilda/blob/main/src/names.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

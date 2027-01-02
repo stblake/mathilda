@@ -9,7 +9,7 @@
 
 gives an algebraic number -- a rational, a quadratic radical or a Root object -- whose value matches the approximate number x to its precision, choosing the candidate whose agreement with x most exceeds the size of its minimal polynomial (lower degree on a tie); when no candidate beats coincidence, the simplest rational that reproduces x to its full precision. RootApproximant\[x, n\] restricts the degree to at most n. Higher input precision recovers higher-degree numbers. Exact rationals are returned unchanged; other exact numeric input is approximated at machine precision. Works for real and complex x; Listable. Option: Method -\> {"DegreeCost" -\> c} adds c bits of cost per degree, favouring lower-degree answers.
 
-## Examples (6)
+## Examples (18)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -37,6 +37,82 @@ Nothing significant: the plain rational
 ```mathematica
 In[6]:= RootApproximant[7.1947934857234]
 Out[6]= 137942876/19172597
+```
+
+### Applications (12)
+
+```mathematica
+In[7]:= RootApproximant[1.4142135623730951]
+Out[7]= Sqrt[2]
+```
+
+A root of a cubic polynomial
+
+```mathematica
+In[8]:= RootApproximant[N[2^(1/3), 30]]
+Out[8]= Root[-2 + #1^3 &, 1]
+```
+
+```mathematica
+In[9]:= RootApproximant[N[Cos[2 Pi/7], 40]]
+Out[9]= Root[-1 - 4 #1 + 4 #1^2 + 8 #1^3 &, 3]
+
+In[10]:= RootApproximant[0.3333333333333333]
+Out[10]= 1/3
+```
+
+Complex numbers too
+
+```mathematica
+In[11]:= RootApproximant[0.5 + 0.8660254037844386 I]
+Out[11]= 1/2 (1 + I Sqrt[3])
+```
+
+```mathematica
+In[12]:= RootApproximant[N[Sqrt[2] + Sqrt[3], 30]]
+Out[12]= Root[1 - 10 #1^2 + #1^4 &, 4]
+```
+
+Guess a closed form from a numerical value
+
+```mathematica
+In[13]:= RootApproximant[NIntegrate[1/(1 + x^3), {x, 0, Infinity}]/Pi]
+Out[13]= 2/(3 Sqrt[3])
+```
+
+Degree at most 2: only a long fraction fits
+
+```mathematica
+In[14]:= RootApproximant[N[2^(1/3), 30], 2]
+Out[14]= 2801379783594428/2223456607720121
+```
+
+Too few digits of Sqrt[2], so the number is taken as the fraction it is
+
+```mathematica
+In[15]:= RootApproximant[1.41421356]
+Out[15]= 35355339/25000000
+```
+
+A transcendental number gives a long fraction, a sign that nothing was found
+
+```mathematica
+In[16]:= RootApproximant[N[Pi, 30]]
+Out[16]= 4422001152019829/1407566683404023
+```
+
+A high price on the degree
+
+```mathematica
+In[17]:= RootApproximant[N[2^(1/3), 30], Method -> {"DegreeCost" -> 50}]
+Out[17]= 2801379783594428/2223456607720121
+```
+
+Threads over lists
+
+```mathematica
+In[18]:= RootApproximant[{0.25, 1.618033988749895}]
+Out[18]= {1/4, 1/2 (1 + Sqrt[5])}
 ```
 
 ## Algorithm
@@ -171,6 +247,18 @@ EXEMPT lists).  Ownership follows the builtin contract.
 
 ## Implementation notes
 
+**Algorithm.** `builtin_rootapproximant` reads the options and the degree limit and calls `ra_recognise`. The number is first mapped to size between 1 and 32, by taking the reciprocal or dividing by a power of 2.
+
+1. For a real number every convergent of the continued fraction within the tolerance is a candidate of degree 1.
+2. For the degrees 2, 3, ... and then a sparser sequence, a lattice is built from the scaled powers `1, w, w^2, ...` and reduced with FLINT's `fmpz_lll`. The first reduced row gives a polynomial that is nearly zero at `w`. It is factored, and an irreducible factor with a certified root close enough to `w` is a candidate.
+3. Each candidate gets a score: the number of bits in which it agrees with the input, minus the number of bits needed to write down its polynomial, minus a threshold that grows with the degree and measures what chance would give. The `"DegreeCost"` is subtracted here as well.
+
+The candidate with the highest nonnegative score wins; on a tie the lower degree does. Without one, the answer is the simplest rational that reproduces the input to its full precision.
+
+**Data structures.** Integer matrices and polynomials, complex balls and exact algebraic numbers (`qqbar`) from FLINT. `flint_qqbar_get_expr` converts the winner to a rational, a radical or a `Root` object.
+
+**Complexity / limits.** The lattice reductions dominate and grow quickly with degree and precision. The search stops early when no higher degree can beat the best score. Without FLINT only exact rationals are handled. Attributes: `Listable`, `Protected`.
+
 - `Listable`, `Protected`. Lists (packed or not) thread element-wise.
 - Exact `Integer`, `Rational` and exact Gaussian-rational input is returned
   unchanged. Other exact numeric input (`Pi`, `Sqrt[2]`, `Root[...]`,
@@ -195,9 +283,28 @@ EXEMPT lists).  Ownership follows the builtin contract.
 
 ## References
 
-**See also:** [RootReduce](../../algebra/RootReduce/), [D](../../calculus/D/), [Rational](../../arithmetic/Rational/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [RootReduce](../../algebra/RootReduce/), [D](../../calculus/D/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Integer](../../expression-information/Integer/), [Rational](../../arithmetic/Rational/), [Pi](../../mathematical-constants/Pi/)
 
+- A. K. Lenstra, H. W. Lenstra and L. Lovász, *Factoring polynomials with rational coefficients*, Math. Ann. **261** (1982) 515-534.
 - Source: [`src/poly/rootapproximant.c`](https://github.com/stblake/mathilda/blob/main/src/poly/rootapproximant.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)
 - Tests: [`tests/test_print.c`](https://github.com/stblake/mathilda/blob/main/tests/test_print.c)
 - Tests: [`tests/test_rootapproximant.c`](https://github.com/stblake/mathilda/blob/main/tests/test_rootapproximant.c)
+
+## Notes & additional examples
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Method` | `Automatic` | `Automatic`, or `{"DegreeCost" -> c}` |
+
+`{"DegreeCost" -> c}` subtracts `c` bits from the score of a candidate for each unit of its degree. `Automatic` is the same as `c = 0`. A larger `c` favours rationals and quadratic numbers.
+
+### Notes
+
+- The result is a guess. It agrees with the input to its precision, and its polynomial is short compared with the number of digits that agree, but that is not a proof. Repeat the computation with more digits: a true relation stays the same, a coincidence changes.
+- More digits allow larger polynomials to be found. At machine precision expect quadratics with coefficients of up to about four digits.
+- Exact rational numbers are returned unchanged. Other exact numbers are first evaluated at machine precision.
+- Without a degree limit the degree searched is at most the precision in bits divided by 6, and at most 64.
+- See also `Rationalize`, `RootReduce`, `MinimalPolynomial`, `FindIntegerNullVector`.

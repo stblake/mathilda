@@ -122,7 +122,7 @@ integrator's term ordering is built on.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [NDArray](../../linear-algebra/NDArray/), [Times](../../arithmetic/Times/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [NDArray](../../linear-algebra/NDArray/), [Times](../../arithmetic/Times/)
 
 - Source: [`src/minus.c`](https://github.com/stblake/mathilda/blob/main/src/minus.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

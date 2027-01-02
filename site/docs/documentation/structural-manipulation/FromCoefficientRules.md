@@ -18,7 +18,7 @@ variables. Inverse of CoefficientRules.
 
 </details>
 
-## Examples (4)
+## Examples (8)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -29,7 +29,7 @@ In[1]:= FromCoefficientRules[{{2, 0} -> a, {1, 1} -> b, {0, 2} -> c}, {x, y}]
 Out[1]= a x^2 + b x y + c y^2
 ```
 
-### Applications (3)
+### Applications (7)
 
 Rebuild the polynomial
 
@@ -50,6 +50,34 @@ Round-trips CoefficientRules
 ```mathematica
 In[4]:= FromCoefficientRules[CoefficientRules[1 + x^3 + 7 x y^2, {x, y}], {x, y}]
 Out[4]= 1 + x^3 + 7 x y^2
+```
+
+Symbolic coefficients
+
+```mathematica
+In[5]:= FromCoefficientRules[{{1, 0} -> a, {0, 1} -> b}, {x, y}]
+Out[5]= a x + b y
+```
+
+Keeping only the terms of total degree at most 1
+
+```mathematica
+In[6]:= FromCoefficientRules[Select[CoefficientRules[(x + y + 1)^3, {x, y}], Total[First[#]] <= 1 &], {x, y}]
+Out[6]= 1 + 3 x + 3 y
+```
+
+Changing every coefficient: here reducing modulo 3
+
+```mathematica
+In[7]:= FromCoefficientRules[Map[First[#] -> Mod[Last[#], 3] &, CoefficientRules[(1 + x)^4, x]], x]
+Out[7]= 1 + x + x^3 + x^4
+```
+
+No terms give 0
+
+```mathematica
+In[8]:= FromCoefficientRules[{}, {x}]
+Out[8]= 0
 ```
 
 ## Implementation notes
@@ -86,7 +114,7 @@ packed/NDArray or `Compile[]` path. `Protected`.
 
 ## References
 
-**See also:** [CoefficientRules](../../structural-manipulation/CoefficientRules/)
+**See also:** [CoefficientRules](../../structural-manipulation/CoefficientRules/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/poly/monomials.c`](https://github.com/stblake/mathilda/blob/main/src/poly/monomials.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

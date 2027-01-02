@@ -1,14 +1,14 @@
 ---
 source: src/datetime.c
 ---
-**Algorithm.** `builtin_time_used` returns `(double)clock() / CLOCKS_PER_SEC` as
-an `EXPR_REAL`: the total CPU seconds consumed so far in the current session. It
-reads the same processor clock that `Timing` brackets, so — like `Timing` — it
-does **not** advance during `Pause` or other idle waits (where no CPU is burned),
-and it counts CPU time summed over threads.
+**Algorithm.** `builtin_time_used` returns `clock()/CLOCKS_PER_SEC` as a machine real. `clock` is the C
+library function for the processor time of the process, and it is also the source that `Timing` and
+`RepeatedTiming` read before and after an evaluation. The difference of two values of `TimeUsed[]` is
+therefore comparable with the result of `Timing`.
 
-**Data structures / limits.** A single `clock()` call and a divide; takes no
-arguments (returns `NULL` for any other arity). `ATTR_PROTECTED`. Its resolution
-is `$TimeUnit` (`1/CLOCKS_PER_SEC`). The value is non-deterministic (it grows
-with work done); it is a session CPU clock, not a numeric kernel, so there is no
-packed/`Compile[]` surface.
+**Data structures.** None.
+
+**Complexity / limits.** One system call. On Unix systems the value is the sum over all threads of the
+process, so work that runs in parallel, such as operations on large arrays, counts once for each
+processor core in use. Child processes are not included. On Windows the C library function measures
+time by the clock instead. With any argument the call stays unevaluated. `Protected`.

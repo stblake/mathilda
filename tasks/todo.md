@@ -3482,3 +3482,54 @@ Design: `docs/design/mx_format.md`.
 - [x] adversarial suite, ASan/UBSan, leaks, golden files, documentation
 - Review: defining n pattern rules on one symbol from source is still O(n^2)
   (4000 rules: 2.5 s, `add_rule_in`); only restoring avoids it.
+
+## Found by the documentation audit (2027-01-02), not fixed
+
+Each was reproduced by the writer of the page; the pages describe the present behaviour.
+
+- [ ] `LinearSolve[{{Sin[x]^2, 1 - Cos[x]^2}, {1, 1}}, {1, 2}]` divides by a hidden zero (singular matrix).
+- [ ] `LinearSolve[..., ZeroTest -> f]` is routed to the `Method` parser and never works.
+- [ ] `LinearSolve[{{2, 3}, {3, 2}}, {1, 0}, Modulus -> 6]` stays unevaluated; the answer is `{2, 3}`.
+- [ ] `FindPeaks` / `PeakDetect` read `Padding` and `InterpolationOrder` and ignore them (`fp_common`).
+- [ ] `VectorAngle[{1, 0}, {I, 0}]` is `1/2 Pi + I ArcSinh[1]`, with machine input `1.5708`; no `NDArray` support.
+- [ ] `BlockMap[f, m, {2, 2}]` maps at level 1 only.
+- [ ] `$IterationLimit = n` is accepted and has no effect.
+- [ ] After ``Begin["Zz`"]``, the names `w` and `k` resolve to ``Global` ``.
+- [ ] `Import["f.csv"]` stays unevaluated with no message; `ImportString[s, "CSV"]` is `$Failed`.
+- [ ] `SequenceCases[..., Overlaps -> All]` is taken as `False`; `Options[SequenceCases]` is `{}`.
+- [ ] `NIntegrate[DiracDelta[x - 1/3], {x, 0, 1}]` is `0.` with no warning.
+- [ ] `LambertW[x]` does not compile, `ProductLog[x]` does.
+- [ ] `Reduce[x^2 - 2 y^2 == 1, {x, y}, Integers]` stays unevaluated.
+- [ ] `Product[1 + x/k, {k, 1, Infinity}, VerifyConvergence -> False]` gives `Infinity/(E^x Gamma[1 + x])`; the `E^x` is wrong.
+- [ ] `PolynomialQuotientRemainder[{x^2, x^3}, x - 1, x]` takes the list as a polynomial.
+- [ ] `NDSolve` evaluates `StepMonitor` / `EvaluationMonitor` once with the variables unset (`nd_valid_option`);
+  `NormFunction` is stored and never used.
+- [ ] `ParametricFunction`: `pf'[2]` of a pure-function result is garbage; with `WhenEvent` it is `$Failed`;
+  `NMinimize` over one prints `D::ivar`.
+- [ ] `NSum` ignores `EvaluationMonitor` and accepts an unknown `Method` silently.
+- [ ] `Sum` / `Product` accept `Regularization` and `GeneratedParameters` and ignore them; `Sum[Sin[k x], {k, 1, n}]` has no closed form.
+- [ ] `NDEigenvalues` rejects an interval given as `Element[{x}, Line[...]]`.
+- [ ] `make check-tutorials`: 20 pages under `site/docs/tutorials/integration-methods/` show outputs of older versions
+  (96 examples; the same on v0.7760, so not new). Mostly other forms of the same antiderivative; the text around them
+  needs reading too.
+
+Graphics (reported by the writer of the pages; "source" = read in the code, not run):
+
+- [ ] Setting an option to its default changes the plot: `RegionFunction -> None` removes the curve (Plot,
+  ParametricPlot, PolarPlot, the 3-D parametric heads, RegionPlot, ContourPlot); `ColorFunction -> Automatic`
+  greys it; `MeshStyle` / `ContourStyle -> Automatic` put the symbol into the graphic.
+- [ ] Site / notebook figures (`graphics_json.c`): exact fractions are misread (`1/2` as the point 1, 2); `Arrow`,
+  `Text`, `Rectangle[{x, y}]`, ellipses and arcs are not drawn; multi-part `Line` / `Polygon` come out empty (PDF
+  too); `Opacity` in `Directive`, RGBColor's 4th argument and `PointSize` are ignored.
+- [ ] PDF: ellipses and arcs become full circles; a numeric `AspectRatio` and `FrameLabel` are ignored;
+  `Graphics[Circle[{0, 0}, 2]]` is cut off.
+- [ ] `Plot[Tooltip[Sin[x], "s"], ...]` draws nothing; `ListPlot[{Tooltip[1, "a"], 2, 3}]` loses a point.
+- [ ] Plot: `Mesh -> {{0.5, 1}}` keeps one position; `PointSize` in `MeshStyle` is overridden; `MaxPlotPoints` does
+  not cap the first samples.
+- [ ] `PlotLegends`: given labels are replaced by numbers in ContourPlot and DiscretePlot; ContourPlot3D gives one
+  entry for several levels.
+- [ ] Ignored: `PlotMarkers`, `Joined -> {True, False}`, exact `AnimationRate` (source), `"ProgressSlider"`; in 3-D
+  `AxesLabel`, `Boxed`, `ViewPoint`, `AspectRatio` (source).
+- [ ] ParametricPlot regions scale only the first parameter for `ColorFunction` (source).
+- [ ] `ToExpression[ToBoxes[Tooltip[x^2, "square"]]]` gains a `TooltipStyle` option.
+- [ ] Help text against `Options`: ParametricPlot `AspectRatio`, ParametricPlot3D `Mesh`, Plot3D `ExclusionStyle`.

@@ -92,7 +92,7 @@ direct delegation to `builtin_fourier_dst` (real→real, no complex wrapper).
 
 ## References
 
-**See also:** [FourierDCT](../../fourier-transforms/FourierDCT/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [FourierDCT](../../fourier-transforms/FourierDCT/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/)
 
 - N. Ahmed, T. Natarajan and K. R. Rao, *Discrete Cosine Transform*, IEEE Trans. Comput. **C-23** (1974) 90-93.
 - M. Frigo and S. G. Johnson, *The Design and Implementation of FFTW3*, Proc. IEEE **93** (2005) 216-231.

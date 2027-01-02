@@ -7,9 +7,13 @@
 
 **`ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]`**
 
-Generates iso-contour lines of f(x,y) using the marching squares algorithm and returns a Graphics\[...\] object (auto-displayed). ContourPlot is HoldAll: f is held unevaluated until x and y are bound to numeric values. Options: Contours         - Integer n (n evenly spaced auto levels, default 10), or {c1, c2, ...} (explicit contour values). ContourStyle     - Style directive(s) for the contour lines. A single directive is applied to all levels; a List cycles through the levels. Automatic (default) colours by height. None/False suppresses lines (leaves only shading). ContourLabels    - True: draw the z value at the midpoint of each level's first visible segment. Default False. ContourShading   - True: fill each grid cell by its z value (via ColorFunction or the built-in thermal gradient). False/None: lines only. Automatic (default): shade when ColorFunction is set, otherwise lines only. ColorFunction    - A function f\[t\] → color (t in \[0,1\] after scaling), or a named ramp string: "Rainbow", "Temperature", "CoolTones", "WarmTones", "Greyscale". Applied to shading and auto line colors. ColorFunctionScaling - True (default): normalise z to \[0,1\] before calling ColorFunction. False: pass raw z. PlotPoints       - Grid resolution per axis (default 75; increase for smoother contours). RegionFunction   - f\[x,y\] mask: cells where the function is False are skipped (neither shaded nor contoured). Standard Graphics options (Axes, AspectRatio, Frame, PlotRange, AxesLabel, GridLines, ImageSize, Background, PlotLabel, Prolog, Epilog, ...) pass through to the Graphics\[...\] result.
+Generates iso-contour lines of f(x,y) using the marching squares algorithm and returns a Graphics\[...\] object (auto-displayed). ContourPlot is HoldAll: f is held unevaluated until x and y are bound to numeric values.
 
-## Examples (15)
+**`ContourPlot[f], ContourPlot[f, x, y] (also lhs == rhs and lists, with or`**
+
+without options) choose both ranges with ContourPlot\`EstimatePlotRange. Options: Contours         - Integer n (n evenly spaced auto levels, default 10), or {c1, c2, ...} (explicit contour values). ContourStyle     - Style directive(s) for the contour lines. A single directive is applied to all levels; a List cycles through the levels. Automatic (default) colours by height. None/False suppresses lines (leaves only shading). ContourLabels    - True: draw the z value at the midpoint of each level's first visible segment. Default False. ContourShading   - True: fill each grid cell by its z value (via ColorFunction or the built-in thermal gradient). False/None: lines only. Automatic (default): shade when ColorFunction is set, otherwise lines only. ColorFunction    - A function f\[t\] → color (t in \[0,1\] after scaling), or a named ramp string: "Rainbow", "Temperature", "CoolTones", "WarmTones", "Greyscale". Applied to shading and auto line colors. ColorFunctionScaling - True (default): normalise z to \[0,1\] before calling ColorFunction. False: pass raw z. PlotPoints       - Grid resolution per axis (default 75; increase for smoother contours). RegionFunction   - f\[x,y\] mask: cells where the function is False are skipped (neither shaded nor contoured). Standard Graphics options (Axes, AspectRatio, Frame, PlotRange, AxesLabel, GridLines, ImageSize, Background, PlotLabel, Prolog, Epilog, ...) pass through to the Graphics\[...\] result.
+
+## Examples (21)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -51,23 +55,83 @@ In[10]:= ContourPlot[Sin[x] + Cos[y], {x, -3, 3}, {y, -3, 3}, ContourStyle -> No
 Out[10]= -Graphics-
 ```
 
-### Applications (5)
+### Applications (11)
+
+Ten levels between the lowest and the highest value
 
 ```mathematica
-In[11]:= ContourPlot[Sin[x] + Cos[y], {x, -3, 3}, {y, -3, 3}]
+In[11]:= ContourPlot[Sin[x] + Cos[y], {x, -3, 3}, {y, -3, 3}, PlotPoints -> 30]
 Out[11]= -Graphics-
+```
 
-In[12]:= ContourPlot[x^2 - y^2, {x, -2, 2}, {y, -2, 2}, Contours -> {-2, -1, 0, 1, 2}]
+Chosen levels
+
+```mathematica
+In[12]:= ContourPlot[x^2 - y^2, {x, -2, 2}, {y, -2, 2}, PlotPoints -> 30, Contours -> {-2, -1, 0, 1, 2}]
 Out[12]= -Graphics-
+```
 
-In[13]:= ContourPlot[x^2 + y^2, {x, -2, 2}, {y, -2, 2}, ContourShading -> True, Contours -> 8]
+An equation: the curve where both sides agree
+
+```mathematica
+In[13]:= ContourPlot[x^2 + y^2 == 1, {x, -1.5, 1.5}, {y, -1.5, 1.5}, PlotPoints -> 30]
 Out[13]= -Graphics-
+```
 
-In[14]:= Head[ContourPlot[x^2 + y^2 == 1, {x, -2, 2}, {y, -2, 2}]]
-Out[14]= Graphics
+Two curves and their intersections
 
-In[15]:= Length[Cases[ContourPlot[x^2 + y^2, {x, -2, 2}, {y, -2, 2}, Contours -> 5, PlotPoints -> 25], _Line, Infinity]] > 0
-Out[15]= True
+```mathematica
+In[14]:= ContourPlot[{x^2 + y^2 == 1, y == x^2}, {x, -1.5, 1.5}, {y, -1.5, 1.5}, PlotPoints -> 30]
+Out[14]= -Graphics-
+```
+
+A colour function also shades the cells
+
+```mathematica
+In[15]:= ContourPlot[x^2 + y^2, {x, -2, 2}, {y, -2, 2}, PlotPoints -> 15, Contours -> 6, ColorFunction -> "Plasma"]
+Out[15]= -Graphics-
+```
+
+Styles used in turn for the levels
+
+```mathematica
+In[16]:= ContourPlot[x y, {x, -2, 2}, {y, -2, 2}, PlotPoints -> 20, Contours -> 5, ContourStyle -> {Red, Blue}]
+Out[16]= -Graphics-
+```
+
+On logarithmic axes the lines x y = c are straight
+
+```mathematica
+In[17]:= ContourPlot[x y, {x, 1, 100}, {y, 1, 100}, PlotPoints -> 20, Contours -> {10, 100, 1000}, ScalingFunctions -> {"Log", "Log"}]
+Out[17]= -Graphics-
+```
+
+The right half only
+
+```mathematica
+In[18]:= ContourPlot[x^2 + y^2, {x, -2, 2}, {y, -2, 2}, PlotPoints -> 20, Contours -> 5, RegionFunction -> Function[{x, y}, x > 0]]
+Out[18]= -Graphics-
+```
+
+PlotLegends stores a colour bar from the lowest to the highest value
+
+```mathematica
+In[19]:= Cases[ContourPlot[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10, PlotLegends -> Automatic], _$StreamColorBar, Infinity]
+Out[19]= {$StreamColorBar[0.0, 1.0, Automatic]}
+```
+
+ContourLabels writes the level at the line
+
+```mathematica
+In[20]:= Cases[ContourPlot[x y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10, Contours -> {0.5}, ContourLabels -> True], _Text, Infinity]
+Out[20]= {Text["0.5", {1.0, 0.5}]}
+```
+
+No lines at all
+
+```mathematica
+In[21]:= Count[ContourPlot[x + y, {x, 0, 1}, {y, 0, 1}, PlotPoints -> 10, ContourStyle -> None], _Line, Infinity]
+Out[21]= 0
 ```
 
 ## Algorithm
@@ -134,7 +198,7 @@ refinement, so contour smoothness is set by `PlotPoints`; defaults `Frame -> Tru
 
 ## References
 
-**See also:** [DensityPlot](../../graphics/DensityPlot/), [ComplexPlot](../../graphics/ComplexPlot/), [HoldAll](../../expression-information/HoldAll/), [PlotRange](../../graphics/PlotRange/), [Annulus](../../geometry/Annulus/), [NDEigensystem](../../numerical-calculus/NDEigensystem/), [NDSolve](../../numerical-calculus/NDSolve/)
+**See also:** [DensityPlot](../../graphics/DensityPlot/), [ComplexPlot](../../graphics/ComplexPlot/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [PlotRange](../../graphics/PlotRange/), [Rectangle](../../graphics/Rectangle/), [Polygon](../../graphics/Polygon/), [Disk](../../geometry/Disk/)
 
 - W. E. Lorensen and H. E. Cline, *Marching Cubes: A High Resolution 3D Surface Construction Algorithm*, SIGGRAPH Comput. Graph. **21** (1987) 163-169 — marching squares is its 2D case.
 - Source: [`src/graphics/contourplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/contourplot.c)
@@ -146,18 +210,37 @@ refinement, so contour smoothness is set by `PlotPoints`; defaults `Frame -> Tru
 
 ## Notes & additional examples
 
+### Options
+
+| option | default | meaning |
+|---|---|---|
+| `AspectRatio` | `1` | height divided by width: `Automatic` keeps equal units on both axes, `Full` fills the picture, or a positive number |
+| `Axes` | `False` | `True` or `False` |
+| `ColorFunction` | `Automatic` | a function of the height (or of x, y and the height) that returns a colour, or a ramp name: `"Viridis"`, `"Magma"`, `"Plasma"`, `"Inferno"`, `"Cividis"`, `"Haze"`, `"Jet"`, `"Cyclic"`, `"Rainbow"`, `"Temperature"`, `"CoolTones"`, `"WarmTones"`, `"Greyscale"`, `"BlueGreenYellow"` |
+| `ColorFunctionScaling` | `True` | `True` passes values scaled to 0 to 1 to the colour function, `False` passes the actual values |
+| `ContourLabels` | `None` | `True` writes the height next to each contour line, `None` or `False` does not |
+| `ContourShading` | `Automatic` | `Automatic` shades the cells only when `ColorFunction` is given, `True` always, `False` or `None` never |
+| `ContourStyle` | `Automatic` | a style, or a list of styles used in turn for the levels; `None` or `False` removes the lines |
+| `Contours` | `10` | a number of evenly spaced levels, or a list of heights |
+| `Frame` | `True` | `True`, `False`, or `{{left, right}, {bottom, top}}` with `True` or `False` for each side |
+| `PlotLegends` | `None` | `Automatic` stores a colour bar, or for a list of equations one numbered entry for each; `None` or `False` stores nothing |
+| `PlotPoints` | `75` | cells along each axis, a number or `{nx, ny}` |
+| `PlotRange` | `Automatic` | `{zmin, zmax}` limits the heights that are contoured; `{{xmin, xmax}, {ymin, ymax}}` sets the picture |
+| `RegionFunction` | `None` | a test `f[x, y]`; only points where it gives `True` are drawn |
+| `ScalingFunctions` | `None` | `"Log"`, `"Log2"`, `"Log10"`, `"Reverse"` or `None` for both axes, or `{sx, sy}` for each |
+
+Any other option is passed to the resulting [`Graphics`](Graphics.md), for example `FrameLabel`, `PlotLabel` or
+`ImageSize`.
+
 ### Notes
 
-`ContourPlot` is `HoldAll`. It samples `f` on an `(N+1) x (N+1)` grid (`PlotPoints`
-default 75) and runs **marching squares** per contour level, disambiguating the
-two saddle cell configurations by the bilinear cell-centre value. Each isoline
-segment is emitted as a `Line[...]`. Levels come from `Contours -> n` (a count),
-`Contours -> {...}` (explicit values), or the default of 10 interior levels evenly
-spaced between the data min and max.
+`ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}]` draws lines on which `f` is constant.
+`ContourPlot[f == g, ...]` draws the curve where the equation holds, and a list of equations draws each in its own
+colour.
 
-By default (Automatic) only the lines are drawn; shading turns on when a
-`ColorFunction` is given, or explicitly with `ContourShading -> True`, filling
-each cell with a `Rectangle` coloured by its normalised average.
-`ContourPlot[lhs == rhs, ...]` rewrites the body to `lhs - rhs` and draws the
-single zero-contour; a list of equations plots each as its own curve. There is no
-adaptive refinement, so contour smoothness is set by `PlotPoints`.
+The function is sampled on a regular grid of `PlotPoints` cells in each direction and the lines are straight
+inside a cell, so more points give smoother lines. There is no refinement. A curve that touches its level without
+crossing it, such as `(x - y)^2 == 0`, is not found. The examples use few points to keep the figures small.
+
+Legends and colour bars are drawn in the plot window. `DensityPlot` shows the same data by colour alone,
+`RegionPlot` shades inequalities, and `ContourPlot3D` handles three variables.

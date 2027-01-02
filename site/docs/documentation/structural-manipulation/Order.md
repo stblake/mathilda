@@ -104,7 +104,7 @@ comparator, not an element-wise map. `Protected`.
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/), [OrderedQ](../../structural-manipulation/OrderedQ/), [Pi](../../mathematical-constants/Pi/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/)
+**See also:** [Protected](../../expression-information/Protected/), [Sort](../../data-structures/Sort/), [OrderedQ](../../structural-manipulation/OrderedQ/), [Pi](../../mathematical-constants/Pi/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/)
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

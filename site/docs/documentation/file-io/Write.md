@@ -117,7 +117,7 @@ which writes strings raw with no quoting and no added newline. Pure ANSI C99
 
 ## References
 
-**See also:** [WriteString](../../file-io/WriteString/), [OutputStream](../../other-advanced/OutputStream/), [Print](../../expression-information/Print/), [Close](../../file-io/Close/), [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/)
+**See also:** [WriteString](../../file-io/WriteString/), [OutputStream](../../file-io/OutputStream/), [Print](../../expression-information/Print/), [Close](../../file-io/Close/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

@@ -16,6 +16,14 @@ In[1]:= NDArrayQ[{1, 2, 3}]  (* a small plain list was never packed *)
 In[1]:= NDArrayQ[5]  (* a scalar is not an array *)
 ```
 
+```mathematica
+In[5]:= NDArrayQ[Sin[NDArray[{1., 2.}]]]  (* numeric functions of an array return an array *)
+In[6]:= NDArrayQ[Total[NDArray[{1., 2.}]]]  (* a reduction to one number does not *)
+In[7]:= NDArrayQ[Normal[NDArray[{1., 2.}]]]  (* Normal converts to an ordinary list *)
+In[8]:= NDArrayQ[ToPackedArray[{1., 2., 3.}]]  (* a short list can be packed on request *)
+In[9]:= a = NDArray[{1., 2.}]; {NDArrayQ[a], PackedArrayQ[a]}  (* PackedArrayQ is true only for packed lists *)
+```
+
 ### Notes
 
 `NDArrayQ[expr]` gives `True` when `expr` is an NDArray object, and `False` otherwise. It is

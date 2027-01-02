@@ -73,7 +73,7 @@ Out[9]= a^2 + 2 b c + d^2
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/)
+**See also:** [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/)
 
 - Source: [`src/linalg/tr.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/tr.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

@@ -7,35 +7,90 @@
 
 **`Block[{x, y, ...}, expr]`**
 
-evaluates expr with local values for x, y, ....
+evaluates expr with local values for x, y, .... Block\[{x = x0, ...}, expr\] gives x the value x0 for the duration; Block\[{x := x0, ...}, expr\] the delayed value x0.
 
-## Examples (4)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (11)
+
+The value is changed for the time of the evaluation only
 
 ```mathematica
-In[1]:= x = 10
-Out[1]= 10
+In[1]:= x = 10; {Block[{x = 3}, x^2], x}
+Out[1]= {9, 10}
+```
 
-In[2]:= Block[{x = 3}, x^2]
-Out[2]= 9
+Block acts on functions that are called inside; Module makes a new variable, which g does not know
 
-In[3]:= x
-Out[3]= 10
+```mathematica
+In[2]:= g := k^2; {Block[{k = 3}, g], Module[{k = 3}, g]}
+Out[2]= {9, k^2}
+```
 
-In[4]:= Block[{n = 5}, Sum[k, {k, 1, n}]]
-Out[4]= 15
+Without an initial value the symbol has no value inside
+
+```mathematica
+In[3]:= {ValueQ[x], Block[{x}, ValueQ[x]], Block[{x}, Head[x]]}
+Out[3]= {True, False, Symbol}
+```
+
+The initial values are computed in order
+
+```mathematica
+In[4]:= Block[{a = 1, b = a + 1}, {a, b}]
+Out[4]= {1, 2}
+```
+
+The definitions of a function are saved too
+
+```mathematica
+In[5]:= f[n_] := n!; {Block[{f = Sqrt}, f[16]], f[4]}
+Out[5]= {4, 24}
+```
+
+Even a built-in function can be replaced for a moment
+
+```mathematica
+In[6]:= Block[{Plus = Times}, 2 + 3]
+Out[6]= 6
+```
+
+The old value comes back also after Throw
+
+```mathematica
+In[7]:= y = 1; {Catch[Block[{y = 2}, Throw[y]]], y}
+Out[7]= {2, 1}
+```
+
+The usual way to change a setting for one computation
+
+```mathematica
+In[8]:= Block[{$RecursionLimit = 50}, $RecursionLimit]
+Out[8]= 50
+```
+
+```mathematica
+In[9]:= fib[n_] := Block[{u = 0, v = 1}, Do[{u, v} = {v, u + v}, n]; u]; fib[50]
+Out[9]= 12586269025
+
+In[10]:= Table[Block[{z = k}, z^2], {k, 4}]
+Out[10]= {1, 4, 9, 16}
+
+In[11]:= Attributes[Block]
+Out[11]= {HoldAll, Protected}
 ```
 
 ## Implementation notes
 
-**Algorithm.** `builtin_block` (in `src/modular.c`) implements **dynamic scoping** by save/restore of global symbol state — it does *not* rename anything (contrast `Module`). `Block` carries `HoldAll | Protected` (set in `src/attr.c`). For each local `x` (or `x = init`) the handler looks up the symbol's `SymbolDef`, saves its current `own_values` chain and `attributes` into a `SavedVar` record, then clears `own_values` to `NULL` so the name is unbound inside the block. If an initializer is given it is evaluated (in the surrounding scope) and installed as a fresh `OwnValue` on the *same* global symbol.
+**Algorithm.** `builtin_block` checks the list of variables; something that is not a list gives `Block::lvlist`, and a name that occurs twice `Block::dup`. `mth_block_enter` then saves and clears the state of each symbol: its OwnValues, DownValues, UpValues, attributes and the C handler of a builtin. That is why `Block[{Plus = Times}, ...]` works. The initial values are evaluated in order, each after the earlier variables have been set, and become OwnValues of the same global symbols.
 
-The body is then `evaluate`d directly — any reference to `x` anywhere in the call tree (even inside functions defined elsewhere) sees the block-local value, which is the defining property of dynamic scope. `Return[v]`/`Return[v, Block]` is trapped via `eval_classify_return`. On exit the handler frees the OwnValues created during the block and restores each symbol's saved `own_values` and `attributes`, so the global binding is left exactly as it was — even if the body threw or returned early.
+The body is then evaluated as it stands; nothing is substituted. Any function called from it sees the temporary values. `mth_block_leave` discards what was defined inside and puts the saved state back. This also happens after `Throw`, `Abort` and `Return`, which reach this function as ordinary result expressions. `Return[v, Block]` is consumed here, while a plain `Return[v]` is passed on.
 
-**Data structures.** A `SavedVar[]` array (name, saved `Rule*` own-value list, saved attribute bitmask) parallel to the variable list.
+**Data structures.** An array with one record of saved values per variable.
+
+**Complexity / limits.** The saved rule lists are moved and not copied, so the cost is small and does not depend on the number of definitions. Results cached by the evaluator are invalidated on entering and leaving. Attributes: `HoldAll`, `Protected`.
 
 - `HoldAll`, `Protected`.
 - Affects only values, not names.
@@ -54,7 +109,8 @@ The body is then `evaluate`d directly — any reference to `x` anywhere in the c
   with `f[a_] := a^2`, `Block[{f}, f[3]]` is `9`. Before, the fixed-point stamp
   made while the symbol was blocked survived the restore, so these came back
   as `x + y` and `f[3]`.
-- **A malformed local is rejected** (audit Block#2): `Block[{1}, 2]` issues `Block::lvsym` and stays unevaluated.
+- **A delayed local** `x := x0` holds `x0` and evaluates it at each use (issue #232), with the Block's locals in force: `Block[{a = 1, b := a}, b]` is `1`. The symbol's own definitions are restored on exit as for any local.
+- **A malformed local is rejected** (audit Block#2): `Block[{1}, 2]` issues `Block::lvsym`, `Block[{f[x] := 2}, 1]` `Block::lvset`, and the call stays unevaluated.
 - **A Locked symbol cannot be localized** (issue #170), as in the reference: `Block[{s}, ...]`
   issues `Block::lockv` and `Block[{s = v}, ...]` `Block::lockt`, and the Block stays
   unevaluated. `Table`, `Module` and `With` are not affected.
@@ -63,7 +119,7 @@ The body is then `evaluate`d directly — any reference to `x` anywhere in the c
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Orderless](../../expression-information/Orderless/), [Message](../../control-flow/Message/), [Times](../../arithmetic/Times/), [Table](../../lists-and-iteration/Table/), [Module](../../scoping-constructs/Module/), [With](../../scoping-constructs/With/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Orderless](../../expression-information/Orderless/), [Message](../../control-flow/Message/), [Times](../../arithmetic/Times/), [Table](../../lists-and-iteration/Table/), [Module](../../scoping-constructs/Module/), [With](../../scoping-constructs/With/)
 
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
@@ -76,4 +132,8 @@ The body is then `evaluate`d directly — any reference to `x` anywhere in the c
 
 ### Notes
 
-`Block` localizes the *values* of the listed symbols: it temporarily resets them for the duration of the body and restores the outer values on exit. Unlike `Module`, it does not rename the symbols, so the same global `x` is reused with a saved-and-restored value.
+- `Block[{x, y = v, ...}, body]` evaluates `body` while the listed symbols have no value or the given one. Afterwards their former values, definitions and attributes are back.
+- The symbols themselves are not renamed. That is dynamic scoping: code called from the body sees the changed values. `Module` creates new symbols instead, and `With` inserts constants.
+- If the result still contains a symbol without a value in the block, it is evaluated again outside and takes the outer value.
+- `Return[v, Block]` leaves the block with the value `v`.
+- Attributes: `HoldAll`, `Protected`.

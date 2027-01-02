@@ -142,6 +142,9 @@ The evaluator routes each kind of argument to the cheapest exact or fastest nume
       IncludeSingularTerm->True at a non-positive integer a  ->  ComplexInfinity
       DoublyInfinite->True   ->  Phi(z,s,a) + z^-1 Phi(1/z, s, 1-a)
   numeric (>= 1 inexact operand):
+      large a, 1/4 < |z| <= 4 off the cut
+                             ->  the Watson-lemma expansion a^-s Sum d_n (s)_n a^-n
+                                 (machine kernel and lp_large_a_cx), first
       |z| <= 1               ->  arb (arbitrary precision) / complex-MPFR series
       |z| > 1, off [1, Inf)  ->  analytic continuation: arb, else Erdelyi
                                  (Re a < 0 shifted to the symmetric convention)
@@ -203,7 +206,7 @@ REPL.
 
 ## References
 
-**See also:** [Zeta](../../special-functions/Zeta/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [PolyLog](../../special-functions/PolyLog/), [NDArray](../../linear-algebra/NDArray/), [N](../../arithmetic/N/), [WhittakerM](../../special-functions/WhittakerM/), [HypergeometricU](../../special-functions/HypergeometricU/)
+**See also:** [Zeta](../../special-functions/Zeta/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [PolyLog](../../special-functions/PolyLog/), [Listable](../../expression-information/Listable/), [NDArray](../../linear-algebra/NDArray/), [N](../../arithmetic/N/), [WhittakerM](../../special-functions/WhittakerM/), [HypergeometricU](../../special-functions/HypergeometricU/)
 
 - DLMF §25.14 — the Lerch transcendent.
 - A. Erdelyi et al., Higher Transcendental Functions, Vol. I, §1.11(8) — the large-z continuation.

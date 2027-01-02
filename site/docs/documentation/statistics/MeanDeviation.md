@@ -97,7 +97,7 @@ a visible `NDArray` is unpacked to the exact `List` path first.
 
 ## References
 
-**See also:** [MatrixQ](../../expression-information/MatrixQ/)
+**See also:** [Protected](../../expression-information/Protected/), [MatrixQ](../../expression-information/MatrixQ/)
 
 - Source: [`src/stats/meandeviation.c`](https://github.com/stblake/mathilda/blob/main/src/stats/meandeviation.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)

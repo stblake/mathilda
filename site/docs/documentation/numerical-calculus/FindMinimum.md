@@ -79,7 +79,7 @@ FindMinimum has HoldAll and effectively uses Block to localize the variables; st
 
 </details>
 
-## Examples (14)
+## Examples (21)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -119,101 +119,163 @@ In[8]:= FindMinimum[Sum[(v[i]-i)^2, {i,1,3}], Table[v[i], {i,1,3}]]
 Out[8]= {0.0, {v[1] -> 1.0, v[2] -> 2.0, v[3] -> 3.0}}
 ```
 
-### Applications (6)
+### Applications (13)
+
+The minimum value and its position, searching from 0
 
 ```mathematica
 In[9]:= FindMinimum[x^2 - 4 x + 7, {x, 0}]
 Out[9]= {3.0, {x -> 2.0}}
+```
 
-In[10]:= FindMinimum[Cos[x] + x/5, {x, 0, 10}]
-Out[10]= {-0.391749, {x -> 2.94023}}
+A local minimum
 
-In[11]:= FindMinimum[(1 - x)^2 + 100 (y - x^2)^2, {{x, -1}, {y, 1}}]
-Out[11]= {0.0, {x -> 1.0, y -> 1.0}}
+```mathematica
+In[10]:= FindMinimum[x Cos[x], {x, 2}]
+Out[10]= {-3.28837, {x -> 3.42562}}
+```
 
-In[12]:= FindMinimum[Gamma[x], {x, 1.5}]
-Out[12]= {0.885603, {x -> 1.46163}}
+Two starting values lead to another one
 
-In[13]:= FindMinimum[(1 - x)^2 + 100 (y - x^2)^2, {{x, -1.2}, {y, 1}}, Method -> "LBFGSB"]
-Out[13]= {1.52419*^-22, {x -> 1.0, y -> 1.0}}
+```mathematica
+In[11]:= FindMinimum[x Cos[x], {x, 5, 8}]
+Out[11]= {-9.47729, {x -> 9.52933}}
+```
 
-In[14]:= FindMinimum[(x - 2)^2 + (y - 3)^2, {{x, 0, 0, 1}, {y, 0, 0, 1}}, Method -> "LBFGSB"]
-Out[14]= {5.0, {x -> 1.0, y -> 1.0}}
+Rosenbrock's curved valley
+
+```mathematica
+In[12]:= FindMinimum[(1 - x)^2 + 100 (y - x^2)^2, {{x, -1.2}, {y, 1}}]
+Out[12]= {0.0, {x -> 1.0, y -> 1.0}}
+```
+
+Indexed variables
+
+```mathematica
+In[13]:= FindMinimum[Sum[(v[i] - i)^2, {i, 3}], Table[v[i], {i, 3}]]
+Out[13]= {0.0, {v[1] -> 1.0, v[2] -> 2.0, v[3] -> 3.0}}
+```
+
+With a constraint
+
+```mathematica
+In[14]:= FindMinimum[{x + y, x^2 + y^2 <= 1}, {x, y}]
+Out[14]= {-1.41421, {x -> -0.707107, y -> -0.707107}}
+```
+
+Alternatives in the constraint
+
+```mathematica
+In[15]:= FindMinimum[{(a - 2)^2 + (b - 0.3)^2, a > 2.5 || b > 0.35}, {a, b}]
+Out[15]= {0.0025, {a -> 2.0, b -> 0.35}}
+```
+
+A method without derivatives that accepts constraints
+
+```mathematica
+In[16]:= FindMinimum[{x^2 + y^2, x + y == 1}, {x, y}, Method -> "COBYLA"]
+Out[16]= {0.5, {x -> 0.5, y -> 0.5}}
+```
+
+```mathematica
+In[17]:= FindMinimum[x^4 + y^4 - x y, {{x, 1}, {y, 1}}, Method -> "Newton"]
+Out[17]= {-0.125, {x -> 0.5, y -> 0.5}}
+```
+
+A method with its own setting
+
+```mathematica
+In[18]:= FindMinimum[x^2 + y^4 + x y, {{x, 1}, {y, 1}}, Method -> {"QuasiNewton", "StepMemory" -> 5}]
+Out[18]= {-0.015625, {x -> 0.176777, y -> -0.353553}}
+```
+
+Twenty digits
+
+```mathematica
+In[19]:= FindMinimum[Gamma[x], {x, 1.5}, WorkingPrecision -> 20]
+Out[19]= {0.88560319441088870028, {x -> 1.4616321449683623399}}
+```
+
+Supply the gradient
+
+```mathematica
+In[20]:= FindMinimum[Cosh[x - 1] + y^2, {{x, 0}, {y, 1}}, Gradient -> {Sinh[x - 1], 2 y}]
+Out[20]= {1.0, {x -> 1.0, y -> 0.0}}
+```
+
+A monitor runs at every step
+
+```mathematica
+In[21]:= Reap[FindMinimum[(x - 1)^2 + Exp[y] - y, {{x, 0}, {y, 1}}, StepMonitor :> Sow[1]]][[2, 1]] // Length // Positive
+Out[21]= True
 ```
 
 ## Implementation notes
 
-**Algorithm.** `FindMinimum` (`HoldAll | Protected`) performs local numerical
-optimization (src/numerical_calculus/findmin.c), Block-snapshotting and restoring the search
-variables' OwnValues around the iteration. The variable spec and dimension
-choose the inner solver:
+**Algorithm.** `findmin_driver_named` parses the variables and options and picks the method. One variable without constraints uses Brent's method. Several variables use BFGS with a strong-Wolfe line search. An unconstrained sum of squares goes to Levenberg-Marquardt first (`fm_sum_of_squares`), and two starts for each variable select Powell's method. Gradients come from `D`, or from central differences. Bounds on single variables are kept by projection. Other constraints go to sequential quadratic programming when they are linear, and otherwise to an augmented Lagrangian around BFGS. Alternatives (`||`) are split into branches, at most 32, and the best feasible one wins.
 
-- 1-D (`{x, x0}` / two-start / bracket) → **Brent** golden-section/parabolic
-  minimization (the default in one dimension).
-- n-D (`{{x, x0}, ...}` or bare variable list) → **BFGS quasi-Newton** by
-  default, with `"ConjugateGradient"` and a full-Hessian `"Newton"` also
-  selectable via `Method`.
+**Data structures.** Arrays of doubles, or of MPFR numbers above machine precision. Function, gradient and constraints are compiled when possible. Each method has its own file `findmin_*.c`.
 
-Gradients are computed symbolically as a list of `D[f, x_i]`
-(`fm_compute_gradient`), with a central-difference numeric fallback when the
-symbolic gradient fails (`fm_numeric_gradient`); the Hessian for Newton is the
-symbolic `D[D[f, x_i], x_j]` array (`fm_compute_hessian`). The quasi-Newton loop
-maintains an approximate inverse Hessian updated by the BFGS formula and takes
-steps satisfying an **Armijo backtracking line search**. Constraints in the
-`{f, cons}` form are classified: box constraints on bare variables are enforced
-by projection after each iterate; general inequality/equality constraints are
-handled by a **quadratic-penalty** wrapper around the inner solver with an outer
-μ schedule; `Or[...]`/`Element`/`Integers` are rejected with `FindMinimum::nimpl`.
-
-When `WorkingPrecision` requests extended precision and MPFR is built in, the
-Brent and BFGS paths run at the requested bit width (`fm_run_bfgs_mpfr`,
-`fm_line_search_mpfr`, `fm_eval_gradient_mpfr`); the MPFR BFGS path does not yet
-support the penalty/constraint machinery.
-
-`FindMaximum` (`builtin_findmaximum`) is a thin wrapper that minimizes `−f` and
-negates the first component of the `{f_min, {x -> ...}}` result.
-
-**Data structures.** `double` arrays for machine-precision gradient/Hessian and
-the inverse-Hessian matrix; `mpfr_t` arrays for extended precision. Function and
-gradient evaluation re-enter the Mathilda evaluator with current bindings.
-
-**Complexity / limits.** Local minimization only — no global search. BFGS is the
-default n-D method (superlinear local convergence); options: `MaxIterations`
-(default 500), `AccuracyGoal`/`PrecisionGoal`, user `Gradient`, and held
-`StepMonitor`/`EvaluationMonitor`. Returns NULL/unevaluated on non-numeric
-evaluation or non-convergence, always restoring variable bindings.
+**Complexity / limits.** BFGS stores an `n` by `n` matrix. `"LBFGSB"` stores 10 pairs of vectors. Above machine precision Brent, BFGS and Powell run at the working precision, and most other methods fall back to BFGS. The attributes are `HoldAll` and `Protected`.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [FindMaximum](../../numerical-calculus/FindMaximum/), [Block](../../scoping-constructs/Block/), [FindRoot](../../calculus/FindRoot/), [NMinimize](../../numerical-calculus/NMinimize/), [And](../../control-flow/And/), [D](../../calculus/D/), [Abs](../../arithmetic/Abs/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [FindMaximum](../../numerical-calculus/FindMaximum/), [Block](../../scoping-constructs/Block/), [FindRoot](../../calculus/FindRoot/), [NMinimize](../../numerical-calculus/NMinimize/), [And](../../control-flow/And/), [MachinePrecision](../../mathematical-constants/MachinePrecision/), [D](../../calculus/D/), [Abs](../../arithmetic/Abs/)
 
-- J. Nocedal, S. J. Wright, *Numerical Optimization*, 2nd ed. (Springer, 2006) — BFGS, line search, conjugate gradient.
-- W. H. Press et al., *Numerical Recipes*, 3rd ed. (Cambridge, 2007) — Brent's method.
-- Source: [`src/numerical_calculus/findmin.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/findmin.c)
+- J. Nocedal, S. J. Wright, *Numerical Optimization*, 2nd ed. (Springer, 2006).
+- R. P. Brent, *Algorithms for Minimization without Derivatives* (Prentice-Hall, 1973).
+- M. J. D. Powell, A direct search optimization method that models the objective and constraint functions by linear interpolation (1994).
+- Source: [`src/numerical_calculus/findmin_driver.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/findmin_driver.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_find_fit.c`](https://github.com/stblake/mathilda/blob/main/tests/test_find_fit.c)
-- Tests: [`tests/test_findmin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin.c)
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `AccuracyGoal` | `Automatic` | Digits of absolute accuracy. `Automatic` is half the working precision, `Infinity` turns the test off. |
+| `Compiled` | `Automatic` | `True` and `Automatic` compile the function when possible. `False` always uses the interpreter. |
+| `EvaluationMonitor` | `None` | An expression, given with `:>`, evaluated at each evaluation of the function. |
+| `Gradient` | `Automatic` | `Automatic`: derivatives from `D`, or difference quotients where that fails. Or the list of derivatives itself. |
+| `MaxIterations` | `Automatic` | A positive integer, `Infinity`, or `Automatic` (500). |
+| `Method` | `Automatic` | See below. |
+| `PerformanceGoal` | `$PerformanceGoal` | `"Speed"`, `"Quality"` or `Automatic`. Accepted. It does not change the search. |
+| `PrecisionGoal` | `Automatic` | Digits of relative accuracy. `Automatic` is half the working precision, `Infinity` turns the test off. |
+| `StepMonitor` | `None` | An expression, given with `:>`, evaluated after each step. |
+| `WorkingPrecision` | `MachinePrecision` | The number of digits used in the computation. |
+
+Values of `Method`. Settings go in a list, such as `{"Newton", "StepControl" -> "TrustRegion"}`.
+
+| Method | Algorithm and use |
+|---|---|
+| `Automatic` | `"Brent"` for one variable without constraints, `"LevenbergMarquardt"` for a sum of squares, `"PrincipalAxis"` if every variable has two starting values, `"QuasiNewton"` otherwise. Linear constraints use `"SLSQP"`. |
+| `"Brent"` | Golden-section search with parabolic interpolation. One variable, no derivatives. |
+| `"QuasiNewton"` | BFGS: builds an approximate second derivative from gradients. The general choice. `"StepMemory" -> m` keeps only `m` steps. |
+| `"LBFGSB"`, `"LBFGS"`, `"LimitedMemoryBFGS"` | BFGS with a memory of 10 steps and bounds. For many variables. |
+| `"Newton"` | Newton's method with exact second derivatives. Few variables, fast near the optimum. Settings `"Hessian"` and `"StepControl"` (`"LineSearch"` or `"TrustRegion"`). |
+| `"ConjugateGradient"` | Polak-Ribiere conjugate gradients. Many variables, little memory. |
+| `"Gradient"`, `"SteepestDescent"` | Steps along the gradient. Simple and slow. |
+| `"LevenbergMarquardt"`, `"GaussNewton"` | For a sum of squares only. Other functions use `"QuasiNewton"`, with a message. |
+| `"TNC"`, `"TruncatedNewton"` | Newton steps solved approximately by conjugate gradients, with bounds. Many variables. |
+| `"NewtonCG"`, `"TrustNCG"`, `"TrustKrylov"` | The same idea without bounds, with a line search or a trust region. Only products with the second derivative are needed. |
+| `"Dogleg"`, `"TrustExact"` | Trust-region methods with the full matrix of second derivatives. `"TrustExact"` copes with saddle points. |
+| `"PrincipalAxis"`, `"Powell"` | Line searches along changing directions, without derivatives. No general constraints. |
+| `"NelderMead"` | A moving simplex, without derivatives. For functions that are not smooth. No general constraints. |
+| `"SLSQP"`, `"SequentialQuadraticProgramming"`, `"InteriorPoint"` | Sequential quadratic programming. For smooth problems with general constraints. |
+| `"COBYLA"` | Linear models in a trust region, without derivatives. Accepts all constraints. |
+| `"COBYQA"` | Quadratic models in a trust region, without derivatives. Accepts all constraints, and is more accurate than `"COBYLA"`. |
+
 ### Notes
 
-`FindMinimum[f, {x, x0}]` performs a local search from the start `x0`,
-returning `{fmin, {x -> xmin, ...}}`. The third example is the notorious
-Rosenbrock banana valley: BFGS quasi-Newton drives the iterate into the
-curved trough and locates the global minimum `(1, 1)` to machine precision.
-The Gamma example finds the minimum of the Gamma function on the positive
-axis (a root of the digamma function) at `x ≈ 1.4616`.
-
-`Method -> "LBFGSB"` selects **limited-memory BFGS with bound constraints**
-(aliases `"LBFGS"`, `"LimitedMemoryBFGS"`; a Mathilda extension). It keeps only
-the last 10 correction pairs — `O(m·n)` per step rather than the full-memory
-QuasiNewton's `O(n²)` — so it scales to large variable counts, and it handles
-box bounds by an active-set projection. The two `LBFGSB` examples above show an
-unconstrained solve (the Rosenbrock valley, reached to machine precision) and a
-box-constrained solve whose unconstrained minimum `(2, 3)` lies outside the unit
-box, so the constrained optimum is pinned to the corner `(1, 1)` with value `5`.
+- The result is `{fmin, {x -> x0, ...}}`. Only a local minimum is found, and which one depends on the start. Use `NMinimize` to search globally and `Minimize` for an exact answer.
+- Variable forms: `{x, x0}`, `{x, x0, x1}` (two first points), `{x, x0, xmin, xmax}` (stay in the interval), a list of these, or plain names, which start at 1.
+- `FindMinimum` has the attribute `HoldAll`. Values that the variables have outside are ignored.
+- `FindMinimum::cvmit` means that the iteration limit was reached, `FindMinimum::lstol` that no step reduced the function. `FindMinimum::nsol` means contradictory bounds.
+- See also `FindMaximum`, `FindArgMin`, `FindMinValue`, `NMinimize`, `Minimize`, `FindFit`.

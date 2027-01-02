@@ -151,7 +151,7 @@ computes without overflow.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/bitwise/bitlength.c`](https://github.com/stblake/mathilda/blob/main/src/bitwise/bitlength.c)
 - Specification: [`docs/spec/builtins/bitwise.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/bitwise.md)

@@ -89,7 +89,7 @@ Out[9]= NDArray[{0.4, -0.4}]
 
 ## References
 
-**See also:** [SquareWave](../../signal-processing/SquareWave/), [SawtoothWave](../../signal-processing/SawtoothWave/)
+**See also:** [SquareWave](../../signal-processing/SquareWave/), [SawtoothWave](../../signal-processing/SawtoothWave/), [Listable](../../expression-information/Listable/)
 
 - A. V. Oppenheim, A. S. Willsky and S. H. Nawab, *Signals and Systems*, 2nd ed. (Prentice Hall, 1997), ch. 3.
 - P. Virtanen et al., *SciPy 1.0: fundamental algorithms for scientific computing in Python*, Nature Methods **17** (2020) 261-272.

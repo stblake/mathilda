@@ -71,7 +71,7 @@ Out[7]= {39.013}
 
 ## References
 
-**See also:** [NDSolve](../../numerical-calculus/NDSolve/), [NDSolveValue](../../numerical-calculus/NDSolveValue/), [NDEigenvalues](../../numerical-calculus/NDEigenvalues/), [NDEigensystem](../../numerical-calculus/NDEigensystem/)
+**See also:** [NDSolve](../../numerical-calculus/NDSolve/), [NDSolveValue](../../numerical-calculus/NDSolveValue/), [NDEigenvalues](../../numerical-calculus/NDEigenvalues/), [NDEigensystem](../../numerical-calculus/NDEigensystem/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/numerical_calculus/fem.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/fem.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)

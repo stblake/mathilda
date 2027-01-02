@@ -1,18 +1,12 @@
 ---
 source: src/assoc.c
 ---
-**Algorithm.** `builtin_keytake` is `key_drop_take(res, take=true)`. For a single
-association it calls `assoc_key_select(assoc, karg, take=true)`, which keeps only the
-listed keys while preserving the association's order; `KeyDrop` is the same routine
-with `take=false`. The key argument may be one key or a `List` of keys. When the
-first argument is a non-empty list of associations the call threads, delegating to
-itself per element (the column-of-records form).
+**Algorithm.** `builtin_keytake` and `KeyDrop` share the routine `assoc_key_select`, with a flag that says which is meant. The second argument is read as one key, or as a list of keys.
 
-**Data structures.** The requested keys are loaded into a transient open-addressing
-`KeyIndex` once, so each entry is classified by a single O(1) probe. The result is a
-fresh `Association`; the compiled evaluator (B3) calls `assoc_key_select` directly,
-with no call-node round-trip.
+To take keys, two hash indexes are built: one over the requested keys, which also records where each occurs last, and one over the keys of the association. The requested keys are then visited in order, and the entry of each one that exists is copied to the result. This is why the result follows the order of the request. A repeated key is used only at its last occurrence. The entry is copied as a whole, so a delayed rule stays delayed.
 
-**Complexity / limits.** O(n + k) for `n` entries and `k` requested keys. A first
-argument that is neither an association nor a threadable list leaves the call
-unevaluated.
+If the first argument is a list of associations, the same is done for each of them.
+
+**Data structures.** Two open-addressing hash tables (`KeyIndex`) that live during the call, and an array of entries for the new association. Values are shared with the original by reference count.
+
+**Complexity / limits.** Linear: one probe for each entry and each requested key. Building the index over the association costs time in proportion to its length even if only one key is wanted; to read one value use `Lookup` or `assoc[key]`. A first argument that is not an association or a list of them leaves the call unevaluated. Attribute: `Protected`.

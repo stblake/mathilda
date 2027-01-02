@@ -119,6 +119,8 @@ lowering: a visible `NDArray` integer argument is left unevaluated, and
 
 ## References
 
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
+
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_digit_sum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_digit_sum.c)

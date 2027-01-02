@@ -104,7 +104,7 @@ Attributes: NumericFunction, Orderless, Protected. Not Listable: a List argument
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/), [Equal](../../comparisons/Equal/)
+**See also:** [NumericFunction](../../expression-information/NumericFunction/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Equal](../../comparisons/Equal/)
 
 - Source: [`src/special_functions/kroneckerdelta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/kroneckerdelta.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)

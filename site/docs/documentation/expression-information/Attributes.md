@@ -9,7 +9,7 @@
 
 gives the list of attributes for s.
 
-## Examples (4)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,27 +20,69 @@ In[1]:= Attributes[Plus]
 Out[1]= {Flat, Listable, NumericFunction, OneIdentity, Orderless, Protected}
 ```
 
-### Applications (3)
+### Applications (9)
 
-The full bundle an arithmetic head carries
+The attributes of addition
 
 ```mathematica
 In[2]:= Attributes[Plus]
 Out[2]= {Flat, Listable, NumericFunction, OneIdentity, Orderless, Protected}
 ```
 
-A listable numeric function
+A numeric function that threads over lists
 
 ```mathematica
 In[3]:= Attributes[Sin]
 Out[3]= {Listable, NumericFunction, Protected}
 ```
 
-HoldAll collapses the HoldFirst and HoldRest bits into one token
+A head that does not evaluate its arguments
 
 ```mathematica
 In[4]:= Attributes[Hold]
 Out[4]= {HoldAll, Protected}
+```
+
+The name can be given as a string
+
+```mathematica
+In[5]:= Attributes["Table"]
+Out[5]= {HoldAll, Protected}
+```
+
+Several symbols at once
+
+```mathematica
+In[6]:= Attributes[{Sqrt, If}]
+Out[6]= {{Listable, NumericFunction, Protected}, {HoldRest, Protected}}
+```
+
+A new symbol has none
+
+```mathematica
+In[7]:= Attributes[g]
+Out[7]= {}
+```
+
+Assigning replaces the whole set; g is now associative and commutative
+
+```mathematica
+In[8]:= Attributes[g] = {Flat, Orderless}; g[c, g[a, b]]
+Out[8]= g[a, b, c]
+```
+
+Without attributes nothing is rearranged
+
+```mathematica
+In[9]:= Attributes[g] = {}; g[c, g[a, b]]
+Out[9]= g[c, g[a, b]]
+```
+
+Does a function thread over lists?
+
+```mathematica
+In[10]:= MemberQ[Attributes[#], Listable] & /@ {Abs, Length}
+Out[10]= {True, False}
 ```
 
 ## Options & behaviour
@@ -53,7 +95,21 @@ Out[4]= {HoldAll, Protected}
 
 ## Implementation notes
 
-`builtin_attributes` (`src/attr.c`) reads the symbol's attribute bitflags via `get_attributes(name)` and builds a `List` of attribute symbols from them, e.g. `ATTR_FLAT` -> `Flat`, the `HoldFirst|HoldRest` pair collapsing to `HoldAll`, `ATTR_LISTABLE` -> `Listable`, `ATTR_PROTECTED` -> `Protected`, etc. The symbol itself is held unevaluated (`Attributes` carries `ATTR_HOLDALL`).
+**Algorithm.** `builtin_attributes` accepts a symbol, a string, `HoldPattern[s]` or a list of
+these. `attributes_of` reads the flag word with `get_attributes` and builds the list of names by
+testing the bits in alphabetical order. `HoldFirst` and `HoldRest` together are reported as
+`HoldAll`, and the same is done for `NHoldAll`. An argument that names no symbol gives the
+message `Attributes::ssle` and stays unevaluated.
+
+The assignment `Attributes[s] = spec` is handled by `attr_assign`: it checks every name first,
+then replaces the whole flag word.
+
+**Data structures.** The attributes of a symbol are bits of a 32-bit field in its `SymbolDef`.
+The table `builtin_attrs` seeds part of them at startup and the modules set the others. A
+change moves the evaluator's rule epoch forward, so that cached results are discarded.
+
+**Complexity / limits.** Constant time for a symbol. Attributes: `HoldAll`, `Listable`,
+`Protected`.
 
 - Common attributes include `Flat` (associativity), `Orderless` (commutativity), `Listable` (automatic threading over lists), `HoldFirst`, `HoldRest`, `HoldAll` (evaluation control), and `Protected`.
 
@@ -61,7 +117,7 @@ Out[4]= {HoldAll, Protected}
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [HoldFirst](../../other-advanced/HoldFirst/), [HoldRest](../../other-advanced/HoldRest/), [HoldAll](../../expression-information/HoldAll/), [ClearAttributes](../../expression-information/ClearAttributes/), [SetAttributes](../../expression-information/SetAttributes/), [ReadProtected](../../expression-information/ReadProtected/)
+**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Listable](../../expression-information/Listable/), [HoldFirst](../../expression-information/HoldFirst/), [HoldRest](../../expression-information/HoldRest/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [ClearAttributes](../../expression-information/ClearAttributes/)
 
 - Source: [`src/attr.c`](https://github.com/stblake/mathilda/blob/main/src/attr.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -74,10 +130,19 @@ Out[4]= {HoldAll, Protected}
 
 ### Notes
 
-`Attributes[sym]` returns the sorted list of attribute symbols set on `sym`, read from its
-attribute bitflags. The `HoldFirst | HoldRest` pair is reported as the single token
-`HoldAll`; `Protected` marks every builtin.
+`Attributes[s]` gives the list of attributes of the symbol `s` in alphabetical order. The symbol
+is not evaluated first. The list decides how the evaluator treats `s[...]`:
 
-`Attributes` holds its argument (`HoldAll`), so the symbol is not evaluated first — you
-get the attributes of `sym` itself, not of its value. Set and clear them with
-`SetAttributes` and `ClearAttributes`.
+| attributes | effect |
+|---|---|
+| `HoldFirst`, `HoldRest`, `HoldAll`, `HoldAllComplete` | which arguments are left unevaluated |
+| `Flat`, `Orderless`, `OneIdentity` | associativity, commutativity, and how patterns see a single argument |
+| `Listable` | the function is applied to each element of a list |
+| `SequenceHold` | `Sequence` objects in the arguments are not spliced |
+| `NHoldAll`, `NHoldFirst`, `NHoldRest` | arguments that `N` leaves alone |
+| `NumericFunction`, `Constant` | the value is numeric for numeric arguments; the symbol is a constant |
+| `Protected`, `Locked`, `ReadProtected` | protection of values, of attributes, and of the displayed definition |
+| `Temporary` | a local symbol made by `Module` |
+
+`Attributes[s] = {...}` replaces the set. `SetAttributes` adds to it and `ClearAttributes`
+removes from it.

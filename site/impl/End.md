@@ -1,4 +1,8 @@
 ---
 source: src/context.c
 ---
-`builtin_end` (0-arg) calls `context_end`, which pops the top frame of the context stack (`g_stack`, a linked list of `CtxFrame` pushed by `Begin`/`BeginPackage`). `frame_pop` restores `$Context` (`g_current`) and the `$ContextPath` snapshot (`saved_path`) that the matching `Begin[]` saved, frees the popped frame, and republishes the live state. The builtin returns the *closed* context string (the one that was current just before the pop). If the stack is empty it emits `End::noctx` and returns NULL (unevaluated). Context names are owned as plain `char*` via the file's `ctx_strdup` (a C99-safe `strdup` replacement).
+**Algorithm.** `builtin_end` takes no argument and calls `context_end`, which removes the top frame of the context stack with `frame_pop`. The frame contains the context and the search path that were in force when it was opened, and both are restored. The name of the context that was current until then is returned as a string. Then `$Context` and `$ContextPath` are published again as values of these symbols. If the stack is empty, `End::noctx` is issued and `End[]` stays unevaluated.
+
+**Data structures.** A linked stack of `CtxFrame` records, pushed by `Begin` and `BeginPackage`. Each holds the former context, a copy of the former search path, and the kind of the frame.
+
+**Complexity / limits.** Linear in the length of the saved path. No symbol is removed or changed; only the way in which the parser resolves names from the next input on is different. An input is parsed completely before it is evaluated, so the change does not affect the line that contains `End[]`. Attributes: `Protected`.

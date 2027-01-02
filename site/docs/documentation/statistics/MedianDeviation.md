@@ -90,7 +90,7 @@ lowering — a visible `NDArray` is unpacked to the exact `List` path first.
 
 ## References
 
-**See also:** [MatrixQ](../../expression-information/MatrixQ/)
+**See also:** [Protected](../../expression-information/Protected/), [MatrixQ](../../expression-information/MatrixQ/)
 
 - Source: [`src/stats/mediandeviation.c`](https://github.com/stblake/mathilda/blob/main/src/stats/mediandeviation.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)

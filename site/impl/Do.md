@@ -1,8 +1,12 @@
 ---
 source: src/iter.c
 ---
-**Algorithm.** `builtin_do` is `ATTR_HOLDALL`, so the body and iterator spec are re-evaluated on every pass rather than once at call time. A multi-spec `Do[expr, s1,...,sk]` is rewritten as nested two-spec `Do[Do[expr, sk], s1,...,s_{k-1}]` and handed back to the evaluator, reducing every case to a single iterator. The spec is parsed by the shared `iter_spec_parse` into an `IterSpec` (kinds `COUNT` for `n`/`{n}`, `RANGE` for `{i,imin,imax,di}` with defaults, `LIST` for `{i,{...}}`); numeric bounds are resolved to doubles by `iter_spec_resolve_numeric`, with `Infinity` allowed for unbounded loops.
+**Algorithm.** `builtin_do` calls `do_core`. Several iterators are turned into nested single loops; the inner ones are marked as internal, so that `Break` and `Return` leave all of them. One iterator is parsed into an `IterSpec`: a count, a range or a list. Anything that cannot be used as an iterator issues `Do::iterb`. For a symbolic range such as `{i, a, a + 2}` the list of values is formed first.
 
-**Variable localization.** Before looping, `iter_spec_shadow` saves and clears the iterator symbol's `own_values`; each iteration binds the current value via `symtab_add_own_value`, and `iter_spec_restore` frees the per-iteration binding chain and restores the original OwnValue afterward — a manual mimic of standard iterator scoping. For exact ranges the bound value `curr_e` is advanced with `Plus[curr_e, di_e]` evaluated each step (keeping integer/rational exactness), while a parallel `double val` drives the termination comparison (with a `1e-14` tolerance).
+Three shortcuts are tried for suitable bodies: `numloop_do_count` and `numloop_do_range` run simple numeric updates on machine numbers, and `autocompile_run_closed_stmt` runs the whole loop as compiled code. They decline whenever the result could differ.
 
-**Control flow.** After each `evaluate(body)`, `iter_flow_classify` (boundary head `SYM_Do`) maps the result to break / continue / return-value / propagate (Throw/Abort/Quit/foreign Return). `Continue` in a range loop still advances the counter before re-testing. Returns the Return payload if any, else `Null`.
+The general loop saves the value of the loop variable, assigns each new value, and evaluates the held body. The next value of an exact range is computed with `Plus`, so it stays exact. After each pass `iter_flow_classify` looks at the result: `Break` ends the loop, `Continue` has already skipped the rest of the body, `Return` supplies the value, and `Throw` or `Abort` is passed on after the variable has been restored.
+
+**Data structures.** One `IterSpec` and the saved OwnValue of the variable.
+
+**Complexity / limits.** One evaluation of the body per pass, and constant memory. Attributes: `HoldAll`, `Protected`.

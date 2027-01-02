@@ -99,7 +99,7 @@ a deterministic real array for real input (no `force_complex` wrapper is needed)
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/)
 
 - N. Ahmed, T. Natarajan and K. R. Rao, *Discrete Cosine Transform*, IEEE Trans. Comput. **C-23** (1974) 90-93.
 - M. Frigo and S. G. Johnson, *The Design and Implementation of FFTW3*, Proc. IEEE **93** (2005) 216-231.

@@ -122,7 +122,7 @@ message, still returns `Null`). At most 8 controls and 32 discrete values.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Animate](../../graphics/Animate/), [Show](../../graphics/Show/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Animate](../../graphics/Animate/), [Null](../../control-flow/Null/), [Show](../../graphics/Show/)
 
 - Source: [`src/graphics/manipulate.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/manipulate.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

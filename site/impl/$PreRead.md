@@ -1,4 +1,10 @@
 ---
-source: src/repl_hooks.c
+source:
+  - src/repl_hooks.c
+  - src/repl.c
 ---
-A REPL session hook, not a builtin, and the only one operating on raw text rather than expressions. Registered (docstring only) in `repl_hooks_init` (`src/repl_hooks.c`). Before parsing, `repl.c` passes the input line through `repl_apply_pre_read`; if `$PreRead` has an OwnValue, the helper wraps the line as a `String`, evaluates `$PreRead[str]`, and expects a `String` back. A non-string return triggers a `$PreRead::strret` diagnostic and the original input is used. When unset (or NULL input) the original string is returned via a local `hooks_strdup`.
+**What it is.** A session hook, and the only one that works on text. It is a global symbol with a docstring and no value, registered by `repl_hooks_init`, without a C handler or attributes.
+
+**What reads it.** Only the interactive loop in `repl.c`. Before parsing, the loop passes the input to `repl_apply_pre_read`. If the symbol has no OwnValue the helper returns a copy of the text. Otherwise it wraps the text in a string expression and evaluates `$PreRead["text"]` through `hook_call_eval`. A string result is parsed in place of the input. Any other result issues `$PreRead::strret` through `mth_message`, and the original text is parsed.
+
+**Order.** `$PreRead`, parsing, `$Pre`, evaluation, `$Post`, the assignment of `Out[n]`, `$PrePrint`, printing. The pipe protocol used by notebooks and a script run with `-file` do not call the hook.

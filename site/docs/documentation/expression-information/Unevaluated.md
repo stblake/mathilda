@@ -16,7 +16,7 @@ f\[Unevaluated\[expr\]\] effectively works by temporarily holding that argument,
 
 </details>
 
-## Examples (12)
+## Examples (15)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -42,45 +42,87 @@ In[6]:= Attributes[Unevaluated]
 Out[6]= {HoldAllComplete, Protected}
 ```
 
-### Applications (6)
+### Applications (9)
 
-Length sees the held Plus, not a sum
+The sum has three terms; without the wrapper Length would see 6
 
 ```mathematica
-In[7]:= Length[Unevaluated[Plus[5, 6, 7, 8]]]
-Out[7]= 4
+In[7]:= Length[Unevaluated[1 + 2 + 3]]
+Out[7]= 3
 ```
 
+The structure of an expression that would evaluate
+
 ```mathematica
-In[8]:= Length[Unevaluated[1 + 2 + 3]]
-Out[8]= 3
+In[8]:= Head[Unevaluated[2^3]]
+Out[8]= Power
 ```
 
-Stripping happens after Sequence splicing
+For comparison, the argument is evaluated to the number 8
 
 ```mathematica
-In[9]:= Length[Unevaluated[Sequence[a, b]]]
-Out[9]= 2
+In[9]:= Length[2^3]
+Out[9]= 0
 ```
 
-A genuinely held slot keeps the wrapper
+With no rule for f to apply, the wrapper is kept
 
 ```mathematica
-In[10]:= Hold[Unevaluated[1 + 2]]
-Out[10]= Hold[Unevaluated[1 + 2]]
+In[10]:= x = 5; f[Unevaluated[x]]
+Out[10]= f[Unevaluated[x]]
 ```
 
-```mathematica
-In[11]:= HoldComplete[Unevaluated[1 + 2]]
-Out[11]= HoldComplete[Unevaluated[1 + 2]]
+The name of a symbol that has a value
 
-In[12]:= Attributes[Unevaluated]
-Out[12]= {HoldAllComplete, Protected}
+```mathematica
+In[11]:= SymbolName[Unevaluated[x]]
+Out[11]= "x"
+```
+
+Passing on a held argument without evaluating it
+
+```mathematica
+In[12]:= depth[e_] := Length[Unevaluated[e]]; SetAttributes[depth, HoldAll]; depth[a b c + 1 + 1]
+Out[12]= 3
+```
+
+The function receives two arguments as one expression
+
+```mathematica
+In[13]:= Length[Unevaluated[Sequence[a, b]]]
+Out[13]= 2
+```
+
+In a held position the wrapper stays
+
+```mathematica
+In[14]:= Hold[Unevaluated[1 + 2]]
+Out[14]= Hold[Unevaluated[1 + 2]]
+```
+
+It holds its own argument completely
+
+```mathematica
+In[15]:= Attributes[Unevaluated]
+Out[15]= {HoldAllComplete, Protected}
 ```
 
 ## Implementation notes
 
-`Unevaluated` has no C handler; the attribute table (`src/attr.c`) gives it `ATTR_HOLDALLCOMPLETE | ATTR_PROTECTED`. The evaluator (`src/eval.c`) special-cases it: in a non-held argument position `f[Unevaluated[expr]]` passes `expr` itself (unevaluated) to `f`, stripping the wrapper. In held positions and under `HoldAllComplete` heads the wrapper is preserved.
+**Algorithm.** `Unevaluated` has no C function. The table in `src/attr.c` gives it the attributes
+`HoldAllComplete` and `Protected`, so it does not evaluate its own argument. The rest is a pass in
+`evaluate_step_core` in `src/eval.c`, which runs after the arguments have been evaluated and
+`Sequence` objects spliced. Every argument of the form `Unevaluated[expr]` in a position that was
+not held is replaced by `expr`. Then the builtin function or the rules of the head are applied.
+
+The evaluator records which arguments it stripped. If no definition of the head applies, the
+wrapper is put back, so that the call is displayed as it was written.
+
+Wrappers in held positions are remembered by address and left alone. Under `HoldAllComplete` the
+pass is skipped.
+
+**Complexity / limits.** One head comparison per argument. Only a wrapper that is a whole argument
+counts.
 
 - Attributes: `{HoldAllComplete, Protected}`.
 - `f[Unevaluated[expr]]` passes `expr` to `f` as if `f` temporarily held that single argument; the `Unevaluated` wrapper is then stripped before `f`'s body runs, effectively yielding `f[expr]` with `expr` unevaluated.
@@ -102,7 +144,7 @@ Out[12]= {HoldAllComplete, Protected}
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [HoldFirst](../../other-advanced/HoldFirst/), [HoldRest](../../other-advanced/HoldRest/), [HoldAllComplete](../../expression-information/HoldAllComplete/), [HoldComplete](../../expression-information/HoldComplete/), [Sequence](../../expression-information/Sequence/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [HoldFirst](../../expression-information/HoldFirst/), [HoldRest](../../expression-information/HoldRest/), [HoldAllComplete](../../expression-information/HoldAllComplete/), [HoldComplete](../../expression-information/HoldComplete/), [Sequence](../../expression-information/Sequence/)
 
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -115,15 +157,9 @@ Out[12]= {HoldAllComplete, Protected}
 
 ### Notes
 
-`f[Unevaluated[expr]]` makes an ordinary head `f` hold the single argument `expr`
-that it would normally evaluate: the wrapper is stripped in the non-held slot, but
-stripping it does **not** force evaluation of the exposed content for that step —
-so `Length[Unevaluated[1 + 2 + 3]]` is `3`, because `Length` sees the held
-`Plus[1, 2, 3]`.
+`f[Unevaluated[expr]]` calls `f` with `expr` unevaluated, as if `f` had a hold attribute for this one
+call. The wrapper is removed before the builtin or the rules of `f` see the argument. What `f`
+does with the argument afterwards may still evaluate it.
 
-The wrapper is **not** stripped in a slot that was already held — under `HoldAll`,
-`HoldFirst`/`HoldRest`, or `HoldAllComplete` — because the argument was never going
-to be evaluated: `Hold[Unevaluated[1 + 2]]` stays intact. Stripping happens after
-`Sequence` flattening, so a `Sequence` directly inside `Unevaluated` survives into
-the argument slot. `Unevaluated` itself carries `HoldAllComplete`, so as a
-top-level expression it evaluates to itself.
+Use `Unevaluated` for a single call, a hold attribute to protect every call of a function, and
+`Hold` to keep an expression unevaluated in a stored result.

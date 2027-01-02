@@ -100,7 +100,7 @@ suffix-sharing symbol per element.
 
 ## References
 
-**See also:** [Module](../../scoping-constructs/Module/), [Integrate](../../calculus/Integrate/), [Solve](../../solutions-of-equations/Solve/), [Minimize](../../calculus/Minimize/)
+**See also:** [Module](../../scoping-constructs/Module/), [Protected](../../expression-information/Protected/), [Temporary](../../scoping-constructs/Temporary/), [Integrate](../../calculus/Integrate/), [Solve](../../solutions-of-equations/Solve/), [Minimize](../../calculus/Minimize/)
 
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)

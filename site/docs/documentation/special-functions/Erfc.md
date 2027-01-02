@@ -195,7 +195,7 @@ The result passes through `numeric_promote_result_if_degenerate`, so a value tha
 
 ## References
 
-**See also:** [Erf](../../special-functions/Erf/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Erf](../../special-functions/Erf/), [D](../../calculus/D/)
 
 - DLMF §7.2, §7.6.2 — the complementary error function erfc(z) = 1 - erf(z).
 - H. E. Salzer, *Formulas for calculating the error function of a complex variable*, Math. Tables Aids Comput. 5 (1951) 67–70 (A&S 7.1.29).

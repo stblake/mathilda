@@ -12,8 +12,8 @@ the first frame at least one of whose patterns matches the tag, appended to ever
 matching pattern-slot and grouped by structurally-identical tag in first-encounter
 order.
 
-**Data structures.** A file-global LIFO stack of `ReapFrame`s (each owned by a live
-`builtin_reap` C-stack call, linked by a `prev` pointer — no heap frame needed). Within
+**Data structures.** A file-global stack `g_reap_stack` of pointers to `ReapFrame`s, each owned by a
+running `builtin_reap` call. Within
 a frame, values are singly linked `SowNode` lists grouped into `SowGroup`s per tag, with
 an `O(1)` tail append that preserves `Sow` order exactly. The system is single-threaded,
 so one global head suffices. `Sow` outside any `Reap` has no frame to route to, so it

@@ -115,7 +115,7 @@ graph, and `AdjacencyList[g, v]` returns `NULL` when `v` is not a vertex of `g`.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/)
 
 - Source: [`src/graph/adjlist.c`](https://github.com/stblake/mathilda/blob/main/src/graph/adjlist.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

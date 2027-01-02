@@ -119,7 +119,7 @@ divergent product gives `ComplexInfinity`), `AccuracyGoal`, `PrecisionGoal`.
 
 ## References
 
-**See also:** [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [Exp](../../elementary-functions/Exp/), [Product](../../calculus/Product/), [Limit](../../calculus/Limit/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Method](../../expression-information/Method/), [AccuracyGoal](../../numerical-calculus/AccuracyGoal/), [PrecisionGoal](../../numerical-calculus/PrecisionGoal/), [Exp](../../elementary-functions/Exp/), [Product](../../calculus/Product/), [C](../../solutions-of-equations/C/), [Limit](../../calculus/Limit/)
 
 - J. B. Keiper, *Numerical computation of infinite products*, Wolfram Research tech. report (1992) — the Exp[NSum[Log]] reduction.
 - Source: [`src/numerical_calculus/nprod.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nprod.c)

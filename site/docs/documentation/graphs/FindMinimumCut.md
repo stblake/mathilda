@@ -121,7 +121,7 @@ an undirected one.
 
 ## References
 
-**See also:** [EdgeWeight](../../graphs/EdgeWeight/)
+**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [Protected](../../expression-information/Protected/)
 
 - H. Nagamochi and T. Ibaraki, *Computing edge-connectivity in multigraphs and capacitated graphs*, SIAM J. Discrete Math. **5** (1992) 54-66.
 - M. Stoer and F. Wagner, *A simple min-cut algorithm*, J. ACM **44** (1997) 585-591.

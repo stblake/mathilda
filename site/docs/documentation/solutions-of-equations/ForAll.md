@@ -9,11 +9,11 @@
 
 The quantified statement that expr is True for all values of x. ForAll\[{x1, x2, ...}, expr\] binds several variables and ForAll\[x, cond, expr\] quantifies over values satisfying cond. ForAll is inert on its own (HoldAll); it is eliminated by Reduce or Resolve over the reals.
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (9)
 
 Every real square is nonnegative, so True
 
@@ -41,6 +41,41 @@ Below every square iff x <= 0
 ```mathematica
 In[4]:= Reduce[ForAll[y, x <= y^2], x, Reals]
 Out[4]= x <= 0
+```
+
+An inequality in two variables
+
+```mathematica
+In[5]:= Resolve[ForAll[{x, y}, x^2 + y^2 >= 2 x y]]
+Out[5]= True
+```
+
+The middle argument restricts x
+
+```mathematica
+In[6]:= Resolve[ForAll[x, x > 1, x^2 > x]]
+Out[6]= True
+```
+
+For every number there is a larger one
+
+```mathematica
+In[7]:= Resolve[ForAll[x, Exists[y, y > x]]]
+Out[7]= True
+```
+
+A negated statement
+
+```mathematica
+In[8]:= Resolve[! ForAll[x, x^2 > 1]]
+Out[8]= True
+```
+
+On its own the statement is not evaluated
+
+```mathematica
+In[9]:= ForAll[x, x^2 >= 0]
+Out[9]= ForAll[x, x^2 >= 0]
 ```
 
 ## Algorithm
@@ -111,9 +146,9 @@ unevaluated instead of guessed.
 - Source: [`src/solve/reduce_qe.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_qe.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
 - Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_lean_certify.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_certify.c)
 - Tests: [`tests/test_lean_conjecture.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_conjecture.c)
-- Tests: [`tests/test_lean_exact.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lean_exact.c)
 
 ## Notes & additional examples
 

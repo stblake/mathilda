@@ -62,7 +62,7 @@ Out[8]= x^2 z
 
 ## References
 
-**See also:** [Numerator](../../algebra/Numerator/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Numerator](../../algebra/Numerator/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on rational normal forms.
 - Source: [`src/rat.c`](https://github.com/stblake/mathilda/blob/main/src/rat.c)

@@ -131,7 +131,7 @@ Out[9]= CholeskyDecomposition[{{1, 2}, {2, 1}}]
 
 ## References
 
-**See also:** [ReadProtected](../../expression-information/ReadProtected/), [Sqrt](../../arithmetic/Sqrt/), [Conjugate](../../arithmetic/Conjugate/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
+**See also:** [Protected](../../expression-information/Protected/), [ReadProtected](../../expression-information/ReadProtected/), [Sqrt](../../arithmetic/Sqrt/), [Conjugate](../../arithmetic/Conjugate/), [List](../../lists-and-iteration/List/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
 
 - N. J. Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed. (SIAM, 2002), ch. 10.
 - Source: [`src/linalg/cholesky.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/cholesky.c)

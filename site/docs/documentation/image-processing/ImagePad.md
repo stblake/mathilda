@@ -9,66 +9,93 @@
 
 pads m pixels on every side; ImagePad\[image, {{left, right}, {bottom, top}}\] pads each side separately, in Mathematica's VISUAL order -- so \`top\` adds rows at the start of the data, since row 1 is the top of the image. Negative amounts crop, but may not erase the image. ImagePad\[image, m, v\] fills with the value v (default 0), or a colour (RGBColor, GrayLevel or a channel list); "Periodic" wraps around and "Reversed" mirrors repeating the edge pixel; ImagePad\[image, m, "Fixed"\] replicates the edge pixel, the same boundary rule the filters use, so padding then filtering composes with it; ImagePad\[image, m, "Reflected"\] mirrors WITHOUT repeating the edge -- {1,2,3} padded by 1 gives {2,1,2,3,2}, not {1,1,2,3,3}, because doubling the edge sample biases any later average toward the border. Reflection uses a period of 2n-2, so padding deeper than the image still works.
 
-## Examples (4)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (10)
 
-Pad one pixel on every side: 2x1 -> 4x3
+One pixel on every side, filled with 0
 
 ```mathematica
-In[1]:= ImageDimensions[ImagePad[Image[{{0., 1.}}], 1]]
-Out[1]= {4, 3}
+In[1]:= ImageData[ImagePad[Image[{{0.5}}], 1]]
+Out[1]= {{0.0, 0.0, 0.0}, {0.0, 0.5, 0.0}, {0.0, 0.0, 0.0}}
 ```
 
-A 1x1 image padded with the default value 0
+Another fill value
 
 ```mathematica
-In[2]:= ImageData[ImagePad[Image[{{0.5}}], 1]]
-Out[2]= {{0.0, 0.0, 0.0}, {0.0, 0.5, 0.0}, {0.0, 0.0, 0.0}}
+In[2]:= ImageData[ImagePad[Image[{{0.5}}], 1, 0.9]]
+Out[2]= {{0.9, 0.9, 0.9}, {0.9, 0.5, 0.9}, {0.9, 0.9, 0.9}}
 ```
 
-The Fixed mode replicates the edge pixel instead
+Amounts for {{left, right}, {bottom, top}}
 
 ```mathematica
-In[3]:= ImageData[ImagePad[Image[{{0.5}}], 1, "Fixed"]]
-Out[3]= {{0.5, 0.5, 0.5}, {0.5, 0.5, 0.5}, {0.5, 0.5, 0.5}}
+In[3]:= ImageData[ImagePad[Image[{{0.5}}], {{1, 2}, {0, 1}}]]
+Out[3]= {{0.0, 0.0, 0.0, 0.0}, {0.0, 0.5, 0.0, 0.0}}
 ```
 
-Reflection mirrors without repeating the edge
+Repeat the edge pixel
 
 ```mathematica
-In[4]:= ImageData[ImagePad[Image[{{1., 2., 3.}}], {{1, 1}, {0, 0}}, "Reflected"]]
-Out[4]= {{2.0, 1.0, 2.0, 3.0, 2.0}}
+In[4]:= row = Image[{{0.1, 0.2, 0.3}}]; ImageData[ImagePad[row, {{2, 2}, {0, 0}}, "Fixed"]]
+Out[4]= {{0.1, 0.1, 0.1, 0.2, 0.3, 0.3, 0.3}}
+```
+
+Repeat the whole image
+
+```mathematica
+In[5]:= ImageData[ImagePad[row, {{2, 2}, {0, 0}}, "Periodic"]]
+Out[5]= {{0.2, 0.3, 0.1, 0.2, 0.3, 0.1, 0.2}}
+```
+
+Mirror, without repeating the edge pixel
+
+```mathematica
+In[6]:= ImageData[ImagePad[row, {{2, 2}, {0, 0}}, "Reflected"]]
+Out[6]= {{0.3, 0.2, 0.1, 0.2, 0.3, 0.2, 0.1}}
+```
+
+Mirror, with the edge pixel repeated
+
+```mathematica
+In[7]:= ImageData[ImagePad[row, {{2, 2}, {0, 0}}, "Reversed"]]
+Out[7]= {{0.2, 0.1, 0.1, 0.2, 0.3, 0.3, 0.2}}
+```
+
+A colour for a colour image
+
+```mathematica
+In[8]:= ImageData[ImagePad[Image[{{{0., 0., 1.}}}], {{1, 0}, {0, 0}}, Red]]
+Out[8]= {{{1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}}}
+```
+
+A negative amount crops
+
+```mathematica
+In[9]:= ImageData[ImagePad[Image[{{0.1, 0.2, 0.3}, {0.4, 0.5, 0.6}, {0.7, 0.8, 0.9}}], -1]]
+Out[9]= {{0.5}}
+```
+
+Application: bars above and below to make a picture square
+
+```mathematica
+In[10]:= ImageDimensions[ImagePad[RandomImage[1, {30, 20}], {{0, 0}, {5, 5}}]]
+Out[10]= {30, 30}
 ```
 
 ## Implementation notes
 
-**Algorithm.** `builtin_imagepad` adds (or, for negative amounts, removes) a border.
-`ImagePad[image, m]` pads `m` on every side; `ImagePad[image, {{left, right}, {bottom, top}}]`
-names each side in Mathematica's **visual** order — so `top` adds rows at the *start* of the
-array, since row 0 is the top of the image. The optional third argument chooses the fill:
-a constant value (`PAD_VALUE`, default 0); `"Fixed"` replicates the edge pixel (the same
-boundary rule the filters use, so padding then filtering composes with it); or `"Reflected"`,
-which mirrors **without** repeating the edge (`{1,2,3}` padded by 1 → `{2,1,2,3,2}`), using a
-period of `2n − 2` so arbitrarily deep padding works — doubling the edge sample would bias any
-later average toward the border. `pad_src_index` maps a padded coordinate back into the source
-or reports it outside.
+**Algorithm.** `builtin_imagepad` reads the amounts, computes the new size and fills the new buffer. For a constant filling the whole buffer is set to the value or colour first. Then each row of the old image is copied as one block to its place. For the other fillings only the pixels of the frame are computed one by one: `pad_src_index` maps a position outside the image to the source pixel, by clamping (`"Fixed"`), by the remainder modulo `n` (`"Periodic"`), or by mirroring with period `2n-2` (`"Reflected"`) or `2n` (`"Reversed"`). The padding can therefore be deeper than the image.
 
-The interior is a **row-block `memcpy`**, not a per-pixel map: every mode agrees on the
-interior (it is the source, unshifted), so only the thin frame is computed per pixel. The first
-version mapped every pixel and cost 0.57 ms on a 512 × 512 constant pad against NumPy's 0.055;
-the span-per-row form also handles negative padding with no second code path. A volume takes
-`pad3_run`, the same structure one rank up.
+A colour used on a one-channel image is reduced to its luminance.
 
-**Data structures.** One decoded unit buffer in; a fresh `nw · nh · c` buffer out, wrapped by
-`image_build_real` as a packed `"Real"` image (every image head returns a packed buffer —
-`make check-image-packing`).
+A volume (`Image3D`) goes to `pad3_run`, with the same fillings except colours.
 
-**Complexity / limits.** `O(output pixels)`, dominated by the interior `memcpy`. Negative
-padding may crop but not erase the image (`nw < 1` or `nh < 1` declines); amounts must be
-integers.
+**Data structures.** One `double` buffer for the source and one for the result, which `build_as` turns into an image modelled on the input.
+
+**Complexity / limits.** Linear in the number of output pixels. Amounts must be integers, and the result must keep at least one pixel in each direction. `Protected`.
 
 **Attributes:** `Protected`.
 
@@ -85,13 +112,17 @@ integers.
 
 ### Notes
 
-`ImagePad[image, m]` pads `m` pixels on every side; `ImagePad[image, {{left, right}, {bottom,
-top}}]` names each side in Mathematica's visual order — so `top` adds rows at the *start* of
-the data, since row 1 is the top of the image. Negative amounts crop but may not erase the
-image.
+`ImagePad[image, m]` adds `m` pixels on every side, and `ImagePad[image, {{left, right}, {bottom, top}}]` gives each side its own amount. Negative amounts remove pixels but may not remove the whole image.
 
-The third argument sets the fill: a value (default 0); `"Fixed"`, which replicates the edge
-pixel — the same boundary rule the filters use, so padding then filtering composes with it; or
-`"Reflected"`, which mirrors *without* repeating the edge (`{1,2,3}` padded by 1 →
-`{2,1,2,3,2}`, not `{1,1,2,3,3}`), because doubling the edge sample biases any later average
-toward the border. `ImagePad` and `ImageCrop` are exact inverses.
+The third argument is the filling:
+
+| filling | pixels outside the image |
+|---|---|
+| a number (default 0) | this value |
+| `RGBColor`, `GrayLevel` or a list with one number per channel | this colour |
+| `"Fixed"` | the nearest edge pixel |
+| `"Periodic"` | the image repeated |
+| `"Reflected"` | the image mirrored at the edge pixel, which is not repeated |
+| `"Reversed"` | the image mirrored at its border, so the edge pixel is repeated |
+
+See also: `ImageCrop`, `ArrayPad`, `ImageResize`.

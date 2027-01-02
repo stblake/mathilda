@@ -36,7 +36,7 @@ Options: Method (Automatic | 'Newton' | 'Secant' | 'Brent'). The default is Auto
 
 </details>
 
-## Examples (15)
+## Examples (25)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -82,23 +82,108 @@ In[10]:= FindRoot[2^(-s)(Zeta[s] - Zeta[s, 3/2]) == 0, {s, 20 I}]
 Out[10]= {s -> 0.948962 + 20.3778*I}
 ```
 
-### Applications (5)
+### Applications (15)
+
+A root near the starting value 1
 
 ```mathematica
-In[11]:= FindRoot[x^2 - 2, {x, 1}]
-Out[11]= {x -> 1.41421}
+In[11]:= FindRoot[Cos[x] == x, {x, 1}]
+Out[11]= {x -> 0.739085}
+```
 
-In[12]:= FindRoot[Cos[x] == x, {x, 1}, WorkingPrecision -> 40]
-Out[12]= {x -> 0.7390851332151606416553120876738734040134}
+An expression is set equal to zero
 
+```mathematica
+In[12]:= FindRoot[x^3 - 2 x - 5, {x, 2}]
+Out[12]= {x -> 2.09455}
+```
+
+Two starting values: no derivative is used
+
+```mathematica
 In[13]:= FindRoot[BesselJ[0, x], {x, 2, 3}]
 Out[13]= {x -> 2.40483}
+```
 
-In[14]:= FindRoot[Sin[x] == 0, {x, 3}, WorkingPrecision -> 40]
-Out[14]= {x -> 3.141592653589793238462643383279502884197}
+Start at 2 and stay between 1 and 3
 
+```mathematica
+In[14]:= FindRoot[x^3 - 2 x - 5, {x, 2, 1, 3}]
+Out[14]= {x -> 2.09455}
+```
+
+A system
+
+```mathematica
 In[15]:= FindRoot[{x^2 + y^2 == 1, x == y}, {{x, 1}, {y, 1}}]
 Out[15]= {x -> 0.707107, y -> 0.707107}
+```
+
+A vector as the unknown
+
+```mathematica
+In[16]:= FindRoot[v . v == 2 && v[[1]] == v[[2]], {v, {1, 0.5}}]
+Out[16]= {v -> {1.0, 1.0}}
+```
+
+A complex start finds a complex root
+
+```mathematica
+In[17]:= FindRoot[x^2 + 1, {x, 1 + I/2}]
+Out[17]= {x -> 0.0 + 1.0*I}
+```
+
+Pi to 40 digits
+
+```mathematica
+In[18]:= FindRoot[Sin[x] == 0, {x, 3}, WorkingPrecision -> 40]
+Out[18]= {x -> 3.141592653589793238462643383279502884197}
+```
+
+Choose the method
+
+```mathematica
+In[19]:= FindRoot[x^2 - 2, {x, 1, 2}, Method -> "Brent"]
+Out[19]= {x -> 1.41421}
+```
+
+Plain Newton steps would diverge from here
+
+```mathematica
+In[20]:= FindRoot[ArcTan[x], {x, 3}, Method -> "AffineCovariantNewton"]
+Out[20]= {x -> 0.0}
+```
+
+Supply the derivative
+
+```mathematica
+In[21]:= FindRoot[x^2 - 2, {x, 1}, Jacobian -> 2 x]
+Out[21]= {x -> 1.41421}
+```
+
+A factor of 3 suits a triple root
+
+```mathematica
+In[22]:= FindRoot[(x - 1)^3, {x, 2}, DampingFactor -> 3]
+Out[22]= {x -> 1.0}
+```
+
+Watch the steps
+
+```mathematica
+In[23]:= Reap[FindRoot[x^2 - 2, {x, 1.}, StepMonitor :> Sow[x]]][[2, 1]]
+Out[23]= {1.5, 1.41667, 1.41422, 1.41421, 1.41421, 1.41421}
+```
+
+```mathematica
+In[24]:= f[a_?NumericQ] := NIntegrate[Exp[-t^2], {t, 0, a}];
+```
+
+The equation can contain a numerical integral
+
+```mathematica
+In[25]:= FindRoot[f[a] == 1/2, {a, 1}]
+Out[25]= {a -> 0.551039}
 ```
 
 ## Algorithm
@@ -145,52 +230,21 @@ are removed before returning, even on the error path.
 
 ## Implementation notes
 
-**Algorithm.** `FindRoot` (`HoldAll | Protected`) does iterative numerical
-root-finding (src/numerical_roots/findroot.c). It Block-binds the search variables via temporary
-OwnValues so the global symbol table is unperturbed, restoring them on every
-exit path. The variable spec selects the method:
+**Algorithm.** The variable specification chooses the method. One start runs Newton's method with the derivative from `D` (`fr_compute_derivative`). Each step is at most `10 (|x| + 1)` long and is shortened by interpolation until the residual falls. Two starts run the secant method, which hands over to Brent's method when a sign change appears. Four entries run Brent's method. A system runs Newton with the matrix of derivatives and Gaussian elimination with partial pivoting. A row without a symbolic derivative is differenced, and a singular but consistent step uses `LeastSquares`. Far from the root of a steep exponential, a fitted exponential model lengthens the step. Equations `a == b` become `a - b`.
 
-- `{x, x0}` → **Newton** from one start. The derivative is obtained
-  symbolically by evaluating `D[f, x]` (`fr_compute_derivative`) and re-evaluated
-  numerically each step; the update is `x -= damping·f/f'`. Real and complex
-  variants exist (`fr_run_newton_real`, `fr_run_newton_complex`).
-- `{x, x0, x1}` → **secant** (`fr_run_secant_real`), used as the derivative-free
-  fallback.
-- `{x, xstart, xmin, xmax}` → **Brent** bracketing (`fr_run_brent_real`).
-- `{{x, x0}, {y, y0}, ...}` with a list of equations → **multivariate Newton**
-  (`fr_run_newton_system_real`): the Jacobian `J[i][j] = D[f_i, var_j]` is
-  precomputed symbolically (or taken from a user `Jacobian` option),
-  re-evaluated each step, and the Newton step solves `J·dx = f` by **Gaussian
-  elimination with partial pivoting** (inline LU-style forward elimination +
-  back substitution), then `x -= damping·dx`.
+**Data structures.** Real and complex doubles, or MPFR numbers above machine precision. The function and its derivatives are compiled when possible. The variables are bound locally and restored on every exit.
 
-Equation forms `lhs == rhs` are normalised to `lhs - rhs`. Options include
-`Method` (Automatic/"Newton"/"Secant"/"Brent"), `WorkingPrecision`
-(MachinePrecision or an MPFR bit count), `MaxIterations` (default 100),
-`AccuracyGoal`/`PrecisionGoal`, `DampingFactor`, `Jacobian`, and held
-`StepMonitor`/`EvaluationMonitor`. When `WorkingPrecision` requests extended
-precision and MPFR is built in, dedicated MPFR Newton paths
-(`fr_run_newton_mpfr_real`, …) run the iteration at the requested bit width.
-
-**Data structures.** `double` / C99 `double complex` for machine precision;
-`mpfr_t` scalars for extended precision; a flat row-major `double` augmented
-matrix for the system solve. Function/derivative evaluation re-enters the
-Mathilda evaluator with the current numeric binding installed.
-
-**Complexity / limits.** Per-iteration cost is dominated by symbolic-expression
-evaluation (and `O(n^3)` Gaussian elimination for an n-variable system).
-Convergence is local — quadratic for Newton near a simple root. Emits
-diagnostics (`dsing`, `noconv`, `nlnum`) and returns NULL/unevaluated when the
-derivative vanishes, the Jacobian is singular, evaluation is non-numeric, or it
-fails to converge.
+**Complexity / limits.** Newton converges quadratically near a simple root. A system costs `O(n^3)` for each step. Above machine precision the whole iteration runs at the working precision. The attributes are `HoldAll` and `Protected`.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [Block](../../scoping-constructs/Block/), [NumericQ](../../expression-information/NumericQ/), [NDSolve](../../numerical-calculus/NDSolve/), [SetPrecision](../../arithmetic/SetPrecision/), [D](../../calculus/D/), [Log](../../elementary-functions/Log/), [Zeta](../../special-functions/Zeta/), [ArcTan](../../elementary-functions/ArcTan/)
+**See also:** [Block](../../scoping-constructs/Block/), [NumericQ](../../expression-information/NumericQ/), [NDSolve](../../numerical-calculus/NDSolve/), [SetPrecision](../../arithmetic/SetPrecision/), [Automatic](../../expression-information/Automatic/), [None](../../expression-information/None/), [D](../../calculus/D/), [False](../../control-flow/False/)
 
-- W. H. Press et al., *Numerical Recipes*, 3rd ed. (Cambridge, 2007) — Newton, secant, Brent's method.
+- W. H. Press et al., *Numerical Recipes*, 3rd ed. (Cambridge, 2007), chapter 9.
+- P. Deuflhard, *Newton Methods for Nonlinear Problems* (Springer, 2004).
+- R. P. Brent, *Algorithms for Minimization without Derivatives* (Prentice-Hall, 1973).
 - Source: [`src/numerical_roots/findroot.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_roots/findroot.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
@@ -200,12 +254,36 @@ fails to converge.
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `AccuracyGoal` | `Automatic` | Digits of absolute accuracy, for the root and for the residual. `Automatic` is half the working precision, `Infinity` turns the test off. |
+| `Compiled` | `Automatic` | `True` and `Automatic` compile the function when possible. `False` always uses the interpreter. |
+| `DampingFactor` | `1` | A positive number that multiplies every Newton step. |
+| `EvaluationMonitor` | `None` | An expression, given with `:>`, evaluated at each evaluation of the function. |
+| `Jacobian` | `Automatic` | `Automatic` or `"Symbolic"`: derivatives from `D`. `"FiniteDifference"`: difference quotients. Otherwise the derivative, or the matrix of derivatives, itself. |
+| `MaxIterations` | `100` | A positive integer. When it is reached, `FindRoot::cvmit` is given with the last point. |
+| `Method` | `Automatic` | See below. |
+| `PrecisionGoal` | `Automatic` | Digits of relative accuracy. `Automatic` is half the working precision, `Infinity` turns the test off. |
+| `StepMonitor` | `None` | An expression, given with `:>`, evaluated after each step. |
+| `WorkingPrecision` | `MachinePrecision` | The number of digits used in the computation. |
+
+Values of `Method`. Settings go in a list: `{"Newton", "StepControl" -> None}`.
+
+| Method | Algorithm and use |
+|---|---|
+| `Automatic` | Newton for one starting value and for systems, secant for `{x, x0, x1}`, Brent for `{x, x0, xmin, xmax}`. |
+| `"Newton"` | Newton's method with a line search that shortens a step until the residual falls. `"StepControl"` is `"LineSearch"`, `"TrustRegion"` (the same line search) or `None` (full steps). `"UpdateJacobian" -> n` recomputes the matrix of a system every `n` steps. |
+| `"Secant"` | The derivative is replaced by a difference quotient. Once the values change sign, Brent's method continues in that interval. Takes `"StepControl"`. |
+| `"Brent"` | Bisection combined with interpolation. It cannot fail, but needs two real starting values with values of opposite sign. |
+| `"AffineCovariantNewton"` | Damped Newton that measures progress in the unknowns instead of the residual. For badly scaled systems. `"InitialDampingFactor"` (default 1) and `"MinimumDampingFactor"` (default 1/10000) control the damping. |
+
 ### Notes
 
-`FindRoot` accepts a function (sought equal to zero) or an explicit
-equation, and honours `WorkingPrecision` via MPFR. The second example pins
-the Dottie number — the unique real fixed point of cosine — to 40 digits;
-the third finds the first positive zero of the Bessel function `J0` by
-bracketing on `[2, 3]`; the fourth recovers `π` as a root of `Sin` to full
-40-digit precision. The last example solves a nonlinear 2x2 system with a
-Newton step using the analytic Jacobian.
+- The result is a list of rules. Use `x /. FindRoot[...]` to get the value.
+- `FindRoot` has the attribute `HoldAll`. Values that `x` has outside are ignored.
+- Only one root is found, and it depends on the start. Use `NSolve` for all roots of a polynomial.
+- At a multiple root Newton's method converges slowly and only about half of the digits are reliable.
+- `FindRoot::lstol` means that no further step reduced the residual. `FindRoot::jsing` means a singular Jacobian. The last point is returned: check it.
+- See also `NSolve`, `Solve`, `NRoots`, `FindMinimum`, `Reduce`.

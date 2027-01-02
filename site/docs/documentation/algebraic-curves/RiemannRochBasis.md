@@ -122,6 +122,8 @@ The adjoint series of degree m ≥ d − 3 is complete (Noether's theorem), so L
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - W. Fulton, Algebraic Curves: An Introduction to Algebraic Geometry, W. A. Benjamin 1969 (reprinted 2008), ch. 8 (divisors, the Brill-Noether residue theorem, Riemann-Roch).
 - J. Böhm, W. Decker, S. Laplagne, G. Pfister, Local to global algorithms for the Gorenstein adjoint ideal of a curve, arXiv:1505.05040.
 - M. van Hoeij, Rational parametrizations of algebraic curves using a canonical divisor, J. Symbolic Comput. 23 (1997) 209-227.

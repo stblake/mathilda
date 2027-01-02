@@ -16,7 +16,7 @@ QuotientRemainder is Listable; non-numeric arguments are left unevaluated.
 
 </details>
 
-## Examples (7)
+## Examples (13)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -36,7 +36,7 @@ In[4]:= Mod[-3, Infinity]
 Out[4]= -3
 ```
 
-### Applications (3)
+### Applications (9)
 
 ```mathematica
 In[5]:= QuotientRemainder[17, 5]
@@ -49,9 +49,53 @@ In[7]:= QuotientRemainder[17, -5]
 Out[7]= {-4, -3}
 ```
 
+Rational numbers: an integer quotient and an exact remainder
+
+```mathematica
+In[8]:= QuotientRemainder[7/2, 2/3]
+Out[8]= {5, 1/6}
+```
+
+Exact constants
+
+```mathematica
+In[9]:= QuotientRemainder[10, Pi]
+Out[9]= {3, 10 - 3 Pi}
+```
+
+Machine numbers
+
+```mathematica
+In[10]:= QuotientRemainder[7.5, 2]
+Out[10]= {3, 1.5}
+```
+
+Threads over lists, one pair for each element
+
+```mathematica
+In[11]:= QuotientRemainder[{10, 11, 12}, 4]
+Out[11]= {{2, 2}, {2, 3}, {3, 0}}
+```
+
+Gaussian integers: the quotient is rounded to the nearest one
+
+```mathematica
+In[12]:= QuotientRemainder[7 + 3 I, 2]
+Out[12]= {4 + 2*I, -1 - I}
+```
+
+The remainders are the binary digits of 13, last digit first
+
+```mathematica
+In[13]:= NestWhileList[QuotientRemainder[#[[1]], 2] &, QuotientRemainder[13, 2], #[[1]] > 0 &][[All, 2]]
+Out[13]= {1, 0, 1, 1}
+```
+
 ## Implementation notes
 
-`builtin_quotientremainder` returns the pair `{Quotient[m, n], Mod[m, n]}`, sharing the floored-division and Gaussian-integer conventions of its two components, so the remainder always carries the sign of the divisor. Registered `PROTECTED | NUMERICFUNCTION | LISTABLE`; non-numeric arguments are left unevaluated.
+**Algorithm.** `builtin_quotientremainder` builds `Quotient[m, n]` and `Mod[m, n]` and calls their C functions `builtin_quotient` and `builtin_mod` directly, returning `{quotient, remainder}`. Both use the same rounding, so `n q + r` is always `m`: for real arguments the quotient is the floor of `m/n` and the remainder has the sign of `n`; for Gaussian integers the quotient is rounded to the nearest Gaussian integer. Integers of any size, rationals, machine numbers and exact constants such as `Pi` are accepted.
+
+**Complexity / limits.** One division for each of the two parts. A zero divisor gives `QuotientRemainder::divz` and the call stays unevaluated. It also stays unevaluated when either part does, as with a symbolic argument. Attributes: `Listable`, `NumericFunction`, `Protected`.
 
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.
 

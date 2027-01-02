@@ -105,7 +105,7 @@ Out[10]= HyperellipticForm[x + x^3 y + y^3, {x, y}, {u, v}]
 
 ## References
 
-**See also:** [HyperellipticCurveQ](../../algebraic-curves/HyperellipticCurveQ/)
+**See also:** [HyperellipticCurveQ](../../algebraic-curves/HyperellipticCurveQ/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/)
 
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package algcurves, in Computational Approach to Riemann Surfaces, LNM 2013, Springer (2011) 67-123.
 - M. van Hoeij, Rational parametrizations of algebraic curves using a canonical divisor, J. Symbolic Comput. 23 (1997) 209-227.

@@ -111,7 +111,7 @@ Out[13]= Log[Sqrt[1 + 1/x^2] + 1/x]
 
 ## References
 
-**See also:** [ArcCoth](../../elementary-functions/ArcCoth/), [ArcSech](../../elementary-functions/ArcSech/), [Pi](../../mathematical-constants/Pi/), [N](../../arithmetic/N/)
+**See also:** [ArcCoth](../../elementary-functions/ArcCoth/), [ArcSech](../../elementary-functions/ArcSech/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Pi](../../mathematical-constants/Pi/), [N](../../arithmetic/N/)
 
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

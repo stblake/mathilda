@@ -7,9 +7,9 @@
 
 **`Plot[f, {x, xmin, xmax}, opts...]`**
 
-Adaptively samples f over \[xmin, xmax\], displays the resulting curve in an interactive window, and returns it as a Graphics\[...\] object. A list of functions Plot\[{f1, f2, ...}, {x, xmin, xmax}\] draws each on the same axes in a distinct palette colour. Options: PlotPoints (initial sample count, default 50), MaxRecursion (adaptive refinement depth, default 6), MaxPlotPoints (overall point cap, default Infinity), Mesh (All overlays the evaluation points as dots; default None), PlotRange, PlotRangePadding, AspectRatio, PlotStyle, Axes, AxesLabel, AxesOrigin, AxesStyle, TicksStyle, LabelStyle, Frame, FrameLabel, FrameStyle, FrameTicks, RotateLabel, GridLines, GridLinesStyle, Prolog, Epilog, PlotLabel, Background, ImageSize, ColorFunction (a function, or named ramp: "Rainbow"/"CoolTones"/"WarmTones"/"Greyscale"/"Temperature"), ColorFunctionScaling (default True), Filling (Axis/Bottom/Top/a number), FillingStyle, PlotLegends (Automatic/"Expressions"/an explicit list), RegionFunction, Exclusions.
+Adaptively samples f over \[xmin, xmax\], displays the resulting curve in an interactive window, and returns it as a Graphics\[...\] object. A list of functions Plot\[{f1, f2, ...}, {x, xmin, xmax}\] draws each on the same axes in a distinct palette colour. Options: PlotPoints (initial sample count, default 50), MaxRecursion (adaptive refinement depth, default 6), MaxPlotPoints (overall point cap, default Infinity), Mesh (All overlays the evaluation points as dots; default None), PlotRange, PlotRangePadding, AspectRatio, PlotStyle, Axes, AxesLabel, AxesOrigin, AxesStyle, TicksStyle, LabelStyle, Frame, FrameLabel, FrameStyle, FrameTicks, RotateLabel, GridLines, GridLinesStyle, Prolog, Epilog, PlotLabel, Background, ImageSize, ColorFunction (a function, or named ramp: "Rainbow"/"CoolTones"/"WarmTones"/"Greyscale"/"Temperature"), ColorFunctionScaling (default True), Filling (Axis/Bottom/Top/a number), FillingStyle, PlotLegends (Automatic/"Expressions"/an explicit list), RegionFunction, Exclusions. Plot\[f\], Plot\[f, x\] (and with options) choose the range automatically with Plot\`EstimatePlotRange.
 
-## Examples (13)
+## Examples (22)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -45,23 +45,104 @@ In[8]:= Plot[{Sin[x], Cos[x]}, {x, 0, 2 Pi}, PlotLegends -> "Expressions"]
 Out[8]= -Graphics-
 ```
 
-### Applications (5)
+### Applications (14)
+
+One function
 
 ```mathematica
 In[9]:= Plot[Sin[x], {x, 0, 2 Pi}]
 Out[9]= -Graphics-
+```
 
+Several functions, each in its own colour
+
+```mathematica
 In[10]:= Plot[{Sin[x], Cos[x], Sin[2 x]}, {x, 0, 2 Pi}]
 Out[10]= -Graphics-
+```
 
+The curve breaks at each pole, and the height is limited
+
+```mathematica
 In[11]:= Plot[Tan[x], {x, -2 Pi, 2 Pi}]
 Out[11]= -Graphics-
+```
 
-In[12]:= Length[Cases[Plot[Sqrt[x], {x, -1, 1}], _Line, Infinity]]
-Out[12]= 1
+Evaluate computes the derivative before x gets numbers
 
-In[13]:= Options[Plot, {PlotPoints, MaxRecursion}]
-Out[13]= {PlotPoints -> 50, MaxRecursion -> 6}
+```mathematica
+In[12]:= Plot[Evaluate[D[Sin[x]^2, x]], {x, 0, 3}]
+Out[12]= -Graphics-
+```
+
+Styles and labels; the legend is drawn in the plot window and in PDF files
+
+```mathematica
+In[13]:= Plot[{Sin[x], Cos[x]}, {x, 0, 2 Pi}, PlotStyle -> {Red, Directive[Blue, Dashed]}, PlotLegends -> {"sin", "cos"}]
+Out[13]= -Graphics-
+```
+
+Fill between the two curves
+
+```mathematica
+In[14]:= Plot[{x, x^2}, {x, 0, 1}, Filling -> {1 -> {2}}]
+Out[14]= -Graphics-
+```
+
+Fill down to the axis
+
+```mathematica
+In[15]:= Plot[x^3 - x, {x, -1.5, 1.5}, Filling -> Axis, FillingStyle -> LightBlue]
+Out[15]= -Graphics-
+```
+
+Eleven points, equally spaced in x
+
+```mathematica
+In[16]:= Plot[Sin[x], {x, 0, 2 Pi}, Mesh -> 11, MeshStyle -> Red]
+Out[16]= -Graphics-
+```
+
+The full height, coloured along x
+
+```mathematica
+In[17]:= Plot[Sin[x]/x, {x, -20, 20}, PlotRange -> All, ColorFunction -> "Rainbow"]
+Out[17]= -Graphics-
+```
+
+A power is a straight line on logarithmic axes
+
+```mathematica
+In[18]:= Plot[x^2, {x, 1, 1000}, ScalingFunctions -> {"Log10", "Log10"}]
+Out[18]= -Graphics-
+```
+
+Frame, labels and title
+
+```mathematica
+In[19]:= Plot[Sin[x], {x, 0, 6}, Frame -> True, FrameLabel -> {"t", "u"}, PlotLabel -> "wave"]
+Out[19]= -Graphics-
+```
+
+Excluded points cut the curve: three pieces
+
+```mathematica
+In[20]:= Length[Cases[Plot[Floor[x], {x, 0, 3}, Exclusions -> {1, 2}], _Line, Infinity]]
+Out[20]= 3
+```
+
+Without exclusions the jumps are joined
+
+```mathematica
+In[21]:= Length[Cases[Plot[Floor[x], {x, 0, 3}, Exclusions -> None], _Line, Infinity]]
+Out[21]= 1
+```
+
+The part x < 0 has no real value and is left out
+
+```mathematica
+In[22]:= Length[Cases[Plot[Sqrt[x], {x, -1, 1}], _Line, Infinity]]
+Out[22]= 1
 ```
 
 ## Algorithm
@@ -73,11 +154,10 @@ HoldAll, like Table/Do: f and the iterator spec must not be pre-evaluated (x has
 ## Implementation notes
 
 **Algorithm.** `builtin_plot` is `HoldAll`, so the body `f` and the iterator
-`{x, xmin, xmax}` reach it unevaluated. It parses the iterator with
-`iter_spec_parse` (requiring an `ITER_KIND_RANGE`), numericises the bounds
-through `numericize_bound` (= `expr_to_real_double(N[...])`, so `2 Pi` or
-`Sqrt[2]` are valid limits), and declines (returns `NULL`) unless
-`xmin < xmax`. `split_options` partitions the trailing `Rule`s into a
+`{x, xmin, xmax}` reach it unevaluated. `plot_range_bounds` checks the iterator and turns
+its limits into machine numbers through `numericize_bound`, so `2 Pi` or `Sqrt[2]` are valid
+limits. Limits in reverse order are accepted; equal limits or limits that are not numbers send
+a message (`Plot::plld`, `Plot::plln`) and the call returns `NULL`. `split_options` partitions the trailing `Rule`s into a
 `PlotSampleOpts` bundle consumed here and a pass-through array that is each
 `evaluate`d once (so `Red` becomes `RGBColor[...]`) and copied onto the result;
 a trailing argument that is not a `Rule`, or a known option with a bad value,
@@ -122,7 +202,7 @@ clip the curve.
 
 ## References
 
-**See also:** [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [Round](../../arithmetic/Round/), [IntegerPart](../../arithmetic/IntegerPart/), [FractionalPart](../../arithmetic/FractionalPart/), [UnitStep](../../elementary-functions/UnitStep/), [Sign](../../arithmetic/Sign/), [Tan](../../elementary-functions/Tan/)
+**See also:** [Protected](../../expression-information/Protected/), [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [Round](../../arithmetic/Round/), [IntegerPart](../../arithmetic/IntegerPart/), [FractionalPart](../../arithmetic/FractionalPart/), [UnitStep](../../elementary-functions/UnitStep/), [HeavisideTheta](../../special-functions/HeavisideTheta/)
 
 - Source: [`src/graphics/plot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/plot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
@@ -133,20 +213,41 @@ clip the curve.
 
 ## Notes & additional examples
 
+### Options
+
+| option | default | meaning |
+|---|---|---|
+| `AspectRatio` | `1/GoldenRatio` | height divided by width: `Automatic` keeps equal units on both axes, `Full` fills the picture, or a positive number |
+| `Axes` | `True` | `True` or `False` |
+| `ColorFunction` | `Automatic` | a function of the x and y values that returns a colour, or a ramp name: `"Viridis"`, `"Magma"`, `"Plasma"`, `"Inferno"`, `"Cividis"`, `"Haze"`, `"Jet"`, `"Cyclic"`, `"Rainbow"`, `"Temperature"`, `"CoolTones"`, `"WarmTones"`, `"Greyscale"`, `"BlueGreenYellow"` |
+| `ColorFunctionScaling` | `True` | `True` passes values scaled to 0 to 1 to the colour function, `False` passes the actual values |
+| `Exclusions` | `Automatic` | places where the curve is broken: `Automatic` finds jumps and poles, `None` joins everything, or a value, an equation `x == a`, or a list of these |
+| `Filling` | `None` | `None`, `Axis`, `Bottom`, `Top`, a height `y`, or rules such as `{1 -> Axis}` or `{1 -> {2}}` for single curves |
+| `FillingStyle` | `Automatic` | a colour, `Opacity` or `Directive`; `Automatic` uses the curve colour with opacity 0.3 |
+| `Frame` | `False` | `True`, `False`, or `{{left, right}, {bottom, top}}` with `True` or `False` for each side |
+| `MaxPlotPoints` | `Infinity` | largest number of samples, a positive integer or `Infinity` |
+| `MaxRecursion` | `6` | how often an interval may be halved where the curve bends: an integer from 0 to 15, or `Automatic` |
+| `Mesh` | `None` | points on the curve: `None` or `Automatic` for none, `All` for the sample points, `Full` for the first samples, a number `n` of equally spaced points, or a list of x values `{x1, x2, ...}` |
+| `MeshStyle` | `Automatic` | style of the mesh points: a colour or `Directive`; `Automatic` uses the colour of the curve |
+| `PlotLegends` | `None` | `Automatic` or `"Expressions"` for the plotted expressions, or a list of labels |
+| `PlotPoints` | `50` | number of first samples, an integer of at least 2 |
+| `PlotRange` | `Automatic` | `Automatic`, `All`, a number `s`, `{ymin, ymax}` or `{{xmin, xmax}, {ymin, ymax}}`; see [`PlotRange`](PlotRange.md) |
+| `PlotStyle` | `Automatic` | a colour or `Directive`, or a list with one entry for each curve, used in turn |
+| `RegionFunction` | `None` | a test `f[x, y]`; only points where it gives `True` are drawn |
+| `ScalingFunctions` | `None` | `"Log"`, `"Log2"`, `"Log10"`, `"Reverse"` or `None` for both axes, or `{sx, sy}` for each |
+
+Any other option is passed to the resulting [`Graphics`](Graphics.md), for example `AxesLabel`, `FrameLabel`,
+`PlotLabel`, `GridLines`, `ImageSize` or `Epilog`.
+
 ### Notes
 
-`Plot` is `HoldAll`: the body and the `{x, xmin, xmax}` iterator are held until
-sampling binds `x`. The curve is **adaptively** sampled — the shared sampler in
-`src/graphics/sampling.c` refines each interval by vertical deviation from the
-chord (three interior probes, to defeat periodic aliasing), down to
-`MaxRecursion` levels. A singularity, a non-real stretch, or a
-`RegionFunction` rejection breaks the polyline into separate `Line[...]`
-segments rather than bridging the gap, which is why `Sqrt[x]` over a range that
-dips below zero yields a single run.
+`Plot[f, {x, xmin, xmax}]` draws `f` for real `x`. `Plot` holds its first argument and evaluates it for each
+number, so wrap a function that must be computed first, such as a derivative or a `Table` of curves, in
+`Evaluate`.
 
-The returned value is an inert `Graphics[{Line[...], ...}, opts...]` object;
-the REPL front end renders any top-level `Graphics` automatically, so a
-`Graphics` result prints as `-Graphics-`. A hidden `$PlotResample[...]`
-metadata node lets the interactive window re-run the sampler over the visible
-band when you zoom, so a magnified curve keeps full resolution instead of
-exposing the home grid.
+The curve is sampled at `PlotPoints` places and refined where it bends. Where `f` is not a real number, and
+at jumps and poles, the curve is broken into separate lines. A narrow spike between two samples can be missed:
+raise `PlotPoints` to find it. In the plot window, zooming samples the visible part again.
+
+Several functions take the colours of a fixed palette of ten. The result is a `Graphics` object, so `Show`
+can combine it with other plots and drawings.

@@ -104,7 +104,7 @@ integer.
 
 ## References
 
-**See also:** [HypergraphDistance](../../hypergraphs/HypergraphDistance/), [HypergraphCliqueExpansion](../../hypergraphs/HypergraphCliqueExpansion/)
+**See also:** [HypergraphDistance](../../hypergraphs/HypergraphDistance/), [Infinity](../../mathematical-constants/Infinity/), [HypergraphCliqueExpansion](../../hypergraphs/HypergraphCliqueExpansion/)
 
 - S. G. Aksoy, C. Joslyn, C. Ortiz Marrero, B. Praggastis and E. Purvine, *Hypernetwork science via high-order hypergraph walks*, EPJ Data Science **9**:16 (2020).
 - Source: [`src/graph/hyp_ops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_ops.c)

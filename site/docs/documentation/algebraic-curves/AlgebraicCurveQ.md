@@ -96,7 +96,7 @@ The canonical form is a normal form: it evaluates to itself, cheaply (a cache pr
 
 ## References
 
-**See also:** [AlgebraicCurve](../../algebraic-curves/AlgebraicCurve/)
+**See also:** [True](../../control-flow/True/), [AlgebraicCurve](../../algebraic-curves/AlgebraicCurve/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/)
 
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package 'algcurves', in Computational Approach to Riemann Surfaces, LNM 2013, Springer 2011, 67-123.
 - Source: [`src/alg_curves/ac_object.c`](https://github.com/stblake/mathilda/blob/main/src/alg_curves/ac_object.c)

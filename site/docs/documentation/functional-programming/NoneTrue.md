@@ -77,7 +77,7 @@ Wolfram.
 
 ## References
 
-**See also:** [AllTrue](../../functional-programming/AllTrue/), [AnyTrue](../../functional-programming/AnyTrue/), [Level](../../structural-manipulation/Level/)
+**See also:** [AllTrue](../../functional-programming/AllTrue/), [AnyTrue](../../functional-programming/AnyTrue/), [Level](../../structural-manipulation/Level/), [True](../../control-flow/True/), [False](../../control-flow/False/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

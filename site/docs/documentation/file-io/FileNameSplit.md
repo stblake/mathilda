@@ -126,7 +126,7 @@ reconstructs a canonicalized `name`. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [FileNameJoin](../../file-io/FileNameJoin/)
+**See also:** [List](../../lists-and-iteration/List/), [FileNameJoin](../../file-io/FileNameJoin/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

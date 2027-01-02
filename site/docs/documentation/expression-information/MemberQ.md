@@ -72,7 +72,7 @@ Out[9]= {False, True}
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Compile](../../control-flow/Compile/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Compile](../../control-flow/Compile/)
 
 - Source: [`src/patterns.c`](https://github.com/stblake/mathilda/blob/main/src/patterns.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

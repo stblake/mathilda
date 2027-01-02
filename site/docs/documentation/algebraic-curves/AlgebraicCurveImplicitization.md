@@ -127,7 +127,7 @@ Every result is verified by substitution before it is returned.
 
 ## References
 
-**See also:** [AlgebraicCurve](../../algebraic-curves/AlgebraicCurve/)
+**See also:** [AlgebraicCurve](../../algebraic-curves/AlgebraicCurve/), [Protected](../../expression-information/Protected/)
 
 - J. R. Sendra, F. Winkler, S. Pérez-Díaz, Rational Algebraic Curves: A Computer Algebra Approach, Springer (2008), ch. 4.
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package algcurves, in Computational Approach to Riemann Surfaces, LNM 2013, Springer (2011) 67-123.

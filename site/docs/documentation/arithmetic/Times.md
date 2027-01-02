@@ -232,7 +232,7 @@ It accumulates the rational/numeric coefficient into a running `num_prod` (with 
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Power](../../arithmetic/Power/), [I](../../mathematical-constants/I/), [Plus](../../arithmetic/Plus/), [Interval](../../other-advanced/Interval/), [SeriesData](../../power-series/SeriesData/), [Correlation](../../statistics/Correlation/)
+**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Listable](../../expression-information/Listable/), [Power](../../arithmetic/Power/), [NumericFunction](../../expression-information/NumericFunction/), [I](../../mathematical-constants/I/), [Plus](../../arithmetic/Plus/), [Interval](../../arithmetic/Interval/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on arbitrary-precision integer multiplication.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on canonical forms for products.

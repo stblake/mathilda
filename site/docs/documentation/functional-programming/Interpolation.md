@@ -40,7 +40,7 @@ Vector- or array-valued samples (f\_i a list) are interpolated component-wise an
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (8)
 
 ```mathematica
 In[1]:= f = Interpolation[{1, 2, 3, 5, 8, 5}]
@@ -48,41 +48,37 @@ Out[1]= InterpolatingFunction[{{1, 6}}, <>]
 
 In[2]:= f[2.5]
 Out[2]= 2.4375
-```
 
-F = x^3 with f and f' supplied: cubic reproduced exactly
-
-```mathematica
-In[3]:= c = Interpolation[{{{0}, 0, 0}, {{1}, 1, 3}, {{2}, 8, 12}, {{3}, 27, 27}}]; {c[1.5], c'[1.5]}
-Out[3]= {3.375, 6.75}
-```
-
-Vector-valued: each component interpolated independently
-
-```mathematica
-In[4]:= fv = Interpolation[{{{0.}, {1., 2.}}, {{1.2}, {3., 4.}}, {{2.1}, {5., 4.}}, {{3.}, {0., 4.}}}]; fv[1.5]
-Out[4]= {4.03175, 4.07143}
-```
-
-### Options (4)
-
-```mathematica
-In[5]:= Interpolation[{1, 5, 7, 2, 3, 1}, InterpolationOrder -> 1][2.5]
-Out[5]= 6.0
+In[3]:= Interpolation[{1, 5, 7, 2, 3, 1}, InterpolationOrder -> 1][2.5]
+Out[3]= 6.0
 ```
 
 X^2
 
 ```mathematica
-In[6]:= Interpolation[{1, 4, 9, 16, 25}, Method -> "Hermite"][2.5]
-Out[6]= 6.25
+In[4]:= Interpolation[{1, 4, 9, 16, 25}, Method -> "Hermite"][2.5]
+Out[4]= 6.25
+```
+
+F = x^3 with f and f' supplied: cubic reproduced exactly
+
+```mathematica
+In[5]:= c = Interpolation[{{{0}, 0, 0}, {{1}, 1, 3}, {{2}, 8, 12}, {{3}, 27, 27}}]; {c[1.5], c'[1.5]}
+Out[5]= {3.375, 6.75}
 ```
 
 High-precision data -> high-precision result
 
 ```mathematica
-In[7]:= Interpolation[N[{1, 2, 3, 5, 8, 5}, 30], Method -> "Spline"][N[5/2, 30]]
-Out[7]= 2.47308612440191387559808612440
+In[6]:= Interpolation[N[{1, 2, 3, 5, 8, 5}, 30], Method -> "Spline"][N[5/2, 30]]
+Out[6]= 2.47308612440191387559808612440
+```
+
+Vector-valued: each component interpolated independently
+
+```mathematica
+In[7]:= fv = Interpolation[{{{0.}, {1., 2.}}, {{1.2}, {3., 4.}}, {{2.1}, {5., 4.}}, {{3.}, {0., 4.}}}]; fv[1.5]
+Out[7]= {4.03175, 4.07143}
 ```
 
 Periodic: f[x] wraps with period = data span (5)
@@ -199,7 +195,7 @@ tensor-product piecewise cubic Hermite.
 
 ## References
 
-**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [I](../../mathematical-constants/I/), [Pi](../../mathematical-constants/Pi/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [Pi](../../mathematical-constants/Pi/), [I](../../mathematical-constants/I/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [NDArray](../../linear-algebra/NDArray/)
 
 - C. de Boor, *A Practical Guide to Splines*, rev. ed. (Springer, 2001).
 - Source: [`src/interp.c`](https://github.com/stblake/mathilda/blob/main/src/interp.c)

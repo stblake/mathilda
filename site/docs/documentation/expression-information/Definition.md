@@ -102,14 +102,14 @@ fl[x_] := x + 1
 
 ## References
 
-**See also:** [FullForm](../../expression-information/FullForm/), [UpSet](../../assignment-and-rules/UpSet/), [Information](../../expression-information/Information/), [ReadProtected](../../expression-information/ReadProtected/)
+**See also:** [FullForm](../../expression-information/FullForm/), [UpSet](../../assignment-and-rules/UpSet/), [Integer](../../expression-information/Integer/), [Information](../../expression-information/Information/), [ReadProtected](../../expression-information/ReadProtected/)
 
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
 - Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
-- Tests: [`tests/test_print.c`](https://github.com/stblake/mathilda/blob/main/tests/test_print.c)
+- Tests: [`tests/test_mx.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mx.c)
 
 ## Notes & additional examples
 

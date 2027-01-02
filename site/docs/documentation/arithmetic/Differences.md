@@ -92,7 +92,7 @@ Out[10]= {1, 4, 9, 16, 25}
 
 ## References
 
-**See also:** [Accumulate](../../arithmetic/Accumulate/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
+**See also:** [Accumulate](../../arithmetic/Accumulate/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

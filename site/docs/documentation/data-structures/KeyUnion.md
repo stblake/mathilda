@@ -13,7 +13,7 @@ Gives the list of associations padded to the union of all their keys; a key abse
 
 Fills each absent key k with f\[k\] instead.
 
-## Examples (2)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -24,13 +24,64 @@ In[1]:= KeyUnion[{<|"a" -> 1|>, <|"b" -> 2|>}, 0 &]
 Out[1]= {<|"a" -> 1, "b" -> 0|>, <|"a" -> 0, "b" -> 2|>}
 ```
 
-### Applications (1)
+### Applications (9)
 
 Pad both to keys a, b, c
 
 ```mathematica
 In[2]:= KeyUnion[{<|a -> 1, b -> 2|>, <|b -> 3, c -> 4|>}]
 Out[2]= {<|a -> 1, b -> 2, c -> Missing["KeyAbsent", c]|>, <|a -> Missing["KeyAbsent", a], b -> 3, c -> 4|>}
+```
+
+Fill the gaps with 0
+
+```mathematica
+In[3]:= KeyUnion[{<|a -> 1|>, <|b -> 2|>}, 0 &]
+Out[3]= {<|a -> 1, b -> 0|>, <|a -> 0, b -> 2|>}
+```
+
+The function is given the key
+
+```mathematica
+In[4]:= KeyUnion[{<|a -> 1|>, <|b -> 2|>}, f]
+Out[4]= {<|a -> 1, b -> f[b]|>, <|a -> f[a], b -> 2|>}
+```
+
+Rules and lists of rules will do
+
+```mathematica
+In[5]:= KeyUnion[{{a -> 1}, b -> 2}, 0 &]
+Out[5]= {<|a -> 1, b -> 0|>, <|a -> 0, b -> 2|>}
+```
+
+Brings the keys into the same order
+
+```mathematica
+In[6]:= KeyUnion[{<|b -> 1, a -> 2|>, <|a -> 3, b -> 4|>}]
+Out[6]= {<|b -> 1, a -> 2|>, <|b -> 4, a -> 3|>}
+```
+
+```mathematica
+In[7]:= rows = {<|"x" -> 1, "y" -> 2|>, <|"y" -> 5, "z" -> 6|>};
+```
+
+A rectangular table from uneven records
+
+```mathematica
+In[8]:= Map[Values, KeyUnion[rows, "-" &]]
+Out[8]= {{1, 2, "-"}, {"-", 5, 6}}
+```
+
+Add records with different keys
+
+```mathematica
+In[9]:= Total[KeyUnion[{<|a -> 1, b -> 2|>, <|b -> 3, c -> 4|>}, 0 &]]
+Out[9]= <|a -> 1, b -> 5, c -> 4|>
+```
+
+```mathematica
+In[10]:= KeyUnion[{}]
+Out[10]= {}
 ```
 
 ## Implementation notes

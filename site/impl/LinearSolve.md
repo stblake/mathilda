@@ -3,14 +3,16 @@ references:
   - "Erwin H. Bareiss, \"Sylvester's Identity and Multistep Integer-Preserving Gaussian Elimination\", Mathematics of Computation 22 (1968)."
 source: src/linalg/linsolve.c
 ---
-**Algorithm.** `builtin_linearsolve` solves `m . x = b` and shares its method dispatcher (`MatsolMethod`, `matsol_parse_method_option`) with `RowReduce` and `Inverse`. An optional `Method` argument selects:
+**Algorithm.** `builtin_linearsolve` tries the following in order.
 
-- `"DivisionFreeRowReduction"` (default / `Automatic`): `linearsolve_divfree` performs Bareiss-like **fraction-free Gauss-Jordan** elimination on the augmented matrix `[m | b]` with a running pivot product to keep arithmetic exact (no GCD blow-up). After reduction it reads off a particular solution; the implementation handles rectangular/under-determined systems (pivot column bookkeeping per row) and inconsistent systems (emitting the appropriate diagnostic), and supports vector, matrix, and higher-rank RHS by tracking the trailing dimensions of `b`.
-- `"OneStepRowReduction"`: classical Gauss-Jordan, one division per pivot.
-- `"CofactorExpansion"`: Cramer's rule via Laplace cofactor expansion (small square non-singular systems).
+- `LinearSolve[m]` builds a `LinearSolveFunction` (`linsolvefn_make`).
+- `Modulus -> p`: `linalg_mod_linearsolve` reduces `[m | b]` over the integers modulo `p`, with FLINT's `nmod_mat_rref` when `p` is prime and a Gauss-Jordan loop that looks for invertible pivots otherwise.
+- `Method` naming `"Krylov"`, `"Multifrontal"` or `"Cholesky"`: the sparse solver `spla_linearsolve_call`, which also takes dense machine matrices.
+- Machine numbers: `ndla_linearsolve` on the packed matrix, using an LU factorisation.
+- Arbitrary precision numbers: one `mpfr_lu_factor` and two triangular solves for a square nonsingular matrix, otherwise the Gauss-Jordan elimination `rref_numeric_linearsolve`.
+- Algebraic numbers: `flint_qqbar_alg_mat_solve` over the number field they generate.
+- Everything else: `linearsolve_divfree` (fraction-free Gauss-Jordan in the style of Bareiss), `linearsolve_onestep`, or `linearsolve_cofactor`, as `Method` asks. `Automatic` takes the fraction-free one for exact entries and the one-step one when any entry is inexact.
 
-The RHS shape is normalised: a rank-1 `b` against a rank-2 `m` returns a flat solution vector; a matrix RHS returns shape `{c, k}`; higher-rank `b` returns `{c, trail_dims…}`. Non-rectangular `m` emits a `LinearSolve` shape diagnostic.
+**Data structures.** The exact eliminators use a flat row-major `Expr**` augmented matrix of `r` rows and `c + k` columns, with an array of pivot columns per row. A matrix of rank above 2 is read as a system whose leading dimensions together index the rows, and the trailing dimensions of `b` become trailing dimensions of the answer.
 
-**Data structures.** Dense flat `Expr**` augmented matrix `r × (c + k)`, row-major; `int* pivot_col_for_row` records pivot columns; the pivot product is a single `Expr*`. All arithmetic is symbolic/exact via the evaluator, so integer, rational, and symbolic systems solve exactly.
-
-**Complexity / limits.** Fraction-free elimination is `O(r·c·(c+k))` arithmetic ops with bounded intermediate-coefficient growth (Bareiss). Inexact input is handled by the same exact pipeline used elsewhere in `linalg` (rationalise → solve → numericalise) rather than a floating-point LU.
+**Complexity / limits.** `O(r c (c + k))` arithmetic operations for elimination. In the symbolic eliminators a pivot that is zero only by a trigonometric or similar identity is not recognised as zero; simplify the matrix first. `Protected`.

@@ -8,6 +8,15 @@ In[1]:= SplitBy[{1, 3, 5, 2, 4, 7}, EvenQ]  (* runs of equal parity, adjacency o
 In[1]:= SplitBy[{1, 2, 4, 3, 5}, EvenQ]  (* a new run starts each time the key changes *)
 ```
 
+```mathematica
+In[3]:= SplitBy[{1.2, 1.7, 2.1, 2.9, 3.5}, Floor]  (* runs with the same integer part *)
+In[4]:= SplitBy[{1, 2, 3, 4, 5, 6}, {# > 3 &, OddQ}]  (* two functions: split by the first, then split each run by the second *)
+In[5]:= StringJoin /@ SplitBy[Characters["ab12cd3"], DigitQ]  (* separating letters from digits *)
+In[6]:= {First[#], Length[#]} & /@ SplitBy[{a, a, b, a, a, a}, Identity]  (* run-length encoding *)
+In[7]:= GatherBy[{1, 3, 5, 2, 4, 7}, EvenQ]  (* GatherBy collects equal keys from the whole list *)
+In[8]:= SplitBy[h[1, 3, 2], OddQ]  (* the head of the expression is used for the runs too *)
+```
+
 ### Notes
 
 `SplitBy[list, f]` splits `list` into runs of consecutive elements that share the same value

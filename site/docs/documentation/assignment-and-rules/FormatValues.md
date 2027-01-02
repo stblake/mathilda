@@ -116,7 +116,9 @@ Out[10]= {HoldPattern[MakeBoxes[h[x_], StandardForm]] :> RowBox[{"h", x}]}
   InputForm with each argument in its input form (`"a"1`), and in `TeXForm`
   with strings as `\text{...}`.
 - [MakeBoxes and ToBoxes](../boxes/index.md) use matching formatting rules when
-  constructing a box tree, including rules for nested arguments.
+  constructing a box tree, including rules for nested arguments. The notebook
+  typesets a result through the same `Format` and `MakeBoxes` rules, taking the
+  `StandardForm` or `TraditionalForm` ones for the notation it shows.
 - `Format` is `Protected`, `FormatValues` is `HoldAll`/`Protected`, and
   `MakeBoxes` is `HoldAllComplete` (a `System` symbol). An untagged
   `MakeBoxes[...] := ...` is a DownValue of `MakeBoxes`. Assigning a format to
@@ -131,6 +133,7 @@ Out[10]= {HoldPattern[MakeBoxes[h[x_], StandardForm]] :> RowBox[{"h", x}]}
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
+- Tests: [`tests/test_mx.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mx.c)
 - Tests: [`tests/test_upvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_upvalues.c)
 
 ## Notes & additional examples

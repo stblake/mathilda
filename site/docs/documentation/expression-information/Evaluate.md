@@ -16,7 +16,7 @@ Evaluate only overrides HoldFirst, HoldRest, and HoldAll attributes when it appe
 
 </details>
 
-## Examples (13)
+## Examples (20)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -57,25 +57,86 @@ In[11]:= Hold[Evaluate[1+1, 2+2]]
 Out[11]= Hold[2, 4]
 ```
 
-### Applications (2)
+### Applications (9)
 
-Hold keeps its argument unevaluated
+Force one argument of a function that holds its arguments
 
 ```mathematica
-In[12]:= Hold[1 + 1]
-Out[12]= Hold[1 + 1]
+In[12]:= Hold[1 + 1, Evaluate[1 + 1]]
+Out[12]= Hold[1 + 1, 2]
 ```
 
-Evaluate forces evaluation even inside the held position
+It must be the whole argument; deeper down it has no effect
 
 ```mathematica
-In[13]:= Hold[Evaluate[1 + 1]]
-Out[13]= Hold[2]
+In[13]:= Hold[f[Evaluate[1 + 1]]]
+Out[13]= Hold[f[Evaluate[1 + 1]]]
+```
+
+Outside a held position it does nothing
+
+```mathematica
+In[14]:= Evaluate[1 + 1]
+Out[14]= 2
+```
+
+Several arguments are spliced in
+
+```mathematica
+In[15]:= f[Evaluate[a, b]]
+Out[15]= f[a, b]
+```
+
+The value of a variable
+
+```mathematica
+In[16]:= x = 7; Hold[Evaluate[x], x]
+Out[16]= Hold[7, x]
+```
+
+Compute the right-hand side when the definition is made
+
+```mathematica
+In[17]:= SetDelayed[p[t_], Evaluate[Expand[(1 + t)^2]]]; DownValues[p]
+Out[17]= {HoldPattern[p[t_]] :> 1 + 2 t + t^2}
+```
+
+Pass a stored list of symbols to a function that holds its argument
+
+```mathematica
+In[18]:= names = {a, b}; SetAttributes[Evaluate[names], Flat]; Attributes[{a, b}]
+Out[18]= {{Flat}, {Flat}}
+```
+
+Differentiate once, before the function is applied
+
+```mathematica
+In[19]:= Function[t, Evaluate[D[t^3, t]]]
+Out[19]= Function[t, 3 t^2]
+```
+
+No effect under HoldAllComplete
+
+```mathematica
+In[20]:= HoldComplete[Evaluate[1 + 1]]
+Out[20]= HoldComplete[Evaluate[1 + 1]]
 ```
 
 ## Implementation notes
 
-`builtin_evaluate` (`src/core.c`) returns a copy of its single argument. Its real effect happens earlier: the evaluator forces `Evaluate[expr]` arguments to be evaluated even inside a `Hold*` head's held positions, so by the time the builtin runs the argument is already evaluated and it merely unwraps it.
+**Algorithm.** The work is done by the evaluator. While `evaluate_step_core` in `src/eval.c`
+collects the arguments of a call, each argument that the hold attributes protect is checked for
+the head `Evaluate`. If it is found, and the function does not have `HoldAllComplete`, the
+content is evaluated and the wrapper dropped. With zero or several arguments each one is
+evaluated and the results are wrapped in `Sequence`, which the next pass splices into the
+argument list.
+
+In a position that is not held, `Evaluate[expr]` is an ordinary function call.
+`builtin_evaluate` in `src/core.c` then returns its argument, which has already been evaluated,
+or a `Sequence` of several.
+
+**Complexity / limits.** One head comparison per held argument, besides the evaluation itself.
+Nested occurrences such as `Hold[f[Evaluate[x]]]` are not searched for. Attribute: `Protected`.
 
 - `Protected`.
 - `Evaluate` only overrides `HoldFirst`, `HoldRest`, and `HoldAll` attributes when it appears directly as the head of the function argument that would otherwise be held.
@@ -88,7 +149,7 @@ Out[13]= Hold[2]
 
 ## References
 
-**See also:** [HoldFirst](../../other-advanced/HoldFirst/), [HoldRest](../../other-advanced/HoldRest/), [HoldAll](../../expression-information/HoldAll/), [HoldAllComplete](../../expression-information/HoldAllComplete/), [Sequence](../../expression-information/Sequence/)
+**See also:** [Protected](../../expression-information/Protected/), [HoldFirst](../../expression-information/HoldFirst/), [HoldRest](../../expression-information/HoldRest/), [HoldAll](../../expression-information/HoldAll/), [HoldAllComplete](../../expression-information/HoldAllComplete/), [Sequence](../../expression-information/Sequence/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -101,10 +162,9 @@ Out[13]= Hold[2]
 
 ### Notes
 
-`Evaluate[expr]` forces `expr` to be evaluated even when it sits in an argument position
-that the enclosing head would otherwise hold. In an ordinary (unheld) position it is a
-no-op, since the argument has already been evaluated by the standard pipeline — the C
-builtin then just unwraps it.
+`Evaluate[expr]` makes `expr` evaluate in an argument position that would otherwise be held. It is
+recognised only as the head of a whole argument. Functions with the attribute
+`HoldAllComplete` ignore it. To insert a value deeper inside a held expression, use `With` or a
+replacement rule.
 
-With more than one argument it splices through `Sequence`, so `Evaluate[a, b]` behaves as
-`Sequence[a, b]`.
+The opposite, `Unevaluated`, keeps an argument from being evaluated by an ordinary function.

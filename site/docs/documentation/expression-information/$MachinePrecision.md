@@ -16,7 +16,7 @@ Derived from the platform's DBL\_MANT\_DIG -- typically 53\*Log\[10,2\] (~ 15.95
 
 </details>
 
-## Examples (5)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -40,24 +40,61 @@ In[4]:= MachineNumberQ[$MaxNumber]
 Out[4]= False
 ```
 
-### Applications (1)
+### Applications (5)
 
-Decimal digits carried by a machine double, 53 log10 2
+Decimal digits carried by a machine number
 
 ```mathematica
 In[5]:= $MachinePrecision
 Out[5]= 15.9546
 ```
 
+A double has a 53-bit significand
+
+```mathematica
+In[6]:= $MachinePrecision == 53 Log[10., 2]
+Out[6]= True
+```
+
+The precision of a machine number is shown as a symbol
+
+```mathematica
+In[7]:= Precision[1.5]
+Out[7]= MachinePrecision
+```
+
+Its numerical value is this constant
+
+```mathematica
+In[8]:= N[MachinePrecision]
+Out[8]= 15.9546
+```
+
+The symbol asks for a machine number
+
+```mathematica
+In[9]:= Precision[N[Pi, MachinePrecision]]
+Out[9]= MachinePrecision
+```
+
 ## Implementation notes
 
-A Protected OwnValue registered in `system_constants_init` (`src/core.c`) as `expr_new_real(NUMERIC_MACHINE_PRECISION_DIGITS)` — the number of decimal digits in a machine `double` (~15.95).
+**What it is.** A read-only constant set by `system_constants_init` in `src/core.c` through
+`register_system_constant`, which stores it as an OwnValue and sets `Protected`. The value
+is `NUMERIC_MACHINE_PRECISION_DIGITS`, defined in `src/numeric.h` as `DBL_MANT_DIG` (53
+bits) times `log10(2)`.
+
+**Use.** The same macro is used by the C code that compares a requested number of digits
+with machine precision, for example in `src/find_fit.c` and `src/random.c`. The user-level
+symbol is not read back by that code: it only gives programs the value. The separate symbol
+`MachinePrecision` is the one that `N`, `Precision` and the `WorkingPrecision` option
+recognise.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [$MachineEpsilon](../../expression-information/$MachineEpsilon/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxMachineNumber](../../expression-information/$MaxMachineNumber/), [$MaxNumber](../../expression-information/$MaxNumber/), [$MinNumber](../../expression-information/$MinNumber/), [Precision](../../arithmetic/Precision/), [Gamma](../../special-functions/Gamma/), [NumericQ](../../expression-information/NumericQ/)
+**See also:** [$MachineEpsilon](../../expression-information/$MachineEpsilon/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxMachineNumber](../../expression-information/$MaxMachineNumber/), [$MaxNumber](../../expression-information/$MaxNumber/), [$MinNumber](../../expression-information/$MinNumber/), [Protected](../../expression-information/Protected/), [Precision](../../arithmetic/Precision/), [MachinePrecision](../../mathematical-constants/MachinePrecision/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -66,9 +103,8 @@ A Protected OwnValue registered in `system_constants_init` (`src/core.c`) as `ex
 
 ### Notes
 
-`$MachinePrecision` is a read-only Protected OwnValue giving the number of decimal digits
-in a machine `double`, `53 · log₁₀ 2 ≈ 15.9546`. It is the precision `N[expr]` (with no
-second argument) works at, and the threshold that separates machine-precision reals from
-the arbitrary-precision MPFR path.
-
-The value is a fixed machine constant on every IEEE 754 platform.
+`$MachinePrecision` is a number, `53 Log[10, 2]`, about 15.95. The symbol
+`MachinePrecision`, without the dollar sign, is what `Precision` returns for a machine
+number and what `WorkingPrecision` accepts as a request for machine arithmetic. Use the
+symbol to choose machine arithmetic, and the number when you need to compute with the digit
+count.

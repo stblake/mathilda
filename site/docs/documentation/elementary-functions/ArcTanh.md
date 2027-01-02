@@ -129,15 +129,15 @@ Out[16]= -1/2 Log[1 - x] + 1/2 Log[1 + x]
 
 ## References
 
-**See also:** [ArcSinh](../../elementary-functions/ArcSinh/), [ArcCosh](../../elementary-functions/ArcCosh/), [ArcCos](../../elementary-functions/ArcCos/)
+**See also:** [ArcSinh](../../elementary-functions/ArcSinh/), [ArcCosh](../../elementary-functions/ArcCosh/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [ArcCos](../../elementary-functions/ArcCos/)
 
 - W. Kahan, "Branch cuts for complex elementary functions, or much ado about nothing's sign bit", in *The State of the Art in Numerical Analysis* (Oxford, 1987).
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)
+- Tests: [`tests/test_bronstein_general_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_general_integrate.c)
 - Tests: [`tests/test_bronstein_phase5.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_phase5.c)
-- Tests: [`tests/test_bronstein_scope.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_scope.c)
 
 ## Notes & additional examples
 

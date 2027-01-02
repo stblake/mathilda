@@ -135,7 +135,7 @@ Out[13]= WeierstrassForm[-1 - x^5 + y^2, {x, y}, {u, v}]
 
 ## References
 
-**See also:** [JInvariant](../../algebraic-curves/JInvariant/)
+**See also:** [JInvariant](../../algebraic-curves/JInvariant/), [Protected](../../expression-information/Protected/)
 
 - M. van Hoeij, An algorithm for computing the Weierstrass normal form, Proc. ISSAC '95, 90-95.
 - F. Hess, Computing Riemann-Roch spaces in algebraic function fields and related topics, J. Symbolic Comput. 33 (2002) 425-445.

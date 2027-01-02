@@ -123,7 +123,7 @@ are guarded by `ITER_SAFETY_CAP`; malformed specs return `NULL`.
 
 ## References
 
-**See also:** [NestWhile](../../functional-programming/NestWhile/)
+**See also:** [NestWhile](../../functional-programming/NestWhile/), [True](../../control-flow/True/), [Infinity](../../mathematical-constants/Infinity/), [Protected](../../expression-information/Protected/), [All](../../expression-information/All/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

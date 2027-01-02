@@ -81,7 +81,7 @@ precisely when `Element` decides (e.g. `NotElement[I, Reals] -> True`,
 
 ## References
 
-**See also:** [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Refine](../../simplification/Refine/), [Simplify](../../simplification/Simplify/), [Element](../../simplification/Element/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Refine](../../simplification/Refine/), [Simplify](../../simplification/Simplify/), [Element](../../simplification/Element/)
 
 - Source: [`src/solve/reduce_companions.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_companions.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)

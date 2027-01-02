@@ -121,6 +121,8 @@ dimensions is refused; the opacity constant must lie in `[0, 1]`.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/imagecompose.c`](https://github.com/stblake/mathilda/blob/main/src/imagecompose.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
 - Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)

@@ -97,6 +97,8 @@ Shares all machinery with `Nest`; `n` must be a non-negative integer.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)

@@ -85,6 +85,7 @@ split off, see `Abs` in arithmetic.md) and `Power` rule
 `{{x}}` stays `Sqrt[x Conjugate[x]]`, the largest singular value, as there.
 
 - A string order other than `"Frobenius"` is `Norm::ptype`, unevaluated. A scalar's `Norm[x, p]` is `Abs[x]` for every order `p`.
+- An argument of unknown shape (a symbol, or any expression that is not a numeric quantity) leaves `Norm` unevaluated (issue #253, PR #301): `Norm[v] /. v -> {3, 4}` is `5`. Only a numeric scalar (`Norm[Pi]`, `Norm[I]`, `Norm[Infinity]`) becomes `Abs`.
 
 ## Algorithm
 
@@ -151,7 +152,7 @@ Vector and matrix norms.
 
 ## References
 
-**See also:** [Abs](../../arithmetic/Abs/), [List](../../other-advanced/List/), [Normalize](../../linear-algebra/Normalize/), [Real](../../other-advanced/Real/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [FindRoot](../../calculus/FindRoot/)
+**See also:** [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [Abs](../../arithmetic/Abs/), [List](../../lists-and-iteration/List/), [Normalize](../../linear-algebra/Normalize/), [Real](../../expression-information/Real/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/)
 
 - Source: [`src/linalg/norm.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/norm.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

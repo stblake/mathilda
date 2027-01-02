@@ -91,7 +91,7 @@ Out[12]= True
 
 ## References
 
-**See also:** [LetterQ](../../string-operations/LetterQ/), [DigitQ](../../string-operations/DigitQ/), [LowerCaseQ](../../string-operations/LowerCaseQ/)
+**See also:** [LetterQ](../../string-operations/LetterQ/), [DigitQ](../../string-operations/DigitQ/), [LowerCaseQ](../../string-operations/LowerCaseQ/), [DigitCharacter](../../string-operations/DigitCharacter/), [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/)
 
 - The Unicode Consortium, *The Unicode Standard, Version 16.0* (2024), §4.5 General Category, and the Unicode Character Database (UnicodeData.txt).
 - Source: [`src/strings/stringcase.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringcase.c)

@@ -87,7 +87,7 @@ Out[7]= MathieuS[a, q, x]
 
 ## References
 
-**See also:** [MathieuS](../../special-functions/MathieuS/), [MathieuC](../../special-functions/MathieuC/)
+**See also:** [MathieuS](../../special-functions/MathieuS/), [MathieuC](../../special-functions/MathieuC/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, ch. 28 (Mathieu functions and Hill's equation).
 - Source: [`src/special_functions/mathieu.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/mathieu.c)

@@ -52,7 +52,7 @@ Do has attribute HoldAll: expr and the iterator specifications are held unevalua
 
 </details>
 
-## Examples (4)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -66,14 +66,90 @@ In[2]:= Do[If[i == 3, Break[]]; Print[i], {i, 5}] 1 2
 Out[2]= 2 Null
 ```
 
-### Applications (2)
+### Applications (12)
+
+The value of Do is Null, so the result is read from a variable
 
 ```mathematica
-In[3]:= (s = 0; Do[s = s + i, {i, 5}]; s)
+In[3]:= s = 0; Do[s += i, {i, 5}]; s
 Out[3]= 15
+```
 
-In[4]:= (p = 1; Do[p = p*2, {3}]; p)
+Repeating without a loop variable
+
+```mathematica
+In[4]:= p = 1; Do[p = 2 p, 3]; p
 Out[4]= 8
+```
+
+Start, end and step
+
+```mathematica
+In[5]:= r = {}; Do[AppendTo[r, i^2], {i, 2, 8, 3}]; r
+Out[5]= {4, 25, 64}
+```
+
+Steps may be negative and exact fractions
+
+```mathematica
+In[6]:= r = {}; Do[AppendTo[r, i], {i, 1, 1/4, -1/4}]; r
+Out[6]= {1, 3/4, 1/2, 1/4}
+```
+
+The last iterator runs fastest and may depend on the earlier ones
+
+```mathematica
+In[7]:= r = {}; Do[AppendTo[r, {i, j}], {i, 3}, {j, i}]; r
+Out[7]= {{1, 1}, {2, 1}, {2, 2}, {3, 1}, {3, 2}, {3, 3}}
+```
+
+Running over the elements of a list
+
+```mathematica
+In[8]:= r = ""; Do[r = c <> r, {c, {"x", "y", "z"}}]; r
+Out[8]= "zyx"
+```
+
+Continue goes to the next value and Break ends the loop
+
+```mathematica
+In[9]:= r = {}; Do[If[EvenQ[i], Continue[]]; If[i > 7, Break[]]; AppendTo[r, i], {i, 100}]; r
+Out[9]= {1, 3, 5, 7}
+```
+
+Return ends the loop and gives it a value
+
+```mathematica
+In[10]:= Do[If[i^2 > 50, Return[i]], {i, 100}]
+Out[10]= 8
+```
+
+The loop variable is local to the loop
+
+```mathematica
+In[11]:= i = "outer"; Do[Null, {i, 3}]; i
+Out[11]= "outer"
+```
+
+Symbolic limits work if their difference is a number
+
+```mathematica
+In[12]:= r = {}; Do[AppendTo[r, k], {k, a, a + 2}]; r
+Out[12]= {a, 1 + a, 2 + a}
+```
+
+Three Newton steps for the square root of 2
+
+```mathematica
+In[13]:= x = 1; Do[x = x/2 + 1/x, 3]; x
+Out[13]= 577/408
+```
+
+The body is held and evaluated anew in every pass
+
+```mathematica
+In[14]:= Attributes[Do]
+Out[14]= {HoldAll, Protected}
 ```
 
 ## Options & behaviour
@@ -86,11 +162,15 @@ Out[4]= 8
 
 ## Implementation notes
 
-**Algorithm.** `builtin_do` is `ATTR_HOLDALL`, so the body and iterator spec are re-evaluated on every pass rather than once at call time. A multi-spec `Do[expr, s1,...,sk]` is rewritten as nested two-spec `Do[Do[expr, sk], s1,...,s_{k-1}]` and handed back to the evaluator, reducing every case to a single iterator. The spec is parsed by the shared `iter_spec_parse` into an `IterSpec` (kinds `COUNT` for `n`/`{n}`, `RANGE` for `{i,imin,imax,di}` with defaults, `LIST` for `{i,{...}}`); numeric bounds are resolved to doubles by `iter_spec_resolve_numeric`, with `Infinity` allowed for unbounded loops.
+**Algorithm.** `builtin_do` calls `do_core`. Several iterators are turned into nested single loops; the inner ones are marked as internal, so that `Break` and `Return` leave all of them. One iterator is parsed into an `IterSpec`: a count, a range or a list. Anything that cannot be used as an iterator issues `Do::iterb`. For a symbolic range such as `{i, a, a + 2}` the list of values is formed first.
 
-**Variable localization.** Before looping, `iter_spec_shadow` saves and clears the iterator symbol's `own_values`; each iteration binds the current value via `symtab_add_own_value`, and `iter_spec_restore` frees the per-iteration binding chain and restores the original OwnValue afterward — a manual mimic of standard iterator scoping. For exact ranges the bound value `curr_e` is advanced with `Plus[curr_e, di_e]` evaluated each step (keeping integer/rational exactness), while a parallel `double val` drives the termination comparison (with a `1e-14` tolerance).
+Three shortcuts are tried for suitable bodies: `numloop_do_count` and `numloop_do_range` run simple numeric updates on machine numbers, and `autocompile_run_closed_stmt` runs the whole loop as compiled code. They decline whenever the result could differ.
 
-**Control flow.** After each `evaluate(body)`, `iter_flow_classify` (boundary head `SYM_Do`) maps the result to break / continue / return-value / propagate (Throw/Abort/Quit/foreign Return). `Continue` in a range loop still advances the counter before re-testing. Returns the Return payload if any, else `Null`.
+The general loop saves the value of the loop variable, assigns each new value, and evaluates the held body. The next value of an exact range is computed with `Plus`, so it stays exact. After each pass `iter_flow_classify` looks at the result: `Break` ends the loop, `Continue` has already skipped the rest of the body, `Return` supplies the value, and `Throw` or `Abort` is passed on after the variable has been restored.
+
+**Data structures.** One `IterSpec` and the saved OwnValue of the variable.
+
+**Complexity / limits.** One evaluation of the body per pass, and constant memory. Attributes: `HoldAll`, `Protected`.
 
 - `HoldAll`, evaluating its body only after arguments are substituted.
 - Employs exact dynamic iteration identical to `Table` but discards the evaluated results, returning `Null`.
@@ -131,7 +211,7 @@ Out[4]= 8
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [Return](../../control-flow/Return/), [Break](../../control-flow/Break/), [Continue](../../control-flow/Continue/), [Throw](../../control-flow/Throw/), [Abort](../../control-flow/Abort/), [Quit](../../control-flow/Quit/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [Null](../../control-flow/Null/), [Return](../../control-flow/Return/), [Break](../../control-flow/Break/), [Continue](../../control-flow/Continue/), [Throw](../../control-flow/Throw/), [Abort](../../control-flow/Abort/)
 
 - Source: [`src/iter.c`](https://github.com/stblake/mathilda/blob/main/src/iter.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
@@ -144,4 +224,9 @@ Out[4]= 8
 
 ### Notes
 
-`Do[expr, {i, imax}]` runs `expr` with `i` taking values `1` through `imax`; `Do[expr, n]` simply repeats `expr` `n` times. `Do` returns `Null`, so it is used for side effects — read the accumulated value out of a variable afterwards.
+- Iterators: `n` or `{n}` repeats `n` times; `{i, max}`, `{i, min, max}` and `{i, min, max, step}` run over a range; `{i, {a, b, ...}}` runs over a list. With several iterators the first is the outermost loop.
+- The value is `Null`, except after `Return[v]`.
+- `Break[]` and `Return[v]` leave the whole `Do`, also one with several iterators.
+- The loop variable gets its value as an assignment, not by substitution, so functions called in the body see it. Its former value is restored at the end.
+- To collect results use `Table`, which is shorter than `AppendTo` in a loop.
+- Attributes: `HoldAll`, `Protected`.

@@ -115,7 +115,7 @@ is in **bytes**, not characters or objects. Pure ANSI C99 (`ftell`). `ATTR_PROTE
 
 ## References
 
-**See also:** [SetStreamPosition](../../file-io/SetStreamPosition/)
+**See also:** [SetStreamPosition](../../file-io/SetStreamPosition/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

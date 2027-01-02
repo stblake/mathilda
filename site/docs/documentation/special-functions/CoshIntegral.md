@@ -206,7 +206,7 @@ A machine result that overflows a double comes back as a 53-bit MPFR real.
 
 ## References
 
-**See also:** [CosIntegral](../../special-functions/CosIntegral/), [Log](../../elementary-functions/Log/)
+**See also:** [CosIntegral](../../special-functions/CosIntegral/), [Log](../../elementary-functions/Log/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §6.2.16 — the hyperbolic cosine integral Chi(z) = γ + Log(z) + Int_0^z (cosh t - 1)/t dt.
 - S. L. Moshier, *Methods and Programs for Mathematical Functions* (Ellis Horwood, 1989) — the Cephes `shichi` structure of the real kernel.

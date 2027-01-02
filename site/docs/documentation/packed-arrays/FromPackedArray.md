@@ -72,7 +72,7 @@ unchanged; only the representation differs.
 
 ## References
 
-**See also:** [FromNDArray](../../packed-arrays/FromNDArray/), [ToPackedArray](../../packed-arrays/ToPackedArray/), [List](../../other-advanced/List/)
+**See also:** [FromNDArray](../../packed-arrays/FromNDArray/), [ToPackedArray](../../packed-arrays/ToPackedArray/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/pack.c`](https://github.com/stblake/mathilda/blob/main/src/pack.c)
 - Specification: [`docs/spec/builtins/packed-arrays.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/packed-arrays.md)

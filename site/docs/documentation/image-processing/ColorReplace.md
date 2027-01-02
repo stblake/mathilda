@@ -140,6 +140,8 @@ non-negative. Distance is Euclidean in RGB only — there is no perceptual colou
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/imagecolor.c`](https://github.com/stblake/mathilda/blob/main/src/imagecolor.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
 - Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)

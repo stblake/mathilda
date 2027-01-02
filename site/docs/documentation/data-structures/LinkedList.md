@@ -90,7 +90,7 @@ Out[9]= False
 
 ## References
 
-**See also:** [Insert](../../data-structures/Insert/), [Delete](../../data-structures/Delete/), [NDArray](../../linear-algebra/NDArray/), [SameQ](../../comparisons/SameQ/), [Total](../../arithmetic/Total/), [Plus](../../arithmetic/Plus/), [Part](../../data-structures/Part/), [MemberQ](../../expression-information/MemberQ/)
+**See also:** [Insert](../../data-structures/Insert/), [Delete](../../data-structures/Delete/), [NDArray](../../linear-algebra/NDArray/), [True](../../control-flow/True/), [SameQ](../../comparisons/SameQ/), [Total](../../arithmetic/Total/), [Plus](../../arithmetic/Plus/), [Part](../../data-structures/Part/)
 
 - Source: [`src/linkedlist.c`](https://github.com/stblake/mathilda/blob/main/src/linkedlist.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

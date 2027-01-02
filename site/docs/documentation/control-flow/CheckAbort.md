@@ -93,7 +93,7 @@ Out[10]= {"handler finished"}
 
 ## References
 
-**See also:** [Abort](../../control-flow/Abort/), [AbortProtect](../../control-flow/AbortProtect/), [Throw](../../control-flow/Throw/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Map](../../data-structures/Map/), [Table](../../lists-and-iteration/Table/), [Block](../../scoping-constructs/Block/), [Module](../../scoping-constructs/Module/)
+**See also:** [Abort](../../control-flow/Abort/), [AbortProtect](../../control-flow/AbortProtect/), [$Aborted](../../control-flow/$Aborted/), [Throw](../../control-flow/Throw/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Map](../../data-structures/Map/), [Table](../../lists-and-iteration/Table/), [Block](../../scoping-constructs/Block/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

@@ -111,7 +111,7 @@ Out[11]= {{3, 6}, {2, 5}, {1, 4}}
 
 ## References
 
-**See also:** [FindClique](../../graphs/FindClique/), [FindVertexCover](../../graphs/FindVertexCover/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [FindClique](../../graphs/FindClique/), [Protected](../../expression-information/Protected/), [FindVertexCover](../../graphs/FindVertexCover/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - F. V. Fomin, F. Grandoni and D. Kratsch, *A measure and conquer approach for the analysis of exact algorithms*, J. ACM **56**(5) (2009) Art. 25.
 - Source: [`src/graph/galg_mis.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_mis.c)

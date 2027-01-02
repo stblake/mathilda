@@ -99,7 +99,7 @@ glyphs are not yet drawn.
 
 ## References
 
-**See also:** [PlotRange](../../graphics/PlotRange/), [Plot](../../graphics/Plot/), [Show](../../graphics/Show/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [DataRange](../../graphics/DataRange/), [Graphics](../../graphics/Graphics/), [PlotRange](../../graphics/PlotRange/), [Plot](../../graphics/Plot/), [Show](../../graphics/Show/), [HoldAll](../../expression-information/HoldAll/), [PointSize](../../graphics/PointSize/)
 
 - Source: [`src/graphics/listplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/listplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

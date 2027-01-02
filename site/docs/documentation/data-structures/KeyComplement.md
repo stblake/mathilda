@@ -9,7 +9,7 @@
 
 Gives the entries of assoc1 whose keys occur in none of the other associations. Elements may also be rules or lists of rules.
 
-## Examples (2)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,13 +20,60 @@ In[1]:= KeyComplement[{<|"a" -> 1, "b" -> 2, "c" -> 3|>, <|"b" -> 0|>, <|"c" -> 
 Out[1]= <|"a" -> 1|>
 ```
 
-### Applications (1)
+### Applications (9)
 
 Keys of the first not in the rest
 
 ```mathematica
 In[2]:= KeyComplement[{<|a -> 1, b -> 2, c -> 3|>, <|b -> 9|>}]
 Out[2]= <|a -> 1, c -> 3|>
+```
+
+Absent from both of the others
+
+```mathematica
+In[3]:= KeyComplement[{<|a -> 1, b -> 2, c -> 3, d -> 4|>, <|b -> 0|>, <|d -> 0|>}]
+Out[3]= <|a -> 1, c -> 3|>
+```
+
+A list of rules will do
+
+```mathematica
+In[4]:= KeyComplement[{<|a -> 1, b -> 2|>, {b -> 7}}]
+Out[4]= <|a -> 1|>
+```
+
+Nothing to remove
+
+```mathematica
+In[5]:= KeyComplement[{<|a -> 1, b -> 2|>}]
+Out[5]= <|a -> 1, b -> 2|>
+```
+
+Everything is removed
+
+```mathematica
+In[6]:= KeyComplement[{<|a -> 1|>, <|a -> 1, b -> 2|>}]
+Out[6]= <||>
+```
+
+```mathematica
+In[7]:= old = <|"host" -> "a", "port" -> 80|>; new = <|"port" -> 81, "user" -> "me"|>;
+```
+
+Settings that were added and removed
+
+```mathematica
+In[8]:= {KeyComplement[{new, old}], KeyComplement[{old, new}]}
+Out[8]= {<|"user" -> "me"|>, <|"host" -> "a"|>}
+```
+
+```mathematica
+In[9]:= KeyDrop[new, Keys[old]] === KeyComplement[{new, old}]
+Out[9]= True
+
+In[10]:= Keys[KeyComplement[{<|1 -> x, 2 -> y, 3 -> z|>, <|2 -> x|>}]] === Complement[{1, 2, 3}, {2}]
+Out[10]= True
 ```
 
 ## Implementation notes

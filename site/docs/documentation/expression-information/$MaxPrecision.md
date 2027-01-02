@@ -103,7 +103,7 @@ Out[7]= "rejected"
 
 ## References
 
-**See also:** [$MinPrecision](../../expression-information/$MinPrecision/), [Block](../../scoping-constructs/Block/), [N](../../arithmetic/N/), [SetPrecision](../../arithmetic/SetPrecision/), [SetAccuracy](../../arithmetic/SetAccuracy/), [Compile](../../control-flow/Compile/)
+**See also:** [$MinPrecision](../../expression-information/$MinPrecision/), [Block](../../scoping-constructs/Block/), [N](../../arithmetic/N/), [SetPrecision](../../arithmetic/SetPrecision/), [SetAccuracy](../../arithmetic/SetAccuracy/), [Compile](../../control-flow/Compile/), [MachinePrecision](../../mathematical-constants/MachinePrecision/), [Infinity](../../mathematical-constants/Infinity/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

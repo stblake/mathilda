@@ -106,7 +106,7 @@ option `Heads -> True` additionally includes function heads as level elements.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

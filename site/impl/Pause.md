@@ -1,22 +1,19 @@
 ---
 source: src/datetime.c
 ---
-**Algorithm.** `builtin_pause` blocks for at least `n` seconds of wall-clock
-time and returns `Null`. `pause_seconds` coerces the argument to a machine
-`double`, accepting integers, reals, bignums, rationals, MPFR reals, and any
-`NumericQ` symbolic form (`Pi`, `Sqrt[2]`, …) via `numericalize` — so `Pause[1/4]`
-and `Pause[Pi]` behave like Mathematica; a genuinely non-numeric argument leaves
-`Pause[x]` unevaluated. The double is split into whole seconds and nanoseconds
-and handed to `nanosleep`, re-armed with the reported remainder whenever it
-returns early on a signal (`EINTR`), so the full duration is always observed.
-`n <= 0` (or non-finite) waits not at all, matching `Pause[0]`.
+**Algorithm.** `builtin_pause` turns its argument into a machine number with `pause_seconds`. Integers,
+reals, rationals and arbitrary-precision numbers are converted directly; other expressions go
+through `numericalize`, so `Pi` works. If that gives no number the call stays unevaluated.
 
-**CPU vs wall clock.** `nanosleep` consumes no CPU, so the elapsed time is
-counted by the wall clocks (`AbsoluteTiming`, `SessionTime`) but is invisible to
-the CPU clocks (`Timing`, `TimeUsed`) — the two clock sources distinguish the
-cases for free, with no special-casing. Accuracy is bounded by the OS timer
-granularity (`$TimeUnit`-scale).
+`pause_sleep` notes the end time on the monotonic clock and sleeps in slices of at most 50 ms
+(`mth_sleep_seconds`) until it is reached. Between slices it looks for an interrupt, so Ctrl-C
+takes effect at once.
 
-**Data structures / limits.** `struct timespec` and a scalar; returns
-`expr_new_symbol(SYM_Null)`. `ATTR_PROTECTED`. A blocking wall-clock wait, not a
-numeric kernel — no packed/`Compile[]` surface.
+Inside `TimeConstrained` the time left is found first. When it is shorter than the pause, the
+function sleeps only until the deadline and records the timeout, and the evaluator then aborts.
+Inside `AbortProtect` the whole pause is carried out.
+
+**Data structures.** None.
+
+**Complexity / limits.** Sleeping takes no processor time. Zero, negative and infinite arguments
+return at once. The accuracy is that of the timer of the system. `Protected`.

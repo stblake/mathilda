@@ -55,7 +55,7 @@ Out[4]= {Protected}
 
 ## References
 
-**See also:** [$Notebooks](../../expression-information/$Notebooks/), [$FrontEnd](../../expression-information/$FrontEnd/), [$CloudEvaluation](../../expression-information/$CloudEvaluation/), [$KernelCount](../../expression-information/$KernelCount/)
+**See also:** [$Notebooks](../../expression-information/$Notebooks/), [$FrontEnd](../../expression-information/$FrontEnd/), [$CloudEvaluation](../../expression-information/$CloudEvaluation/), [$KernelCount](../../expression-information/$KernelCount/), [False](../../control-flow/False/), [Null](../../control-flow/Null/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

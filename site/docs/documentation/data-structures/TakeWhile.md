@@ -9,7 +9,7 @@
 
 Gives the longest leading run of elements e for which crit\[e\] is True. Over an association, tests the values and keeps the matching leading entries (keys preserved).
 
-## Examples (4)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -23,7 +23,7 @@ In[2]:= LengthWhile[<|"a" -> 1, "b" -> 2, "c" -> 5|>, # < 3 &]
 Out[2]= 2
 ```
 
-### Applications (2)
+### Applications (10)
 
 Stops at 1; the trailing 8 is not taken
 
@@ -35,6 +35,60 @@ Out[3]= {2, 4, 6}
 ```mathematica
 In[4]:= TakeWhile[{1, 2, 3, 4}, # < 3 &]
 Out[4]= {1, 2}
+```
+
+An association keeps its keys
+
+```mathematica
+In[5]:= TakeWhile[<|a -> 1, b -> 3, c -> 4|>, OddQ]
+Out[5]= <|a -> 1, b -> 3|>
+```
+
+The head is kept
+
+```mathematica
+In[6]:= TakeWhile[f[1, 2, 3], # < 3 &]
+Out[6]= f[1, 2]
+```
+
+Empty when the first element fails
+
+```mathematica
+In[7]:= TakeWhile[{5, 2, 4}, EvenQ]
+Out[7]= {}
+```
+
+```mathematica
+In[8]:= TakeWhile[Table[Fibonacci[n], {n, 1, 30}], # < 100 &]
+Out[8]= {1, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89}
+```
+
+Rows up to the first change
+
+```mathematica
+In[9]:= TakeWhile[{{1, a}, {1, b}, {2, c}}, First[#] == 1 &]
+Out[9]= {{1, a}, {1, b}}
+```
+
+The text before the first hyphen
+
+```mathematica
+In[10]:= StringJoin[TakeWhile[Characters["2024-05-17"], # != "-" &]]
+Out[10]= "2024"
+```
+
+Select does not stop at a failure
+
+```mathematica
+In[11]:= Select[{2, 4, 6, 1, 8}, EvenQ]
+Out[11]= {2, 4, 6, 8}
+```
+
+The part that is left
+
+```mathematica
+In[12]:= With[{list = {1, 2, 5, 3}}, Drop[list, LengthWhile[list, # < 4 &]]]
+Out[12]= {5, 3}
 ```
 
 ## Implementation notes

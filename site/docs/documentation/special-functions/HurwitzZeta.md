@@ -159,7 +159,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [Zeta](../../special-functions/Zeta/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Zeta](../../special-functions/Zeta/), [NDArray](../../linear-algebra/NDArray/)
 
 - DLMF §25.11 — the Hurwitz zeta function ζ(s,a) = Sum_{k>=0} (k+a)^{-s} and the Euler–Maclaurin summation formula 25.11.5.
 - Source: [`src/special_functions/hurwitzzeta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hurwitzzeta.c)

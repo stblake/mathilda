@@ -134,14 +134,17 @@ reduced; symbolic or negative orders stay unevaluated.
   DownValue rule expanded into the body) and differentiates that pure
   function via the existing pure-function pipeline. This makes
   `f'[x]` (i.e. `Derivative[1][f][x]`) compute the derivative of a
-  user-defined `f`. When `f` has no matching DownValue the form is
+  user-defined `f`. `f` may be an indexed name defined by
+  `g[1][x_] := x^3` or `Subscript[f, 1][x_] := x^2` (issue #359):
+  `g[1]'[2]` is `12`, `Derivative[1][g[1]]` is `3 #1^2 &`.
+  When `f` has no matching definition the form is
   left unevaluated, matching Mathematica.
 
 **Attributes:** `NHoldAll`.
 
 ## References
 
-**See also:** [Exp](../../elementary-functions/Exp/), [Cos](../../elementary-functions/Cos/), [D](../../calculus/D/), [BesselJ](../../special-functions/BesselJ/), [BesselI](../../special-functions/BesselI/), [BesselY](../../special-functions/BesselY/), [BesselK](../../special-functions/BesselK/), [Dt](../../calculus/Dt/)
+**See also:** [NumericFunction](../../expression-information/NumericFunction/), [Exp](../../elementary-functions/Exp/), [Cos](../../elementary-functions/Cos/), [D](../../calculus/D/), [BesselJ](../../special-functions/BesselJ/), [BesselI](../../special-functions/BesselI/), [BesselY](../../special-functions/BesselY/), [BesselK](../../special-functions/BesselK/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 2.
 - Source: [`src/calculus/deriv.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/deriv.c)

@@ -94,6 +94,8 @@ flow through silently:
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/)
+
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)

@@ -855,16 +855,24 @@ void airyzero_init(void) {
     static const char* const DOCS[4] = {
         "AiryAiZero[k]\n"
         "\tThe k-th zero of AiryAi[x] (k = 1, 2, ...), a negative real.\n"
-        "\tSymbolic for an exact k; N gives the value at any precision.",
+        "\tSymbolic for an exact k; N gives the value at any precision.\n"
+        "AiryAiZero[k, x0]\n"
+        "\tThe k-th zero less than x0.",
         "AiryAiPrimeZero[k]\n"
         "\tThe k-th zero of AiryAiPrime[x] (k = 1, 2, ...), a negative real.\n"
-        "\tSymbolic for an exact k; N gives the value at any precision.",
+        "\tSymbolic for an exact k; N gives the value at any precision.\n"
+        "AiryAiPrimeZero[k, x0]\n"
+        "\tThe k-th zero less than x0.",
         "AiryBiZero[k]\n"
         "\tThe k-th zero of AiryBi[x] (k = 1, 2, ...), a negative real.\n"
-        "\tSymbolic for an exact k; N gives the value at any precision.",
+        "\tSymbolic for an exact k; N gives the value at any precision.\n"
+        "AiryBiZero[k, x0]\n"
+        "\tThe k-th zero less than x0.",
         "AiryBiPrimeZero[k]\n"
         "\tThe k-th zero of AiryBiPrime[x] (k = 1, 2, ...), a negative real.\n"
-        "\tSymbolic for an exact k; N gives the value at any precision.",
+        "\tSymbolic for an exact k; N gives the value at any precision.\n"
+        "AiryBiPrimeZero[k, x0]\n"
+        "\tThe k-th zero less than x0.",
     };
     for (int i = 0; i < 4; i++) {
         symtab_add_builtin(AZ_NAMES[i], builtin_airyzero);

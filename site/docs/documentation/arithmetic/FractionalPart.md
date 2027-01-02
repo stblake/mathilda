@@ -16,11 +16,11 @@ FractionalPart is Listable and preserves the precision of x. Exact inputs stay e
 
 </details>
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (9)
 
 ```mathematica
 In[1]:= FractionalPart[2.7]
@@ -36,9 +36,46 @@ In[4]:= IntegerPart[-2.7] + FractionalPart[-2.7]
 Out[4]= -2.7
 ```
 
+An exact constant gives an exact answer
+
+```mathematica
+In[5]:= FractionalPart[Pi]
+Out[5]= -3 + Pi
+```
+
+Digits of Sqrt[2] from the 21st decimal on, with no loss of accuracy
+
+```mathematica
+In[6]:= N[FractionalPart[10^20 Sqrt[2]], 10]
+Out[6]= 0.1688724210
+```
+
+Threads over lists; an integer gives 0
+
+```mathematica
+In[7]:= FractionalPart[{1.5, -1/4, 3}]
+Out[7]= {0.5, -1/4, 0}
+```
+
+A complex number is treated part by part
+
+```mathematica
+In[8]:= FractionalPart[3.5 - 2.25 I]
+Out[8]= 0.5 - 0.25*I
+```
+
+Mod[x, 1] is never negative, unlike FractionalPart
+
+```mathematica
+In[9]:= {FractionalPart[-27/10], Mod[-27/10, 1]}
+Out[9]= {-7/10, 3/10}
+```
+
 ## Implementation notes
 
 `builtin_fractionalpart` computes `x - IntegerPart[x]` through the shared `do_piecewise(res, OP_FRACPART, ...)` kernel, keeping the sign of `x` and the precision of the input: `EXPR_REAL` returns `v - trunc(v)`, `EXPR_MPFR` subtracts `mpfr_trunc` at full precision, and exact rationals return an exact `Rational`. Registered `PROTECTED | NUMERICFUNCTION | LISTABLE`; a quantity with no monotone reduction (e.g. `FractionalPart[10^7 3^(2/3)]`) is left symbolic.
+
+**Complexity / limits.** Constant work for machine numbers and time linear in the digits for big integers, rationals and arbitrary-precision numbers.
 
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.
 

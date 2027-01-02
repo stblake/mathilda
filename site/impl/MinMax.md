@@ -1,19 +1,10 @@
 ---
 source: src/list/minmax.c
 ---
-**Algorithm.** `builtin_minmax` returns `{Min[arg], Max[arg]}`, built by evaluating a
-`Min` call and a `Max` call on (refcount-shared copies of) the argument. Delegating
-keeps every numeric subtlety — bignums, reals, symbolic extrema, the empty-list
-`Infinity`/`-Infinity` — in exactly one place rather than reimplemented here. A
-packed buffer, an `NDArray` and an association are all accepted; over an association
-the values are used (as `Min`/`Max` already do).
+**Algorithm.** `builtin_minmax` evaluates `Min[list]` and `Max[list]` and returns the two values in a list. All the rules for exact numbers, symbols, nested lists and empty lists are therefore those of `Min` and `Max`. The argument may be a list, an association (whose values are used), a packed array, an `NDArray` or a linked list.
 
-**Data structures.** No bespoke storage: `expr_copy` is a refcount bump, so the same
-buffer is handed to both `Min` and `Max`, and each takes its own buffer reduction
-(`ndred_min` / `ndred_max`).
+With a second argument, `minmax_padded` widens the result. A number `d` gives `{min - d, max + d}`, a pair `{d1, d2}` gives `{min - d1, max + d2}`, and `Scaled[s]` uses `s` times the difference between maximum and minimum at both ends.
 
-**Complexity / limits.** O(n) — effectively two single-pass reductions over the same
-data. `MinMax` is on `pack.c`'s `AWARE` list, so a packed/`NDArray` argument stays on
-the buffer; without that both halves would materialise 10⁶ boxed nodes (a measured
-~735× regression against the buffer path). For a non-list/array/association argument
-it declines and the call is left unevaluated.
+**Data structures.** None. The list is shared by both calls, not copied, and for a numeric array each call scans the buffer directly.
+
+**Complexity / limits.** Two linear passes over the data. The result for an empty list is `{Infinity, -Infinity}`, the neutral values, so combining it with other ranges is safe. Any other kind of argument leaves the call unevaluated. Attribute: `Protected`.

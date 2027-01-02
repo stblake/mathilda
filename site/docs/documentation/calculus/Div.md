@@ -96,10 +96,11 @@ metric connection and is out of scope.
 
 ## References
 
-**See also:** [Grad](../../calculus/Grad/), [Curl](../../calculus/Curl/), [Laplacian](../../calculus/Laplacian/), [D](../../calculus/D/)
+**See also:** [Grad](../../calculus/Grad/), [Curl](../../calculus/Curl/), [Laplacian](../../calculus/Laplacian/), [Protected](../../expression-information/Protected/), [D](../../calculus/D/)
 
 - Source: [`src/vectoranal.c`](https://github.com/stblake/mathilda/blob/main/src/vectoranal.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_linkedlist_numeric.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_numeric.c)
 - Tests: [`tests/test_vectoranal.c`](https://github.com/stblake/mathilda/blob/main/tests/test_vectoranal.c)
 

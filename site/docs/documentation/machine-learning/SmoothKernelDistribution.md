@@ -109,7 +109,7 @@ than dividing by zero.
 
 ## References
 
-**See also:** [LearnedDistribution](../../other-advanced/LearnedDistribution/), [PDF](../../machine-learning/PDF/)
+**See also:** [LearnedDistribution](../../machine-learning/LearnedDistribution/), [PDF](../../machine-learning/PDF/), [Protected](../../expression-information/Protected/)
 
 - B. W. Silverman, *Density Estimation for Statistics and Data Analysis* (Chapman & Hall, 1986), §3.4 (the normal-reference rule).
 - D. W. Scott, *Multivariate Density Estimation* (Wiley, 1992).

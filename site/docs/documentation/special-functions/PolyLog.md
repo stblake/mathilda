@@ -202,7 +202,7 @@ order the machine kernel declines) the call stays symbolic. `Compile[]` lowers
 
 ## References
 
-**See also:** [Gamma](../../special-functions/Gamma/), [Zeta](../../special-functions/Zeta/), [FunctionExpand](../../special-functions/FunctionExpand/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [Gamma](../../special-functions/Gamma/), [Zeta](../../special-functions/Zeta/), [FunctionExpand](../../special-functions/FunctionExpand/), [TimeConstrained](../../time-and-date/TimeConstrained/), [NDArray](../../linear-algebra/NDArray/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §25.12 — the polylogarithm and Jonquiere's function (§25.12.11/12 for the zeta expansion, §25.12.4 and §25.12.13 for the inversion formulas).
 - G. 't Hooft and M. Veltman, Scalar one-loop integrals, Nucl. Phys. B153 (1979) 365-401 — the Bernoulli series for Li_2 in u = -log(1-z).

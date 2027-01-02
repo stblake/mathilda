@@ -191,7 +191,7 @@ An `Interval` argument with an integer order goes to `interval_polygamma`.
 
 ## References
 
-**See also:** [FunctionExpand](../../special-functions/FunctionExpand/), [Sum](../../calculus/Sum/), [NDArray](../../linear-algebra/NDArray/), [Gamma](../../special-functions/Gamma/), [Series](../../power-series/Series/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [FunctionExpand](../../special-functions/FunctionExpand/), [Sum](../../calculus/Sum/), [FullSimplify](../../simplification/FullSimplify/), [NDArray](../../linear-algebra/NDArray/)
 
 - DLMF §5.15 — the polygamma functions.
 - M. Abramowitz & I. A. Stegun, Handbook of Mathematical Functions, §6.4.11 — the asymptotic expansion.

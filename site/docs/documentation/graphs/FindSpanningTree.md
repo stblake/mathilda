@@ -146,7 +146,7 @@ method yields the same optimum.
 
 ## References
 
-**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [Pi](../../mathematical-constants/Pi/), [VertexList](../../graphs/VertexList/)
+**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [Protected](../../expression-information/Protected/), [Pi](../../mathematical-constants/Pi/), [VertexList](../../graphs/VertexList/)
 
 - J. B. Kruskal, *On the shortest spanning subtree of a graph and the traveling salesman problem*, Proc. Amer. Math. Soc. **7** (1956) 48-50.
 - Y. J. Chu and T. H. Liu, *On the shortest arborescence of a directed graph*, Sci. Sinica **14** (1965) 1396-1400; J. Edmonds, *Optimum branchings*, J. Res. NBS **71B** (1967) 233-240.

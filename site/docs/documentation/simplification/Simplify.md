@@ -700,6 +700,17 @@ that value only when the inverse-function decider proves the difference zero:
 
 **Wave 5 (2026-11).** An And/Or of real comparisons in one variable with exact polynomial sides is decided by the univariate real solver: `Simplify[x < 2 && x > 3]` is `False`, `Simplify[x > 3 && x > 2]` is `x > 3`. `Max`/`Min` are refined under the assumptions (`Simplify[Max[x, y], x > y]` is `x`). Wrong argument counts give `Simplify::argt` / `::nonopt`.
 
+**Relations merged under assumptions and per variable (2026-12-29).** The
+merge also runs when assumptions are given, and on an And/Or that mentions
+several variables it merges each variable's operands separately:
+`Simplify[1 < t && 2 < t, t > 0]` is `t > 2`, and
+`Simplify[x > 1 && y > 0 && x > 2 && y > 3]` is `x > 2 && y > 3`. Operands
+that couple variables (`x + y > 0`) are kept as they are. Each merge is an
+equivalence over the Reals, so it holds under any assumptions. With
+assumptions, Simplify also simplifies the unmerged form relation by relation
+and returns the smaller of the two: `Simplify[t > -1 && t < 5, t > 0]` is
+`t < 5`, not the merged `-1 < t < 5`.
+
 ## Implementation notes
 
 **Algorithm.** Simplify is a complexity-weighted, memoized candidate-set search

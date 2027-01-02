@@ -157,7 +157,7 @@ argument stays unevaluated. No special attributes beyond `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/list/riffle.c`](https://github.com/stblake/mathilda/blob/main/src/list/riffle.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

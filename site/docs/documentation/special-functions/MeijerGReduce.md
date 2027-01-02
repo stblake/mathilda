@@ -115,7 +115,7 @@ defined by the Mellin-Barnes integral
         2 pi i  /  prod_{j>n} G(a_j+rs) prod_{j>m} G(1-b_j-rs)
 ```
 
-(G = Gamma; r = 1 is the ordinary G-function). Substituting t = r s shows MeijerG[a, b, z, r] = MeijerG[a, b, w] with w = z^(1/r) on the principal branch, which is how every path below treats r.
+(G = Gamma; r = 1 is the ordinary G-function). Substituting t = r s shows MeijerG[a, b, z, r] = MeijerG[a, b, w] with log w = log z / r: w lives on the Riemann surface of the log, and for r < 1 it leaves the principal sheet when |arg z| > r pi. The numeric paths carry log w; a closed-form rewrite that hands Power[z, 1/r] to a function with a cut (U, BesselK, the Bessel normalisation, a 2F1 continued past its circle) is made only where the principal power is that w (mg_sheet_ok, mg_pq_symbolic_ok).
 
 Evaluation order in builtin_meijer_g:
 
@@ -135,6 +135,8 @@ Evaluation order in builtin_meijer_g:
      shared with the buffer and Compile[] surfaces, before any exact rewrite;
   6. arbitrary precision (any MPFR leaf, all leaves numeric): the arb Slater
      engine (flint_num_meijerg), at the minimum input precision;
+  6b. p == q and an exact (or MPFR +-1) z on the unit circle where G has no
+     value (sf_mg_unit_undefined): Indeterminate;
   7. z = 0: 0, a finite value, or ComplexInfinity where the expansion decides;
   8. automatic reduction to simpler functions (see mg_try_reduce);
   9. otherwise unevaluated.

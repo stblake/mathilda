@@ -171,7 +171,7 @@ part-way through a module still counts as a successful load. Attributes:
   copied to a `bin` directory with `MATHILDA_HOME` pointing at `src/internal`.
   The winning base directory is cached after the first successful lookup.
 - Each module is loaded **at most once**, so repeated calls — and the lazy
-  per-family loading used by [`FullSimplify`](../simplification/index.md) —
+  per-family loading used by [`FullSimplify`](../simplification/FullSimplify.md) —
   never re-register rules.
 - Generalises the bespoke fallback previously hard-coded for the CRC integral
   tables; `Get` (above) shares its file-reading core.
@@ -180,7 +180,7 @@ part-way through a module still counts as a successful load. Attributes:
 
 ## References
 
-**See also:** [Get](../../file-io/Get/)
+**See also:** [Protected](../../expression-information/Protected/), [True](../../control-flow/True/), [False](../../control-flow/False/), [FullSimplify](../../simplification/FullSimplify/), [Get](../../file-io/Get/)
 
 - Source: [`src/loadmodule.c`](https://github.com/stblake/mathilda/blob/main/src/loadmodule.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

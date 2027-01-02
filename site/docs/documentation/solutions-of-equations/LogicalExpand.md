@@ -94,7 +94,7 @@ truth of an atom like `x > 0` is never decided — that is `Reduce`'s job.
 
 ## References
 
-**See also:** [Nand](../../control-flow/Nand/), [Nor](../../control-flow/Nor/), [Xnor](../../control-flow/Xnor/), [Or](../../control-flow/Or/), [And](../../control-flow/And/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Reduce](../../solutions-of-equations/Reduce/)
+**See also:** [Nand](../../control-flow/Nand/), [Nor](../../control-flow/Nor/), [Xnor](../../control-flow/Xnor/), [Or](../../control-flow/Or/), [And](../../control-flow/And/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [True](../../control-flow/True/)
 
 - Source: [`src/solve/reduce_companions.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_companions.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)

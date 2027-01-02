@@ -116,7 +116,7 @@ closed-form derivative rule.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [Product](../../calculus/Product/)
+**See also:** [N](../../arithmetic/N/), [Product](../../calculus/Product/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §5.17 — Barnes G-function (the analytic continuation Hyperfactorial[z] = Gamma[z+1]^z / BarnesG[z+1]).
 - Source: [`src/special_functions/hyperfactorial.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hyperfactorial.c)

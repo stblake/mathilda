@@ -148,6 +148,12 @@ Work through them in order if you're new — each one builds on the last.
     values, `NDArray` round trips, Python interoperability, and timings against
     h5py, netCDF4, eccodes and pyarrow.
 
+-   :material-content-save: __[20. Saving expressions and definitions](20-saving-expressions.md)__
+
+    Binary MX files: save any value exactly with `Export` and the definitions of
+    functions or a whole package with `DumpSave`, and load them in a later
+    session; what is kept, compression, held loading, and timings against text.
+
 -   :material-grid: __[13. BLAS kernels](13-blas.md)__
 
     Call the machine-precision BLAS kernels directly through the `` BLAS` ``

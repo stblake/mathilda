@@ -275,7 +275,7 @@ expressions rather than machine numbers.
 
 ## References
 
-**See also:** [Assuming](../../simplification/Assuming/), [$Assumptions](../../simplification/$Assumptions/), [Simplify](../../simplification/Simplify/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [Reduce](../../solutions-of-equations/Reduce/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Conjugate](../../arithmetic/Conjugate/)
+**See also:** [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Abs](../../arithmetic/Abs/), [Arg](../../arithmetic/Arg/), [False](../../control-flow/False/), [True](../../control-flow/True/), [Assuming](../../simplification/Assuming/), [$Assumptions](../../simplification/$Assumptions/)
 
 - Source: [`src/refine.c`](https://github.com/stblake/mathilda/blob/main/src/refine.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)

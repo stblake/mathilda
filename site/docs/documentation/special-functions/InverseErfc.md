@@ -133,7 +133,7 @@ it (and for complex or exact-rational `s`) the call stays symbolic.
 
 ## References
 
-**See also:** [InverseErf](../../special-functions/InverseErf/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [InverseErf](../../special-functions/InverseErf/), [D](../../calculus/D/)
 
 - DLMF §7.17 — inverse error functions.
 - S. Winitzki, A handy approximation for the error function and its inverse (2008) — the closed-form seed.

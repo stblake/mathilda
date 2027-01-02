@@ -131,12 +131,13 @@ ignored. A removed symbol's registered default options go with it, whereas
 
 ## References
 
-**See also:** [ClearAll](../../assignment-and-rules/ClearAll/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [Options](../../assignment-and-rules/Options/)
+**See also:** [ClearAll](../../assignment-and-rules/ClearAll/), [Protected](../../expression-information/Protected/), [Clear](../../assignment-and-rules/Clear/), [Null](../../control-flow/Null/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [Options](../../assignment-and-rules/Options/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 - Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
+- Tests: [`tests/test_mx.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mx.c)
 - Tests: [`tests/test_subvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_subvalues.c)
 
 ## Notes & additional examples

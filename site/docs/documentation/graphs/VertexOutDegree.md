@@ -106,7 +106,7 @@ the earlier per-vertex design was `O(V*E)` (~5 s for 20000 vertices). A
 
 ## References
 
-**See also:** [VertexInDegree](../../graphs/VertexInDegree/), [VertexList](../../graphs/VertexList/)
+**See also:** [VertexInDegree](../../graphs/VertexInDegree/), [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/)
 
 - Source: [`src/graph/degree.c`](https://github.com/stblake/mathilda/blob/main/src/graph/degree.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

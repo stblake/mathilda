@@ -438,7 +438,7 @@ Mathematica (which auto-selects an unpublished metric/preprocessing); the
 
 ## References
 
-**See also:** [CMYKColor](../../graphics/CMYKColor/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [EditDistance](../../lists-and-iteration/EditDistance/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [LearnDistribution](../../machine-learning/LearnDistribution/)
+**See also:** [RGBColor](../../graphics/RGBColor/), [GrayLevel](../../graphics/GrayLevel/), [Hue](../../graphics/Hue/), [CMYKColor](../../graphics/CMYKColor/), [Protected](../../expression-information/Protected/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [EditDistance](../../lists-and-iteration/EditDistance/), [Rational](../../arithmetic/Rational/)
 
 - Source: [`src/list/find_clusters.c`](https://github.com/stblake/mathilda/blob/main/src/list/find_clusters.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

@@ -24,16 +24,80 @@ expr \>\> "filename" is equivalent to Put\[expr, "filename"\]; the bare-word for
 
 </details>
 
-## Examples (2)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (2)
+### Applications (10)
+
+Write an expression and read it back
 
 ```mathematica
-In[1]:= Put[x^2 + 1, "/tmp/mathilda_demo.m"]
+In[1]:= Put[x^2 + 1, "/tmp/mathilda_put.m"]; Get["/tmp/mathilda_put.m"]
+Out[1]= 1 + x^2
+```
 
-In[2]:= FilePrint["/tmp/mathilda_demo.m"]
+The operator form; the old contents are gone
+
+```mathematica
+In[2]:= {a, "text", 1/3} >> "/tmp/mathilda_put.m"; ReadString["/tmp/mathilda_put.m"]
+Out[2]= "{a, \"text\", 1/3}\n"
+```
+
+Several expressions, one on each line
+
+```mathematica
+In[3]:= Put[a + b, Sin[c], {1, 2}, "/tmp/mathilda_put.m"]; ReadList["/tmp/mathilda_put.m", String]
+Out[3]= {"a + b", "Sin[c]", "{1, 2}"}
+```
+
+Read all of them; Get would return only the last
+
+```mathematica
+In[4]:= ReadList["/tmp/mathilda_put.m", Expression]
+Out[4]= {a + b, Sin[c], {1, 2}}
+```
+
+The value is written, not the input
+
+```mathematica
+In[5]:= n = 10; Put[n!, "/tmp/mathilda_put.m"]; ReadString["/tmp/mathilda_put.m"]
+Out[5]= "3628800\n"
+```
+
+Hold keeps an expression unevaluated
+
+```mathematica
+In[6]:= Put[Hold[n!], "/tmp/mathilda_put.m"]; ReadString["/tmp/mathilda_put.m"]
+Out[6]= "Hold[Factorial[n]]\n"
+```
+
+With only a name, an empty file is made
+
+```mathematica
+In[7]:= Put["/tmp/mathilda_put.m"]; FileSize["/tmp/mathilda_put.m"]
+Out[7]= 0
+```
+
+An open stream is written to and stays open
+
+```mathematica
+In[8]:= out = OpenWrite["/tmp/mathilda_put.m"]; Put[a, out]; Put[b, out]; Close[out]; ReadList["/tmp/mathilda_put.m", String]
+Out[8]= {"a", "b"}
+```
+
+File wrappers are accepted
+
+```mathematica
+In[9]:= Put[1, File["/tmp/mathilda_put.m"]]; Get["/tmp/mathilda_put.m"]
+Out[9]= 1
+```
+
+A file that cannot be written
+
+```mathematica
+In[10]:= Quiet[Put[1, "/tmp/mathilda_no_such_directory/put.m"]]
+Out[10]= $Failed
 ```
 
 ## Options & behaviour
@@ -69,7 +133,21 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 ## Implementation notes
 
-`builtin_put` (and `builtin_putappend`) share `put_common`, which treats the **last** argument as the filename and writes every preceding expression to it, one per line. `Put` opens the file in `"w"` mode (truncating); each `expr_i` is serialized with `expr_to_string` (the standard printer) followed by `\n`. The single-argument form `Put["file"]` runs the loop zero times, leaving an empty file. Open failure prints `Put::noopen` and returns `$Failed`; success returns the symbol `Null`. The output is intended to be re-readable with `Get`. `ATTR_PROTECTED`. The infix `expr >> "file"` lowers to `Put[expr, "file"]`.
+**Algorithm.** `builtin_put` and `builtin_putappend` share `put_common`; they differ in the mode
+given to `fopen`, `"w"` or `"a"`. The last argument is the destination, a string or
+`File["name"]`. Every argument before it is wrapped in `InputForm`, printed with
+`expr_to_string`, and written with a newline. With no other argument the loop does nothing and an
+empty file is left. The parser turns `expr >> file` into the same call.
+
+When the destination is an `OutputStream`, `stream_by_handle` finds the open file. The text is
+written there and flushed, and the stream stays open. In that case `Put` and `PutAppend` do
+the same.
+
+**Data structures.** One string for each expression, freed after it is written.
+
+**Complexity / limits.** Linear in the size of the output. The result is `Null`. A file that cannot
+be opened gives `Put::noopen`, a closed stream `Put::openx`, both with the value `$Failed`. The
+file is written in place, so an interruption can leave part of it. `Protected`.
 
 - `Protected`.
 - The last argument must be a string; it is interpreted as a filename.
@@ -81,7 +159,7 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 ## References
 
-**See also:** [Get](../../file-io/Get/), [PutAppend](../../file-io/PutAppend/), [Set](../../assignment-and-rules/Set/), [SetDelayed](../../assignment-and-rules/SetDelayed/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [OutputStream](../../other-advanced/OutputStream/)
+**See also:** [Get](../../file-io/Get/), [Protected](../../expression-information/Protected/), [PutAppend](../../file-io/PutAppend/), [Null](../../control-flow/Null/), [$Failed](../../control-flow/$Failed/), [Set](../../assignment-and-rules/Set/), [SetDelayed](../../assignment-and-rules/SetDelayed/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/)
 
 - Source: [`src/readwrite.c`](https://github.com/stblake/mathilda/blob/main/src/readwrite.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
@@ -94,4 +172,10 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 ### Notes
 
-`Put[expr, "file"]` (equivalently `expr >> "file"`) writes `expr` to the file, replacing any prior contents. Read it back with `Get`.
+`Put[expr, "file"]`, or `expr >> "file"`, writes `expr` as input text, replacing what was in the
+file. The directory must exist. `PutAppend`, or `>>>`, adds to the file instead.
+
+The text form is readable and can be edited, and `Get` reads it back. For large data or exact
+machine numbers use `Export["file.mx", expr]`. To save the definitions of a function use
+`DumpSave`, since `Put[f, "file"]` writes only the name `f`. To write plain text without
+quotes use `WriteString` or `Export`.

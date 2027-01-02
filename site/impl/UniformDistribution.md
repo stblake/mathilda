@@ -1,22 +1,12 @@
 ---
-source: src/ml/dist.c
+source: src/ml/dist_formula.c
 ---
-**Definition.** `UniformDistribution[{lo, hi}]` is a **distribution object** representing the
-continuous uniform distribution on `[lo, hi]`; `UniformDistribution[]` is uniform on
-`{0, 1}`. It is an inert, `Protected` head, not a function: `UniformDistribution[{0, 1}]`
-evaluates to itself, and its meaning is supplied by the consumers in `src/ml/dist.c` (`PDF`,
-`RandomVariate`), which parse it into an internal `MlDist` record.
+**Algorithm.** `UniformDistribution` is an inert head with no evaluation rule. The property functions call `ml_dist_closed_form`, where `fd_read` recognises the interval form (`FD_UNIFORM`) and the box form (`FD_UNIFORM_BOX`). For an interval, `fd_point` builds the density `1/(b-a)` and the CDF `(x-a)/(b-a)` as `Piecewise` expressions, and the quantile `a + (b-a) q`. Mean and median are `(a+b)/2` and the variance is `(b-a)^2/12`.
 
-**Representation.** The object stays an `EXPR_FUNCTION` with head `UniformDistribution`, so
-`Head[UniformDistribution[{0, 1}]]` is `UniformDistribution`. When a consumer reads it, the
-parser (`ml_parse_distribution` in `dist.c`) sets the internal kind to `ML_D_UNIFORM` with
-endpoints `a = lo`, `b = hi`; the no-argument form defaults to `a = 0, b = 1`. A spec whose
-upper endpoint does not exceed the lower (`b > a` fails) is rejected, so the object never
-yields a degenerate density.
+For a box, `fd_box` gives the density as one over the volume where every coordinate is inside, the CDF as the product of the coordinate CDFs, and the mean as the midpoints. A box has no variance, median or quantile.
 
-**Usage & limits.** `PDF[UniformDistribution[{lo, hi}], x]` returns `1/(hi - lo)` for
-`lo <= x <= hi` (endpoints included, Wolfram's convention for a continuous uniform) and `0`
-strictly outside; `RandomVariate[UniformDistribution[{lo, hi}]]` draws a sample. These
-numeric consumers evaluate at machine precision, so `PDF[...]` comes back as a machine real.
-Symbolic moment functions such as `Mean`, `Variance` and `CDF` are **not** yet wired to this
-object and are left unevaluated. It sits beside `NormalDistribution` in the same module.
+`PDF` with machine-number input on an interval is computed in `double` by `ml_pdf_at` in `src/ml/dist.c`. `RandomVariate` computes `a + (b-a) u` from a uniform draw `u`; for a box, `box_randomvariate` uses one draw per coordinate.
+
+**Data structures.** Expressions for the closed forms, the `MlDist` record for machine work.
+
+**Complexity / limits.** Constant work per point, or one step per coordinate for a box. Numeric bounds that are not in increasing order give `UniformDistribution::ordr`. `Protected`.

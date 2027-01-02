@@ -120,7 +120,7 @@ list in the multi-dataset form is replaced by a single zero bar. Defaults
 
 ## References
 
-**See also:** [ChartStyle](../../other-advanced/ChartStyle/), [ChartLabels](../../other-advanced/ChartLabels/), [BarSpacing](../../other-advanced/BarSpacing/)
+**See also:** [ChartStyle](../../graphics/ChartStyle/), [ChartLabels](../../graphics/ChartLabels/), [BarSpacing](../../graphics/BarSpacing/), [None](../../expression-information/None/), [Automatic](../../expression-information/Automatic/), [Graphics](../../graphics/Graphics/)
 
 - Source: [`src/graphics/barchart.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/barchart.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

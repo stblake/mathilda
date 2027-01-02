@@ -86,7 +86,7 @@ rank-1 array shapes (`Compiled -> True`).
 
 ## References
 
-**See also:** [Sin](../../elementary-functions/Sin/), [NDArray](../../linear-algebra/NDArray/), [SinIntegral](../../special-functions/SinIntegral/)
+**See also:** [Sin](../../elementary-functions/Sin/), [NDArray](../../linear-algebra/NDArray/), [SinIntegral](../../special-functions/SinIntegral/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/special_functions/sinc.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/sinc.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)

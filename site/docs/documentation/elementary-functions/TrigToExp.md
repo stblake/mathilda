@@ -79,6 +79,8 @@ Expand`, which costs 30–130 ms on Tan-rich inputs.
 
 ## References
 
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
+
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)
 - Tests: [`tests/test_audit_elementary_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_elementary_functions.c)

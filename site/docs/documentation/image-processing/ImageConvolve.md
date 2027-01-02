@@ -74,7 +74,7 @@ real entries.
 
 ## References
 
-**See also:** [ImagePad](../../image-processing/ImagePad/), [Pi](../../mathematical-constants/Pi/), [ImageCorrelate](../../image-processing/ImageCorrelate/)
+**See also:** [ImagePad](../../image-processing/ImagePad/), [Pi](../../mathematical-constants/Pi/), [Protected](../../expression-information/Protected/), [ImageCorrelate](../../image-processing/ImageCorrelate/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

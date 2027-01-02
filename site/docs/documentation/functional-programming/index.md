@@ -1,7 +1,8 @@
 # Functional Programming
 
-42 built-in function(s) in this category.
+43 built-in function(s) in this category.
 
+- [`$AutoCompilation`]($AutoCompilation.md) — $AutoCompilation  _(Stable)_
 - [`AllTrue`](AllTrue.md) — AllTrue[list, test]  _(Stable)_
 - [`AnyTrue`](AnyTrue.md) — AnyTrue[list, test]  _(Stable)_
 - [`BlockMap`](BlockMap.md) — BlockMap[f, list, n]  _(Stable)_

@@ -82,7 +82,7 @@ algebra heads.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [EdgeList](../../graphs/EdgeList/)
+**See also:** [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/), [EdgeList](../../graphs/EdgeList/)
 
 - Source: [`src/graph/incmat.c`](https://github.com/stblake/mathilda/blob/main/src/graph/incmat.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

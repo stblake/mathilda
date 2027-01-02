@@ -150,20 +150,18 @@ Out[1]= 2/Pi
 
 ### A frontier case: the quartic product
 
-Push the telescoping idea to a *quartic* denominator and you reach the current
-edge of Mathilda's closed-form engine. The product `(k⁴-1)/(k⁴+1)` mixes real
-roots (`±1`) with the complex roots of `k⁴+1`, and Mathilda returns it
-unevaluated:
+The same idea works for a *quartic* denominator. The product `(k⁴-1)/(k⁴+1)`
+mixes real roots (`±1`) with the complex roots of `k⁴+1`:
 
 ```mathematica
 In[1]:= Product[(k^4 - 1)/(k^4 + 1), {k, 2, Infinity}]
-Out[1]= Product[(k^4 - 1)/(k^4 + 1), {k, 2, Infinity}]
+Out[1]= (Pi Sinh[Pi])/(-Cos[Sqrt[2] Pi] + Cosh[Sqrt[2] Pi])
 ```
 
-It still has a beautiful closed form, obtained by applying the sine and sinh
-factorizations simultaneously (`k⁴-1` uses both `sin` and `sinh`, `k⁴+1` uses
-the fourth roots of `-1`). The result is `π sinh(π)/(cosh(√2 π) - cos(√2 π))` —
-and here is a genuine caution for the reader: several online sources quote this
+The closed form comes from applying the sine and sinh factorizations
+simultaneously (`k⁴-1` uses both `sin` and `sinh`, `k⁴+1` uses
+the fourth roots of `-1`). The result is `π sinh(π)/(cosh(√2 π) - cos(√2 π))`,
+and here is a caution for the reader: several online sources quote this
 as `cosh(π) - cos(π)`, **dropping the `√2`**. `NProduct` settles the matter to
 twenty digits:
 
@@ -176,8 +174,8 @@ Out[2]= 0.84805404935290039213
 ```
 
 The `√2` version matches; the `cosh(π) - cos(π)` version would give `≈ 2.881`, a
-different number entirely. When a symbolic engine declines to guess, `NProduct`
-is how you check which "known" answer is actually correct.
+different number entirely. `NProduct` is how you check which "known" answer is
+actually correct.
 
 ## Exponential limits: e, the Euler–Mascheroni constant, and Glaisher
 

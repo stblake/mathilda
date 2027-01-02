@@ -160,7 +160,7 @@ trailing decimal digits ignored, default `Log10[2^7]` = 2.10721 (7 bits).
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [NumericQ](../../expression-information/NumericQ/), [N](../../arithmetic/N/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [Orderless](../../expression-information/Orderless/), [Plus](../../arithmetic/Plus/), [Block](../../scoping-constructs/Block/)
+**See also:** [False](../../control-flow/False/), [True](../../control-flow/True/), [Pi](../../mathematical-constants/Pi/), [NumericQ](../../expression-information/NumericQ/), [N](../../arithmetic/N/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [Orderless](../../expression-information/Orderless/)
 
 - Source: [`src/comparisons.c`](https://github.com/stblake/mathilda/blob/main/src/comparisons.c)
 - Specification: [`docs/spec/builtins/comparisons.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/comparisons.md)

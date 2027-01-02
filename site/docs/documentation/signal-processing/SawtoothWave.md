@@ -90,13 +90,14 @@ Out[9]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 2, "Commo
 
 ## References
 
-**See also:** [SquareWave](../../signal-processing/SquareWave/), [TriangleWave](../../signal-processing/TriangleWave/)
+**See also:** [SquareWave](../../signal-processing/SquareWave/), [TriangleWave](../../signal-processing/TriangleWave/), [Listable](../../expression-information/Listable/)
 
 - A. V. Oppenheim, A. S. Willsky and S. H. Nawab, *Signals and Systems*, 2nd ed. (Prentice Hall, 1997), ch. 3.
 - P. Virtanen et al., *SciPy 1.0: fundamental algorithms for scientific computing in Python*, Nature Methods **17** (2020) 261-272.
 - Source: [`src/signal/waveforms.c`](https://github.com/stblake/mathilda/blob/main/src/signal/waveforms.c)
 - Specification: [`docs/spec/builtins/signal-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/signal-processing.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
+- Tests: [`tests/test_plot_range.c`](https://github.com/stblake/mathilda/blob/main/tests/test_plot_range.c)
 - Tests: [`tests/test_signal_windows.c`](https://github.com/stblake/mathilda/blob/main/tests/test_signal_windows.c)
 
 ## Notes & additional examples

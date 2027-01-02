@@ -129,7 +129,7 @@ buffer. The output preserves the input list's head only in the `FoldList` form.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [FoldList](../../data-structures/FoldList/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [FoldList](../../data-structures/FoldList/)
 
 - Richard Bird, *Introduction to Functional Programming using Haskell*, 2nd ed. (the foldl/reduce accumulator pattern).
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)

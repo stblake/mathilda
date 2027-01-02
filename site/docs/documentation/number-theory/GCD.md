@@ -61,7 +61,7 @@ Out[10]= 8
 
 ## References
 
-**See also:** [LCM](../../number-theory/LCM/), [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Orderless](../../expression-information/Orderless/)
+**See also:** [LCM](../../number-theory/LCM/), [Flat](../../expression-information/Flat/), [Listable](../../expression-information/Listable/), [OneIdentity](../../expression-information/OneIdentity/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on the Euclidean algorithm.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on GCD computation over the integers and rationals.

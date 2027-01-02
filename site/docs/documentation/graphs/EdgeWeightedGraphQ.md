@@ -73,7 +73,7 @@ or non-negative. A non-graph argument gives `False` and never stays unevaluated.
 
 ## References
 
-**See also:** [WeightedGraphQ](../../graphs/WeightedGraphQ/), [EdgeWeight](../../graphs/EdgeWeight/)
+**See also:** [WeightedGraphQ](../../graphs/WeightedGraphQ/), [True](../../control-flow/True/), [EdgeWeight](../../graphs/EdgeWeight/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/gops_preds.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_preds.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

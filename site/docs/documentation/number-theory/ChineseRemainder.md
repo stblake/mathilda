@@ -100,6 +100,8 @@ sub-quadratic GCD. No factorisation of the moduli is required.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/)
+
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", §4.3.2 (modular arithmetic and the CRT).
 - Ding, Pei & Salomaa, "Chinese Remainder Theorem: Applications in Computing, Coding, Cryptography" (1996).
 - von zur Gathen & Gerhard, "Modern Computer Algebra", §5.4 (the extended Euclidean algorithm and CRT).

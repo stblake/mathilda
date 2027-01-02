@@ -87,6 +87,8 @@ arrays.
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
+
 - Source: [`src/graph/gops_preds.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_preds.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
 - Tests: [`tests/test_audit_graphs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphs.c)

@@ -128,7 +128,7 @@ mismatched shapes, or fewer than two observations.
 
 ## References
 
-**See also:** [Covariance](../../statistics/Covariance/)
+**See also:** [Protected](../../expression-information/Protected/), [Covariance](../../statistics/Covariance/)
 
 - Source: [`src/stats/corrcov.c`](https://github.com/stblake/mathilda/blob/main/src/stats/corrcov.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)

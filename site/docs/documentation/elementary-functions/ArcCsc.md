@@ -116,7 +116,7 @@ Out[14]= -1/(Sqrt[1 - 1/x^2] x^2)
 
 ## References
 
-**See also:** [ArcCot](../../elementary-functions/ArcCot/), [ArcSec](../../elementary-functions/ArcSec/), [Cot](../../elementary-functions/Cot/), [Sec](../../elementary-functions/Sec/), [Csc](../../elementary-functions/Csc/), [ArcCos](../../elementary-functions/ArcCos/), [ArcSin](../../elementary-functions/ArcSin/), [N](../../arithmetic/N/)
+**See also:** [ArcCot](../../elementary-functions/ArcCot/), [ArcSec](../../elementary-functions/ArcSec/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Cot](../../elementary-functions/Cot/), [Sec](../../elementary-functions/Sec/), [Csc](../../elementary-functions/Csc/)
 
 - Source: [`src/trig.c`](https://github.com/stblake/mathilda/blob/main/src/trig.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

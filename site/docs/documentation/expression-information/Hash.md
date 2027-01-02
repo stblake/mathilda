@@ -167,7 +167,7 @@ Out[16]= 20553885541631119247001227156676802314981306735372789521402284493774173
 
 ## References
 
-**See also:** [InputForm](../../expression-information/InputForm/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [InputForm](../../expression-information/InputForm/)
 
 - G. Fowler, L. C. Noll, K.-P. Vo, D. Eastlake and T. Hansen, *The FNV Non-Cryptographic Hash Algorithm*, IETF Internet-Draft draft-eastlake-fnv.
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)

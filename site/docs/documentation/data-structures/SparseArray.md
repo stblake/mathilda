@@ -151,7 +151,7 @@ allocation. This is a deliberate, documented limitation.
 
 ## References
 
-**See also:** [InputForm](../../expression-information/InputForm/), [FullForm](../../expression-information/FullForm/), [Union](../../structural-manipulation/Union/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Normal](../../data-structures/Normal/), [Length](../../structural-manipulation/Length/)
+**See also:** [InputForm](../../expression-information/InputForm/), [FullForm](../../expression-information/FullForm/), [Union](../../structural-manipulation/Union/), [True](../../control-flow/True/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Normal](../../data-structures/Normal/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

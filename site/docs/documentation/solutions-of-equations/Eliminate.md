@@ -285,7 +285,7 @@ The algebraic path moves each equation to `lhs − rhs` form, collects all varia
 
 ## References
 
-**See also:** [Solve](../../solutions-of-equations/Solve/), [GroebnerBasis](../../algebra/GroebnerBasis/), [I](../../mathematical-constants/I/), [Reduce](../../solutions-of-equations/Reduce/), [TrigExpand](../../elementary-functions/TrigExpand/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Log](../../elementary-functions/Log/)
+**See also:** [Solve](../../solutions-of-equations/Solve/), [GroebnerBasis](../../algebra/GroebnerBasis/), [Automatic](../../expression-information/Automatic/), [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [I](../../mathematical-constants/I/), [Reduce](../../solutions-of-equations/Reduce/)
 
 - T. Becker, V. Weispfenning, *Gröbner Bases* (Springer, 1993).
 - D. Cox, J. Little, D. O'Shea, *Ideals, Varieties, and Algorithms* (Springer).

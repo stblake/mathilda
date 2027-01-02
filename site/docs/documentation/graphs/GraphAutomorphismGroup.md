@@ -87,6 +87,8 @@ Out[9]= PermutationGroup[{Cycles[{{2, 3}}], Cycles[{{3, 4}}], Cycles[{{1, 4}}]}]
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - B. D. McKay and A. Piperno, *Practical graph isomorphism, II*, J. Symbolic Comput. **60** (2014) 94-112.
 - Source: [`src/graph/galg_isoheads.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_isoheads.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

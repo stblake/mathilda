@@ -147,7 +147,7 @@ Out[17]= Infinity
 
 ## References
 
-**See also:** [BesselJ](../../special-functions/BesselJ/), [BesselK](../../special-functions/BesselK/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [Normal](../../data-structures/Normal/), [Plus](../../arithmetic/Plus/)
+**See also:** [BesselJ](../../special-functions/BesselJ/), [BesselK](../../special-functions/BesselK/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/), [Normal](../../data-structures/Normal/), [Listable](../../expression-information/Listable/)
 
 - DLMF §10.25.2 — power series I_nu(z) = Sum_k (z/2)^{nu+2k}/(k! Gamma(nu+k+1)).
 - DLMF §10.40.5 — the large-argument asymptotic expansion of I_nu(z).

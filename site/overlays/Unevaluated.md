@@ -1,40 +1,22 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= Length[Unevaluated[Plus[5, 6, 7, 8]]]  (* Length sees the held Plus, not a sum *)
-```
-
-```mathematica
-In[1]:= Length[Unevaluated[1 + 2 + 3]]
-```
-
-```mathematica
-In[1]:= Length[Unevaluated[Sequence[a, b]]]  (* stripping happens after Sequence splicing *)
-```
-
-```mathematica
-In[1]:= Hold[Unevaluated[1 + 2]]  (* a genuinely held slot keeps the wrapper *)
-```
-
-```mathematica
-In[1]:= HoldComplete[Unevaluated[1 + 2]]
-```
-
-```mathematica
-In[1]:= Attributes[Unevaluated]
+In[1]:= Length[Unevaluated[1 + 2 + 3]]  (* The sum has three terms; without the wrapper Length would see 6 *)
+In[2]:= Head[Unevaluated[2^3]]  (* The structure of an expression that would evaluate *)
+In[3]:= Length[2^3]  (* For comparison, the argument is evaluated to the number 8 *)
+In[4]:= x = 5; f[Unevaluated[x]]  (* With no rule for f to apply, the wrapper is kept *)
+In[5]:= SymbolName[Unevaluated[x]]  (* The name of a symbol that has a value *)
+In[6]:= depth[e_] := Length[Unevaluated[e]]; SetAttributes[depth, HoldAll]; depth[a b c + 1 + 1]  (* Passing on a held argument without evaluating it *)
+In[7]:= Length[Unevaluated[Sequence[a, b]]]  (* The function receives two arguments as one expression *)
+In[8]:= Hold[Unevaluated[1 + 2]]  (* In a held position the wrapper stays *)
+In[9]:= Attributes[Unevaluated]  (* It holds its own argument completely *)
 ```
 
 ### Notes
 
-`f[Unevaluated[expr]]` makes an ordinary head `f` hold the single argument `expr`
-that it would normally evaluate: the wrapper is stripped in the non-held slot, but
-stripping it does **not** force evaluation of the exposed content for that step —
-so `Length[Unevaluated[1 + 2 + 3]]` is `3`, because `Length` sees the held
-`Plus[1, 2, 3]`.
+`f[Unevaluated[expr]]` calls `f` with `expr` unevaluated, as if `f` had a hold attribute for this one
+call. The wrapper is removed before the builtin or the rules of `f` see the argument. What `f`
+does with the argument afterwards may still evaluate it.
 
-The wrapper is **not** stripped in a slot that was already held — under `HoldAll`,
-`HoldFirst`/`HoldRest`, or `HoldAllComplete` — because the argument was never going
-to be evaluated: `Hold[Unevaluated[1 + 2]]` stays intact. Stripping happens after
-`Sequence` flattening, so a `Sequence` directly inside `Unevaluated` survives into
-the argument slot. `Unevaluated` itself carries `HoldAllComplete`, so as a
-top-level expression it evaluates to itself.
+Use `Unevaluated` for a single call, a hold attribute to protect every call of a function, and
+`Hold` to keep an expression unevaluated in a stored result.

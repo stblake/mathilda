@@ -83,7 +83,7 @@ Out[9]= "System`"
 
 ## References
 
-**See also:** [Dialog](../../control-flow/Dialog/), [Return](../../control-flow/Return/), [Block](../../scoping-constructs/Block/)
+**See also:** [Dialog](../../control-flow/Dialog/), [Return](../../control-flow/Return/), [True](../../control-flow/True/), [Block](../../scoping-constructs/Block/)
 
 - Source: [`src/dialog.c`](https://github.com/stblake/mathilda/blob/main/src/dialog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

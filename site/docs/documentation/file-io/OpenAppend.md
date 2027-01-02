@@ -108,7 +108,7 @@ the returned object, the id handle, and the `Close`/`atexit` lifecycle are ident
 
 ## References
 
-**See also:** [OpenRead](../../file-io/OpenRead/), [OpenWrite](../../file-io/OpenWrite/), [$TemporaryDirectory](../../file-io/$TemporaryDirectory/), [Close](../../file-io/Close/), [Write](../../file-io/Write/), [InputForm](../../expression-information/InputForm/), [FortranForm](../../expression-information/FortranForm/), [CForm](../../expression-information/CForm/)
+**See also:** [OpenRead](../../file-io/OpenRead/), [OpenWrite](../../file-io/OpenWrite/), [$TemporaryDirectory](../../file-io/$TemporaryDirectory/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [Close](../../file-io/Close/), [Write](../../file-io/Write/), [InputForm](../../expression-information/InputForm/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

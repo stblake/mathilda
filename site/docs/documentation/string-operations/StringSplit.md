@@ -145,7 +145,7 @@ Zero-length substrings between two adjacent interior delimiters are kept; empty 
 
 ## References
 
-**See also:** [StringCases](../../string-operations/StringCases/), [StringMatchQ](../../string-operations/StringMatchQ/), [StringContainsQ](../../string-operations/StringContainsQ/), [StringFreeQ](../../string-operations/StringFreeQ/), [StringStartsQ](../../string-operations/StringStartsQ/), [StringEndsQ](../../string-operations/StringEndsQ/), [StringReplace](../../string-operations/StringReplace/)
+**See also:** [StringCases](../../string-operations/StringCases/), [StringMatchQ](../../string-operations/StringMatchQ/), [StringContainsQ](../../string-operations/StringContainsQ/), [StringFreeQ](../../string-operations/StringFreeQ/), [StringStartsQ](../../string-operations/StringStartsQ/), [StringEndsQ](../../string-operations/StringEndsQ/), [StringReplace](../../string-operations/StringReplace/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringsplit.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringsplit.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

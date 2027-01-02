@@ -1,27 +1,8 @@
 ---
 source: src/match.c
 ---
-**Definition.** `OrderlessPatternSequence[p1, ..., pm]` is a **pattern object** that matches
-a sequence of arguments which, taken **in any order**, together match `p1, ..., pm`. It is
-not a function that evaluates — it is a construct understood by the pattern matcher in
-`src/match.c`. The symbol carries the `Protected` attribute and the docstring in
-`src/info.c`; there is no builtin, so it is inert outside a pattern position.
+**What it is.** `OrderlessPatternSequence[p1, ..., pm]` is a pattern object without a C handler. It matches a run of arguments that, in some order, match p1 to pm.
 
-**Algorithm.** When the matcher meets an `OrderlessPatternSequence[q0..q_{nq-1}]` in a
-pattern argument list (optionally inside a named `x:` wrapper), it tries to match the `nq`
-sub-patterns against a chosen subset of the subject's arguments **under every permutation**,
-accepting the first assignment that binds all sub-patterns consistently (the
-`orderless_pattern_sequence` handling in `src/match.c`). This is the permutation analogue of
-`PatternSequence`, which matches the sub-patterns in positional order; it is what lets a
-pattern pick out a required combination of arguments regardless of where they appear, the
-way `Orderless` attributes do for whole heads.
+**What reads it.** When `match_args_internal` in `match.c` meets it, it determines how many arguments the patterns can take together and tries runs of these lengths, starting at the current argument. For each run `ops_assign` looks for an assignment of arguments to patterns: it takes the patterns in turn, gives each one an argument, or several for a sequence pattern, that has not been used, and goes back when a later pattern finds none. When all arguments of the run are used, the match continues with the patterns behind the object. If that fails, the next assignment is tried. A name given to the whole object is bound to the arguments in their original order.
 
-**Data structures.** Pattern and subject are ordinary `Expr` trees; bindings live in a
-`MatchEnv`. Matching enumerates permutations of the sub-patterns against candidate argument
-positions, reusing `env_new`/`match`/`env_free` and the shared sequence-backtracking
-machinery.
-
-**Complexity / limits.** Because it searches over orderings, the cost grows factorially in
-the number of sub-patterns `nq`, so it is meant for a handful of sub-patterns, not a long
-list. Within those sub-patterns, ordinary and variable-length patterns (`_`, `__`, `___`)
-are allowed and backtrack as usual.
+**Limits.** For m patterns there can be m! assignments, so the cost grows very fast when the patterns are general, as with several blanks. Literal patterns fail early and are cheap. Attributes: `Protected`.

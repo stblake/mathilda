@@ -182,7 +182,7 @@ Out[12]= -1/(2 Sqrt[2] (Sqrt[2] - x)) - 1/(2 Sqrt[2] (Sqrt[2] + x))
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [RowReduce](../../linear-algebra/RowReduce/), [PolynomialExtendedGCD](../../algebra/PolynomialExtendedGCD/), [Together](../../algebra/Together/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [I](../../mathematical-constants/I/), [RowReduce](../../linear-algebra/RowReduce/), [PolynomialExtendedGCD](../../algebra/PolynomialExtendedGCD/), [Together](../../algebra/Together/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on partial fraction decomposition.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on partial fractions and the extended Euclidean algorithm.

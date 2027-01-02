@@ -91,7 +91,7 @@ a level.
 
 ## References
 
-**See also:** [SelectFirst](../../functional-programming/SelectFirst/), [HoldRest](../../other-advanced/HoldRest/)
+**See also:** [SelectFirst](../../functional-programming/SelectFirst/), [True](../../control-flow/True/), [HoldRest](../../expression-information/HoldRest/)
 
 - Source: [`src/patterns.c`](https://github.com/stblake/mathilda/blob/main/src/patterns.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

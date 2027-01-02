@@ -16,6 +16,13 @@ In[1]:= Reap[Sow[1, "a"]; Sow[2, "b"]; Sow[3, "a"], _]  (* grouped by tag in fir
 In[1]:= Sow[42]  (* returns its value; collection is a side effect *)
 ```
 
+```mathematica
+In[5]:= Reap[Sow[7, {"a", "b"}], _]  (* a list of tags records the value once for each tag *)
+In[6]:= Reap[Do[If[PrimeQ[n], Sow[n]], {n, 30}]][[2, 1]]  (* collecting a number of results not known in advance *)
+In[7]:= Reap[FixedPoint[Sow[N[(# + 2/#)/2]] &, 1.]][[2, 1]]  (* the iterates of Newton's method for the square root of 2 *)
+In[8]:= Reap[Sow[1, a]; Reap[Sow[2, a]; Sow[3, b], b], a]  (* the inner Reap wants only the tag b, so the value 2 reaches the outer one *)
+```
+
 ### Notes
 
 `Sow[e]` records `e` into the nearest enclosing `Reap` and returns `e` unchanged — it is

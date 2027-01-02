@@ -69,7 +69,7 @@ image's channels are binned together into the same histogram.
 
 ## References
 
-**See also:** [Histogram](../../graphics/Histogram/), [ImageData](../../image-processing/ImageData/)
+**See also:** [Histogram](../../graphics/Histogram/), [Protected](../../expression-information/Protected/), [ImageData](../../image-processing/ImageData/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

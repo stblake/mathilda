@@ -220,14 +220,14 @@ Arbitrary-precision arrays are not implemented yet.
 
 ## References
 
-**See also:** [CompiledFunction](../../control-flow/CompiledFunction/), [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Plot](../../graphics/Plot/), [FindMinimum](../../numerical-calculus/FindMinimum/), [NDSolve](../../numerical-calculus/NDSolve/), [Head](../../structural-manipulation/Head/)
+**See also:** [CompiledFunction](../../control-flow/CompiledFunction/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Plot](../../graphics/Plot/), [FindMinimum](../../numerical-calculus/FindMinimum/), [NDSolve](../../numerical-calculus/NDSolve/)
 
 - Source: [`src/compile/compiled_function.c`](https://github.com/stblake/mathilda/blob/main/src/compile/compiled_function.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
+- Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
+- Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
 - Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
-- Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
-- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 
 ## Notes & additional examples
 

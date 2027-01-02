@@ -105,7 +105,7 @@ every cell is a colour, a raw pixel-grid renderer. Defaults `Frame -> True`,
 
 ## References
 
-**See also:** [Frame](../../other-advanced/Frame/), [ComplexPlot](../../graphics/ComplexPlot/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/), [DensityPlot](../../graphics/DensityPlot/), [HoldAll](../../expression-information/HoldAll/), [CMYKColor](../../graphics/CMYKColor/), [AspectRatio](../../other-advanced/AspectRatio/)
+**See also:** [Opacity](../../graphics/Opacity/), [Frame](../../graphics/Frame/), [ComplexPlot](../../graphics/ComplexPlot/), [List](../../lists-and-iteration/List/), [NDArray](../../linear-algebra/NDArray/), [DensityPlot](../../graphics/DensityPlot/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graphics/arrayplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/arrayplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

@@ -100,7 +100,7 @@ delegate) and participates in auto-compilation. A symmetric sample gives exactly
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [Kurtosis](../../statistics/Kurtosis/)
+**See also:** [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [List](../../lists-and-iteration/List/), [Kurtosis](../../statistics/Kurtosis/)
 
 - M. G. Kendall, A. Stuart and J. K. Ord, *The Advanced Theory of Statistics*, Vol. 1 (Griffin, 1987), §3.31 (the standardized third moment).
 - Source: [`src/stats/skewness.c`](https://github.com/stblake/mathilda/blob/main/src/stats/skewness.c)

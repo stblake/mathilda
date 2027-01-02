@@ -138,7 +138,7 @@ count. `n == 0` is left unevaluated, and a wrong argument count emits `PrimeNu::
 
 ## References
 
-**See also:** [PrimeOmega](../../number-theory/PrimeOmega/)
+**See also:** [PrimeOmega](../../number-theory/PrimeOmega/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — the prime-factor counting functions nu and Omega (Chapter 22).
 - Source: [`src/numbertheory/primenu.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/primenu.c)

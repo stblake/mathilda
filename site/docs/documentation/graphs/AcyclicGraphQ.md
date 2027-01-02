@@ -136,7 +136,7 @@ argument also returns `False` (it is a predicate), never unevaluated.
 
 ## References
 
-**See also:** [UndirectedGraphQ](../../graphs/UndirectedGraphQ/)
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/), [UndirectedGraphQ](../../graphs/UndirectedGraphQ/)
 
 - A. B. Kahn, *Topological sorting of large networks*, Comm. ACM **5** (1962) 558-562.
 - Source: [`src/graph/acyclic.c`](https://github.com/stblake/mathilda/blob/main/src/graph/acyclic.c)

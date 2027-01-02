@@ -86,7 +86,7 @@ emits `JacobiSymbol::argrx`.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - K. Ireland and M. Rosen, *A Classical Introduction to Modern Number Theory*, 2nd ed., Springer, 1990 — the Legendre and Jacobi symbols and quadratic reciprocity (Chapter 5).
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008.

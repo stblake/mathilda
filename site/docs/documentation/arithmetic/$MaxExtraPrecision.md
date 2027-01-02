@@ -116,7 +116,7 @@ When the cap is reached without certification, `N` issues `N::meprec` through th
 
 ## References
 
-**See also:** [Block](../../scoping-constructs/Block/), [$MaxPrecision](../../expression-information/$MaxPrecision/), [N](../../arithmetic/N/)
+**See also:** [Protected](../../expression-information/Protected/), [Block](../../scoping-constructs/Block/), [Infinity](../../mathematical-constants/Infinity/), [$MaxPrecision](../../expression-information/$MaxPrecision/), [N](../../arithmetic/N/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

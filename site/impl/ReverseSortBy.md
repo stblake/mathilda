@@ -1,21 +1,10 @@
 ---
 source: src/sort.c
 ---
-**Algorithm.** `builtin_reverse_sort_by` is `Reverse` of `SortBy`: it re-heads its
-arguments onto `SortBy` (`sort_call_as`), calls `builtin_sort_by`, and flips the
-top level with the shared `reverse_top_level` helper. The three-argument form
-`ReverseSortBy[coll, f, p]` is treated as `SortBy[coll, f, p[#2, #1] &]`
-(`sort_by_with_p` with the ordering reversed), which differs from
-`Reverse[SortBy[coll, f, p]]` on ties — again the Mathematica-15 convention.
+**Algorithm.** `builtin_reverse_sort_by` reduces the work to `SortBy`. For two arguments it builds the corresponding `SortBy` call (`sort_call_as`), runs `builtin_sort_by`, and reverses the elements of the result with `reverse_top_level`. Ties are broken by the canonical order of the elements themselves, so after the reversal equal keys appear in reverse canonical order.
 
-As with `ReverseSort`, the `NDArray` arm of `reverse_top_level` is a correctness
-fix: a packed buffer is reversed by a row-sized `memcpy` swap rather than silently
-passing through as `SortBy`'s ascending result. Over an association the sort is by
-`f` of each value.
+The form with an ordering function p is not a reversal of the finished list. `sort_by_with_p` puts the elements in canonical order first and then merge-sorts them with the test `p[key2, key1]`, that is, with the two arguments of p exchanged. An association is sorted by `f` of each value, and the keys go with their values. With one argument the operator form stays unevaluated until it is applied.
 
-**Data structures.** A synthesised `SortBy[...]` call (copies of the arguments)
-and an in-place reversal of the sorted result's argument array (or a row-block
-`memcpy` swap for a packed buffer).
+**Data structures.** The keys are computed once per element and stored next to the elements. A packed array is reversed directly in its buffer, one row at a time.
 
-**Complexity / limits.** `O(n)` key evaluations plus the `O(n log n)` underlying
-`SortBy` and an `O(n)` reversal.
+**Complexity / limits.** n evaluations of `f`, O(n log n) comparisons, and a linear reversal. Attributes: `Protected`.

@@ -85,7 +85,7 @@ separated without deleting an endpoint). A non-graph argument, or `s == t`, retu
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [VertexConnectivity](../../graphs/VertexConnectivity/)
+**See also:** [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/), [VertexConnectivity](../../graphs/VertexConnectivity/)
 
 - S. Even, *An algorithm for determining whether the connectivity of a graph is at least k*, SIAM J. Comput. **4** (1975) 393-396.
 - E. A. Dinic, *Algorithm for solution of a problem of maximum flow in networks with power estimation*, Soviet Math. Dokl. **11** (1970) 1277-1280.

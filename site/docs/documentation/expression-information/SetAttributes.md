@@ -9,33 +9,84 @@
 
 sets the attributes for s.
 
-## Examples (3)
+## Examples (8)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (8)
+
+The function now threads over lists
 
 ```mathematica
-In[1]:= SetAttributes[g, Orderless]
+In[1]:= SetAttributes[f, Listable]; f[{1, 2, 3}]
+Out[1]= {f[1], f[2], f[3]}
+```
 
-In[2]:= Attributes[g]
-Out[2]= {Orderless}
+Arguments are sorted
 
-In[3]:= g[3, 1, 2]
-Out[3]= g[1, 2, 3]
+```mathematica
+In[2]:= SetAttributes[g, Orderless]; g[3, 1, 2]
+Out[2]= g[1, 2, 3]
+```
+
+Several attributes at once
+
+```mathematica
+In[3]:= SetAttributes[h, {Flat, OneIdentity}]; h[a, h[b, c]]
+Out[3]= h[a, b, c]
+```
+
+The attributes that are now set
+
+```mathematica
+In[4]:= Attributes[h]
+Out[4]= {Flat, OneIdentity}
+```
+
+New attributes are added to the old ones
+
+```mathematica
+In[5]:= SetAttributes[h, Orderless]; Attributes[h]
+Out[5]= {Flat, OneIdentity, Orderless}
+```
+
+Several symbols at once
+
+```mathematica
+In[6]:= SetAttributes[{p, q}, HoldAll]; {p[1 + 1], q[2 + 2]}
+Out[6]= {p[1 + 1], q[2 + 2]}
+```
+
+Holding lets a function change the variables it is given
+
+```mathematica
+In[7]:= SetAttributes[swap, HoldAll]; swap[x_, y_] := ({x, y} = {y, x};); u = 1; v = 2; swap[u, v]; {u, v}
+Out[7]= {2, 1}
+```
+
+The symbol can be given by its name
+
+```mathematica
+In[8]:= SetAttributes["r", NumericFunction]; NumericQ[r[2]]
+Out[8]= True
 ```
 
 ## Implementation notes
 
-`builtin_set_attributes` (`src/attr.c`) takes a symbol spec and an attribute spec and
-OR-folds the named attribute bits into the target symbol's `SymbolDef` flag word. The
-symbol spec may be a single symbol/string or a `List` of them, in which case the same
-attribute spec is applied to each via `set_attributes_for_symbol`. Attribute names map to
-the `ATTR_*` bitflags defined in `attr.h` (e.g. `HoldAll`, `Flat`, `Orderless`,
-`Listable`, `Protected`); the helper accepts either a single attribute symbol or a `List`
-of them. The handler carries `HoldFirst` so the symbol argument is not evaluated before
-its attributes are read, and returns `Null`. Reading attributes back is the inverse
-`builtin_attributes`, which decodes the same bitflags into a sorted `List`.
+**Algorithm.** `builtin_set_attributes` and `builtin_clear_attributes` share the driver
+`attr_set_or_clear`. It first checks every target (a symbol or a string) and then every
+attribute name (`attr_spec_valid`), so a call with one bad name changes nothing. The messages
+are `SetAttributes::sym` and `SetAttributes::attnf`; the call then stays unevaluated. For each
+target `set_attributes_for_symbol` refuses a `Locked` symbol with `Attributes::locked`, and
+otherwise `add_single_attribute` sets the bits that are missing.
+
+**Data structures.** Names are converted to bits by `string_to_attribute` and stored in the
+attribute field of the symbol's `SymbolDef`. `HoldAll` is the pair of bits for `HoldFirst` and
+`HoldRest`. A real change moves the rule epoch forward, so cached evaluations that used the
+symbol are discarded.
+
+**Complexity / limits.** Proportional to the number of symbols times the number of attributes.
+Attributes: `HoldFirst`, `Protected`.
 
 **Attributes:** `HoldFirst`, `Protected`.
 
@@ -45,11 +96,18 @@ its attributes are read, and returns `Null`. Reading attributes back is the inve
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_ops.c)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
-- Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
 
 ## Notes & additional examples
 
 ### Notes
 
-`SetAttributes[s, attr]` adds an attribute to `s`. Here `Orderless` makes the evaluator sort `g`'s arguments into canonical order on every call.
+`SetAttributes[s, attr]` adds attributes to those that `s` has and returns `Null`. The first
+argument is a symbol, a string or a list of them; the second is an attribute or a list. Use
+`Attributes[s] = {...}` to replace the whole set, and `ClearAttributes` to remove some.
+
+Set attributes before making definitions: `Flat`, `Orderless` and `Listable` affect how the
+left-hand side of a definition is read, and the hold attributes decide what a definition
+receives. An unknown name gives the message `SetAttributes::attnf` and nothing is changed. The
+attributes of a `Locked` symbol cannot be changed.

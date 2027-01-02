@@ -20,18 +20,66 @@ PutAppend works the same as Put, except that it preserves any existing contents 
 
 </details>
 
-## Examples (3)
+## Examples (8)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (8)
+
+The second expression goes on a new line
 
 ```mathematica
-In[1]:= Put[x^2 + 1, "/tmp/mathilda_demo.m"]
+In[1]:= Put[x^2 + 1, "/tmp/mathilda_putappend.m"]; PutAppend[y, "/tmp/mathilda_putappend.m"]; ReadList["/tmp/mathilda_putappend.m", String]
+Out[1]= {"1 + x^2", "y"}
+```
 
-In[2]:= PutAppend[y, "/tmp/mathilda_demo.m"]
+The operator form
 
-In[3]:= FilePrint["/tmp/mathilda_demo.m"]
+```mathematica
+In[2]:= Sin[z] >>> "/tmp/mathilda_putappend.m"; ReadList["/tmp/mathilda_putappend.m", Expression]
+Out[2]= {1 + x^2, y, Sin[z]}
+```
+
+Get evaluates every line and returns the last value
+
+```mathematica
+In[3]:= Get["/tmp/mathilda_putappend.m"]
+Out[3]= Sin[z]
+```
+
+Several expressions in one call
+
+```mathematica
+In[4]:= PutAppend[1, 2, 3, "/tmp/mathilda_putappend.m"]; Length[ReadList["/tmp/mathilda_putappend.m", String]]
+Out[4]= 6
+```
+
+Keep a log of results in a loop
+
+```mathematica
+In[5]:= Put["/tmp/mathilda_putappend_log.m"]; Do[PutAppend[{k, k!}, "/tmp/mathilda_putappend_log.m"], {k, 4}]; ReadList["/tmp/mathilda_putappend_log.m"]
+Out[5]= {{1, 1}, {2, 2}, {3, 6}, {4, 24}}
+```
+
+With only a name, nothing is added and nothing is lost
+
+```mathematica
+In[6]:= PutAppend["/tmp/mathilda_putappend_log.m"]; Length[ReadList["/tmp/mathilda_putappend_log.m"]]
+Out[6]= 4
+```
+
+A missing file is created
+
+```mathematica
+In[7]:= DeleteFile["/tmp/mathilda_putappend_log.m"]; PutAppend[first, "/tmp/mathilda_putappend_log.m"]; Get["/tmp/mathilda_putappend_log.m"]
+Out[7]= first
+```
+
+A file that cannot be written
+
+```mathematica
+In[8]:= Quiet[PutAppend[1, "/tmp/mathilda_no_such_directory/log.m"]]
+Out[8]= $Failed
 ```
 
 ## Algorithm
@@ -56,7 +104,20 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 ## Implementation notes
 
-`builtin_putappend` shares `put_common` with `Put`, differing only in fopen mode: it opens the (last-argument) filename in `"a"` mode, appending each preceding expression — serialized via `expr_to_string` (the standard printer) plus a trailing `\n` — to the end of the file, creating it if absent and never truncating an existing one. `PutAppend["file"]` writes nothing. Open failure prints `PutAppend::noopen` and returns `$Failed`; success returns `Null`. `ATTR_PROTECTED`. The infix `expr >>> "file"` lowers to `PutAppend[expr, "file"]`.
+**Algorithm.** `builtin_putappend` calls `put_common`, the function behind `Put`, with the `fopen`
+mode `"a"`. The operating system then places every write at the end of the file, and a missing
+file is created. The last argument is the destination; each argument before it is wrapped in
+`InputForm`, printed with `expr_to_string` and followed by a newline. The parser turns
+`expr >>> file` into the same call.
+
+For an open `OutputStream` the text goes to that stream at its present position, exactly as with
+`Put`, and the stream stays open.
+
+**Data structures.** One string for each expression, freed after it is written.
+
+**Complexity / limits.** The cost depends on the text added, not on the size of the file. If the
+file does not end in a newline, the first expression continues its last line. The result is
+`Null`; a file that cannot be opened gives `PutAppend::noopen` and `$Failed`. `Protected`.
 
 - `Protected`.
 - Creates the file if it does not exist; otherwise preserves prior contents and appends new lines.
@@ -66,7 +127,7 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 ## References
 
-**See also:** [Put](../../file-io/Put/)
+**See also:** [Put](../../file-io/Put/), [Protected](../../expression-information/Protected/), [Null](../../control-flow/Null/), [$Failed](../../control-flow/$Failed/)
 
 - Source: [`src/readwrite.c`](https://github.com/stblake/mathilda/blob/main/src/readwrite.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
@@ -78,4 +139,9 @@ infix shorthand `expr >> "file"` and lowers it to `Put[expr, "file"]`.
 
 ### Notes
 
-`PutAppend[expr, "file"]` (equivalently `expr >>> "file"`) adds `expr` on a new line at the end of the file, creating the file if it does not exist.
+`PutAppend[expr, "file"]`, or `expr >>> "file"`, writes `expr` as input text on a new line at the
+end of the file, which is created if it does not exist. What is already there is kept; `Put`
+replaces it.
+
+The file is opened and closed on each call, so every result is on disk when the call ends. For
+many small writes open the file once with `OpenAppend` and use `Write`.

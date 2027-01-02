@@ -1,17 +1,10 @@
 ---
+source: src/numerical_calculus/findmin_driver.c
 references:
   - "J. Nocedal, S. J. Wright, *Numerical Optimization*, 2nd ed. (Springer, 2006)."
-source: src/numerical_calculus/findmin.c
 ---
-**Algorithm.** `FindMaximum` (`HoldAll | Protected`) is a thin wrapper over
-`FindMinimum` (src/numerical_calculus/findmin.c, `builtin_findmaximum`): it negates the objective,
-runs the same local optimizer, and negates the first component of the resulting
-`{f_min, {x -> x_min, ...}}` pair to report `{f_max, {x -> x_max, ...}}`. All
-machinery — Brent in 1-D, BFGS quasi-Newton / conjugate-gradient / Newton in
-n-D, symbolic gradients/Hessian with a central-difference fallback, Armijo line
-search, box-projection and quadratic-penalty constraint handling, MPFR extended
-precision — is inherited unchanged from `FindMinimum`. See `FindMinimum` for the
-full description.
+**Algorithm.** `findmax_driver_named` negates the function, runs the `FindMinimum` driver on it, and changes the sign of the reported value. For `{f, cons}` only `f` is negated. Method choice is that of `FindMinimum`: Brent's method for one free variable, BFGS with a strong-Wolfe line search for several, Levenberg-Marquardt when the negated function is a sum of squares, Powell's method for two starts for each variable, and sequential quadratic programming or an augmented Lagrangian for general constraints.
 
-**Complexity / limits.** Same as `FindMinimum`: local search only. The negation
-is precision-aware (`mpfr_neg` for `EXPR_MPFR` results, plain real otherwise).
+**Data structures.** As for `FindMinimum`: arrays of doubles or MPFR numbers, and compiled programs for the function, its gradient and the constraints.
+
+**Complexity / limits.** As for `FindMinimum`. The search is local. Messages carry the name `FindMaximum`. The attributes are `HoldAll` and `Protected`.

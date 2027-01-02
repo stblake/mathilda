@@ -85,7 +85,7 @@ Out[10]= True
 
 ## References
 
-**See also:** [Conjugate](../../arithmetic/Conjugate/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Conjugate](../../arithmetic/Conjugate/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

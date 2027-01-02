@@ -11,9 +11,13 @@ Plots the polar curve r(theta) by converting to Cartesian coordinates {r\*Cos\[t
 
 **`PolarPlot[{r1, r2, ...}, {theta, tmin, tmax}, opts...]`**
 
-Multiple polar curves in distinct palette colours. Negative r values are plotted in the opposite direction (standard polar convention). Default AspectRatio -\> 1 (equal axes). Options (same as ParametricPlot): PlotPoints          - initial sample count per curve (default 75) MaxRecursion        - adaptive refinement depth (default 6) MaxPlotPoints       - total point cap (default Infinity) Mesh                - All/True: overlay evaluation dots; None (default) ColorFunction       - f\[t\] or "Rainbow" (sweeps scaled theta) ColorFunctionScaling - True (default): normalise theta to \[0,1\] RegionFunction      - f\[x,y\] mask PlotStyle           - color/style directive(s) PlotLegends         - Automatic / "Expressions" / label list PolarAxes           - option keyword (accepted; polar grid overlay not yet rendered) Standard Graphics options (AspectRatio, Axes, PlotRange, AxesLabel, Frame, GridLines, PlotLabel, Background, ImageSize, Prolog, Epilog) pass through to the Graphics\[...\] result.
+Multiple polar curves in distinct palette colours.
 
-## Examples (10)
+**`PolarPlot[r], PolarPlot[r, theta] (with or without options)`**
+
+choose the angle range with PolarPlot\`EstimatePlotRange (one closing angle of a closed curve: Cos\[3 theta\] over {0, Pi}). Negative r values are plotted in the opposite direction (standard polar convention). Default AspectRatio -\> 1 (equal axes). Options (same as ParametricPlot): PlotPoints          - initial sample count per curve (default 75) MaxRecursion        - adaptive refinement depth (default 6) MaxPlotPoints       - total point cap (default Infinity) Mesh                - All/True: overlay evaluation dots; None (default) ColorFunction       - f\[t\] or "Rainbow" (sweeps scaled theta) ColorFunctionScaling - True (default): normalise theta to \[0,1\] RegionFunction      - f\[x,y\] mask PlotStyle           - color/style directive(s) PlotLegends         - Automatic / "Expressions" / label list PolarAxes           - option keyword (accepted; polar grid overlay not yet rendered) Standard Graphics options (AspectRatio, Axes, PlotRange, AxesLabel, Frame, GridLines, PlotLabel, Background, ImageSize, Prolog, Epilog) pass through to the Graphics\[...\] result.
+
+## Examples (15)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -40,23 +44,76 @@ In[5]:= PolarPlot[Sin[2t], {t, 0, 2Pi}, Mesh -> All, PlotLabel -> "Rose"]
 Out[5]= -Graphics-
 ```
 
-### Applications (5)
+### Applications (10)
+
+Constant radius: the unit circle
 
 ```mathematica
 In[6]:= PolarPlot[1, {t, 0, 2 Pi}]
 Out[6]= -Graphics-
+```
 
+A rose with four petals
+
+```mathematica
 In[7]:= PolarPlot[Sin[2 t], {t, 0, 2 Pi}]
 Out[7]= -Graphics-
+```
 
-In[8]:= PolarPlot[t, {t, 0, 4 Pi}, ColorFunction -> "Rainbow"]
+A cardioid
+
+```mathematica
+In[8]:= PolarPlot[1 + Cos[t], {t, 0, 2 Pi}]
 Out[8]= -Graphics-
+```
 
-In[9]:= PolarPlot[{1, 2}, {t, 0, 2 Pi}, PlotStyle -> {Blue, Red}]
+A spiral, coloured along the angle
+
+```mathematica
+In[9]:= PolarPlot[t, {t, 0, 4 Pi}, ColorFunction -> "Rainbow"]
 Out[9]= -Graphics-
+```
 
-In[10]:= Head[PolarPlot[1 + Cos[t], {t, 0, 2 Pi}]]
-Out[10]= Graphics
+Two curves
+
+```mathematica
+In[10]:= PolarPlot[{1, 2}, {t, 0, 2 Pi}, PlotStyle -> {Blue, Red}]
+Out[10]= -Graphics-
+```
+
+A family of limacons; Evaluate makes the table first
+
+```mathematica
+In[11]:= PolarPlot[Evaluate[Table[1 + k Cos[t], {k, 0, 2}]], {t, 0, 2 Pi}]
+Out[11]= -Graphics-
+```
+
+An ellipse about its focus, with points at equal angles
+
+```mathematica
+In[12]:= PolarPlot[1/(1 + 0.6 Cos[t]), {t, 0, 2 Pi}, Mesh -> 11, MeshStyle -> Red]
+Out[12]= -Graphics-
+```
+
+A margin and a frame
+
+```mathematica
+In[13]:= PolarPlot[Cos[5 t], {t, 0, Pi}, PlotRange -> 1.2, Frame -> True]
+Out[13]= -Graphics-
+```
+
+A half circle of radius 2
+
+```mathematica
+In[14]:= AbsoluteOptions[PolarPlot[2, {t, 0, Pi}], PlotRange]
+Out[14]= {PlotRange -> {{-2.0, 2.0}, {0.0, 2.0}}}
+```
+
+The same curve as ParametricPlot
+
+```mathematica
+In[15]:= PolarPlot[1, {t, 0, Pi}][[1]] === ParametricPlot[{Cos[t], Sin[t]}, {t, 0, Pi}, PlotPoints -> 75][[1]]
+Out[15]= True
 ```
 
 ## Algorithm
@@ -86,7 +143,8 @@ is the `Graphics[prims, opts...]` object `ParametricPlot` returns.
 tree handed to the delegate; all sample buffers belong to `ParametricPlot`.
 
 **Complexity / limits.** Same cost profile as `ParametricPlot`'s curve form with
-`PlotPoints = 75`, `MaxRecursion = 6`, default `AspectRatio -> 1`, `PlotStyle`
+`PlotPoints = 75`, `MaxRecursion = 6`, default
+`AspectRatio -> Automatic`, `PlotStyle`
 colour `RGBColor[0.2, 0.4, 0.8]`, all inherited. The `PolarAxes` option is
 accepted but its polar grid overlay is not yet rendered (see
 [`PolarAxes`](PolarAxes.md)).
@@ -95,27 +153,44 @@ accepted but its polar grid overlay is not yet rendered (see
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [ParametricPlot](../../graphics/ParametricPlot/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [ParametricPlot](../../graphics/ParametricPlot/)
 
 - Source: [`src/graphics/polarplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/polarplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
+- Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
 - Tests: [`tests/test_graphics_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics_options.c)
-- Tests: [`tests/test_parametricplot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parametricplot.c)
 
 ## Notes & additional examples
 
+### Options
+
+| option | default | meaning |
+|---|---|---|
+| `AspectRatio` | `Automatic` | height divided by width: `Automatic` keeps equal units on both axes, `Full` fills the picture, or a positive number |
+| `Axes` | `True` | `True` or `False` |
+| `ColorFunction` | `Automatic` | a function of x, y and the parameter that returns a colour, or a ramp name: `"Viridis"`, `"Magma"`, `"Plasma"`, `"Inferno"`, `"Cividis"`, `"Haze"`, `"Jet"`, `"Cyclic"`, `"Rainbow"`, `"Temperature"`, `"CoolTones"`, `"WarmTones"`, `"Greyscale"`, `"BlueGreenYellow"`. A ramp follows the parameter |
+| `ColorFunctionScaling` | `True` | `True` passes values scaled to 0 to 1 to the colour function, `False` passes the actual values |
+| `MaxPlotPoints` | `Infinity` | largest number of samples, a positive integer or `Infinity` |
+| `MaxRecursion` | `6` | how often an interval may be halved where the curve bends: an integer from 0 to 15, or `Automatic` |
+| `Mesh` | `None` | points on the curve: `None`, `Automatic` (none), `All`, `Full`, a number or angles `{{t1, t2, ...}}` |
+| `MeshStyle` | `Automatic` | style of the mesh points: a colour or `Directive`; `Automatic` uses the colour of the curve |
+| `PlotLegends` | `None` | `Automatic` or `"Expressions"` for the plotted expressions, or a list of labels |
+| `PlotPoints` | `75` | number of first samples, an integer of at least 2 |
+| `PlotRange` | `Automatic` | `Automatic`, `All`, a number `s`, `{ymin, ymax}` or `{{xmin, xmax}, {ymin, ymax}}`; see [`PlotRange`](PlotRange.md) |
+| `PlotStyle` | `Automatic` | a colour or `Directive`, or a list with one entry for each curve, used in turn |
+| `PolarAxes` | `False` | accepted; the polar grid is not drawn |
+| `RegionFunction` | `None` | a test `f[x, y, t]` or `f[x, y]`; only points where it gives `True` are drawn |
+
+Any other option is passed to the resulting [`Graphics`](Graphics.md), for example `Frame`, `PlotLabel` or
+`ImageSize`.
+
 ### Notes
 
-`PolarPlot` is a thin `HoldAll` wrapper: it rewrites `r(theta)` into the Cartesian
-body `{r Cos[theta], r Sin[theta]}` (mapping each element of a list body to its
-own pair) and delegates to `ParametricPlot` with `PlotPoints -> 75`. Everything —
-the adaptive sampler, `ColorFunction`, `Mesh`, `PlotLegends`, multi-curve palette
-colours — therefore comes from `ParametricPlot`, and a negative `r` falls out
-naturally (the point reflects through the origin).
+`PolarPlot[r, {t, tmin, tmax}]` draws the curve at distance `r` from the origin in the direction of the angle `t`,
+in radians, measured from the positive x axis. A negative `r` puts the point on the opposite side, which
+is why `Sin[2 t]` has four petals.
 
-The `PlotPoints` default of 75 (vs `ParametricPlot`'s 50) gives a polar curve
-spanning a full `2 Pi` enough initial seeds that tight petals do not render
-angular. The `PolarAxes -> True` option is accepted but its polar grid overlay is
-not yet drawn — see [`PolarAxes`](PolarAxes.md).
+It rewrites the radius as the point `{r Cos[t], r Sin[t]}` and calls `ParametricPlot`, so sampling and options are
+the same, with more first samples. Both axes have the same unit, so circles look round.

@@ -76,6 +76,8 @@ for a single vertex (`n = 1`) and for the empty graph — both return unevaluate
 
 ## References
 
+**See also:** [Infinity](../../mathematical-constants/Infinity/)
+
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
 - Tests: [`tests/test_graph_metrics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_metrics.c)

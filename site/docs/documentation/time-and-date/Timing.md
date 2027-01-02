@@ -16,26 +16,94 @@ Timing reports CPU time summed over threads; use AbsoluteTiming to measure elaps
 
 </details>
 
-## Examples (3)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (10)
+
+A real number of seconds, and the result
 
 ```mathematica
-In[1]:= Timing[Sum[i, {i, 1000}]]
-Out[1]= {0.00025, 500500}
+In[1]:= Head /@ Timing[2 + 2]
+Out[1]= {Real, Integer}
+```
 
-In[2]:= Timing[Sum[i, {i, 1, 1000000}]][[2]]
+The second part is the result
+
+```mathematica
+In[2]:= Last[Timing[Sum[i, {i, 1, 1000000}]]]
 Out[2]= 500000500000
+```
 
+```mathematica
 In[3]:= Timing[D[Tan[x]^10, x]][[2]]
 Out[3]= 10 Sec[x]^2 Tan[x]^9
 ```
 
+Keep the time and the result in two variables
+
+```mathematica
+In[4]:= {t, r} = Timing[PrimeQ[2^521 - 1]]; r
+Out[4]= True
+```
+
+```mathematica
+In[5]:= t >= 0
+Out[5]= True
+```
+
+Processor time: waiting is not counted
+
+```mathematica
+In[6]:= First[Timing[Pause[1/10]]] < 1/20
+Out[6]= True
+```
+
+By the clock it is
+
+```mathematica
+In[7]:= First[AbsoluteTiming[Pause[1/10]]] >= 1/10
+Out[7]= True
+```
+
+End with a semicolon to hide a large result
+
+```mathematica
+In[8]:= Last[Timing[a = 5; a^2;]] === Null
+Out[8]= True
+```
+
+More work takes more time
+
+```mathematica
+In[9]:= First[Timing[Total[Range[10]]]] < First[Timing[Do[k^2, {k, 10^5}]]]
+Out[9]= True
+```
+
+The argument is held, so that its evaluation can be measured
+
+```mathematica
+In[10]:= Attributes[Timing]
+Out[10]= {HoldAll, Protected, SequenceHold}
+```
+
 ## Implementation notes
 
-`builtin_timing` brackets a single `evaluate(arg)` call with `clock()` (CPU time, `CLOCKS_PER_SEC`) and returns `{seconds, result}` as a two-element `List`, where `seconds` is `(end - start)/CLOCKS_PER_SEC` as an `EXPR_REAL`. It measures processor time, not wall-clock, and times a single evaluation only. (Note: the argument is evaluated explicitly inside the builtin; `Timing` is not given Hold attributes here.)
+**Algorithm.** `builtin_timing` reads the C function `clock`, evaluates its argument once with `evaluate`,
+and reads `clock` again. The difference divided by `CLOCKS_PER_SEC` is the first element of the list
+returned, the value the second. The argument arrives unevaluated because `Timing` has the
+attribute `HoldAll`; without it the work would be done before the function is called. The
+attribute is set in the table in `src/attr.c`.
+
+`clock` counts the processor time of the process, summed over threads. `AbsoluteTiming`, in the same
+file, does the same with a monotonic wall clock.
+
+**Data structures.** The two-element result list.
+
+**Complexity / limits.** The overhead is two clock readings. The resolution is normally a microsecond, and
+an evaluation shorter than that can give `0.`. Printing the result is not included. With any number of
+arguments other than one the call stays unevaluated. Attributes `HoldAll`, `Protected`, `SequenceHold`.
 
 - `HoldAll`, `Protected`, `SequenceHold`.
 - Returns `{timing, result}`.
@@ -47,7 +115,7 @@ Out[3]= 10 Sec[x]^2 Tan[x]^9
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [SequenceHold](../../expression-information/SequenceHold/), [AbsoluteTiming](../../time-and-date/AbsoluteTiming/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [SequenceHold](../../expression-information/SequenceHold/), [AbsoluteTiming](../../time-and-date/AbsoluteTiming/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
@@ -60,4 +128,11 @@ Out[3]= 10 Sec[x]^2 Tan[x]^9
 
 ### Notes
 
-`Timing` returns `{seconds, result}`. The first element is the CPU time spent and varies between runs and machines; only the second element (the computed result) is reproducible.
+`Timing[expr]` evaluates `expr` once and returns `{time, result}`. The time is processor time in
+seconds. It differs from run to run and from machine to machine, and for that reason the examples
+here show only the result or a comparison.
+
+- Work in several threads is added up, so for operations on large arrays the time can be longer
+  than the wait. Use `AbsoluteTiming` to measure how long you wait.
+- A very short evaluation is measured badly; use `RepeatedTiming`.
+- A second evaluation can be faster, because intermediate results may be remembered.

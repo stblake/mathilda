@@ -138,7 +138,7 @@ argument.
 
 ## References
 
-**See also:** [MessageName](../../expression-information/MessageName/), [Set](../../assignment-and-rules/Set/)
+**See also:** [MessageName](../../expression-information/MessageName/), [$Failed](../../control-flow/$Failed/), [Set](../../assignment-and-rules/Set/), [Protected](../../expression-information/Protected/), [Null](../../control-flow/Null/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

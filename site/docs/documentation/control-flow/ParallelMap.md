@@ -87,6 +87,8 @@ Out[10]= {Protected}
 
 ## References
 
+**See also:** [Method](../../expression-information/Method/), [Protected](../../expression-information/Protected/)
+
 - Source: [`src/parallel.c`](https://github.com/stblake/mathilda/blob/main/src/parallel.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)

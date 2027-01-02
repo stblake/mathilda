@@ -89,7 +89,7 @@ Out[7]= {Protected}
 
 ## References
 
-**See also:** [Print](../../expression-information/Print/)
+**See also:** [Protected](../../expression-information/Protected/), [Print](../../expression-information/Print/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

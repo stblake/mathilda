@@ -86,7 +86,7 @@ in the matrix. Returns `NULL` (unevaluated) for a non-graph argument.
 
 ## References
 
-**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [SparseArray](../../data-structures/SparseArray/)
+**See also:** [Protected](../../expression-information/Protected/), [EdgeWeight](../../graphs/EdgeWeight/), [SparseArray](../../data-structures/SparseArray/)
 
 - Source: [`src/graph/wtadjmat.c`](https://github.com/stblake/mathilda/blob/main/src/graph/wtadjmat.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

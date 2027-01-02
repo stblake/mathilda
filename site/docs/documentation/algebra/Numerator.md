@@ -58,7 +58,7 @@ Out[8]= 2 x
 
 ## References
 
-**See also:** [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Factor](../../algebra/Factor/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Factor](../../algebra/Factor/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on rational normal forms.
 - Source: [`src/rat.c`](https://github.com/stblake/mathilda/blob/main/src/rat.c)

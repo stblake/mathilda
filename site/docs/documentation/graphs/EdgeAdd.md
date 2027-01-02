@@ -95,7 +95,7 @@ Out[10]= {1 <-> 2}
 
 ## References
 
-**See also:** [FindMaximumFlow](../../graphs/FindMaximumFlow/)
+**See also:** [FindMaximumFlow](../../graphs/FindMaximumFlow/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

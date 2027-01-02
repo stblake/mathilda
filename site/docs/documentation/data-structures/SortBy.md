@@ -105,7 +105,7 @@ element (the key is computed up front, not re-evaluated inside the comparator). 
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/), [Total](../../arithmetic/Total/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [Join](../../data-structures/Join/), [Greater](../../comparisons/Greater/)
+**See also:** [Sort](../../data-structures/Sort/), [Total](../../arithmetic/Total/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [Join](../../data-structures/Join/), [False](../../control-flow/False/), [Greater](../../comparisons/Greater/)
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

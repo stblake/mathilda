@@ -1,38 +1,129 @@
 # Graphics
 
-34 built-in function(s) in this category.
+125 built-in function(s) in this category.
 
+- [`$PlotLegendData`]($PlotLegendData.md) — $PlotLegendData[{color1, label1}, ...]  _(Stable)_
+- [`$PlotResample`]($PlotResample.md) — $PlotResample[var, {f...}, {plotPoints, maxRecursion, maxPlotPoints, mesh, regionFunction, exclusions, colorFunction, colorFunctionScaling, filling, fillingStyle}]  _(Experimental)_
+- [`$RaylibVerbose`]($RaylibVerbose.md) — $RaylibVerbose  _(Experimental)_
+- [`$StreamColorBar`]($StreamColorBar.md) — $StreamColorBar[speed_min, speed_max]  _(Stable)_
+- [`AbsoluteDashing`](AbsoluteDashing.md) — AbsoluteDashing[{d1, d2, ...}]  _(Stable)_
 - [`AbsoluteOptions`](AbsoluteOptions.md) — AbsoluteOptions[expr]  _(Stable)_
+- [`AbsolutePointSize`](AbsolutePointSize.md) — AbsolutePointSize[d]  _(Stable)_
+- [`AbsoluteThickness`](AbsoluteThickness.md) — AbsoluteThickness[d]  _(Stable)_
 - [`Animate`](Animate.md) — Animate[expr, {t, tmin, tmax}, opts...]  _(Stable)_
+- [`AnimationDirection`](AnimationDirection.md) — AnimationDirection  _(Experimental)_
+- [`AnimationRate`](AnimationRate.md) — AnimationRate  _(Experimental)_
+- [`AnimationRepetitions`](AnimationRepetitions.md) — AnimationRepetitions  _(Experimental)_
+- [`AnimationRunning`](AnimationRunning.md) — AnimationRunning  _(Experimental)_
+- [`AppearanceElements`](AppearanceElements.md) — AppearanceElements  _(Experimental)_
 - [`ArrayPlot`](ArrayPlot.md) — ArrayPlot[array, opts...]  _(Stable)_
+- [`Arrow`](Arrow.md) — Arrow[{{x1,y1}, {x2,y2}, ...}]  _(Stable)_
+- [`AspectRatio`](AspectRatio.md) — AspectRatio  _(Stable)_
+- [`Backward`](Backward.md) — Backward  _(Experimental)_
 - [`BarChart`](BarChart.md) — BarChart[{v1, v2, ..., vn}, opts...]  _(Stable)_
+- [`BarSpacing`](BarSpacing.md) — BarSpacing  _(Experimental)_
+- [`Black`](Black.md) — Black  _(Experimental)_
+- [`Blue`](Blue.md) — Blue  _(Experimental)_
+- [`BoundaryStyle`](BoundaryStyle.md) — BoundaryStyle  _(Experimental)_
+- [`Brown`](Brown.md) — Brown  _(Experimental)_
 - [`CMYKColor`](CMYKColor.md) — CMYKColor[c, m, y, k]  _(Stable)_
+- [`ChartLabels`](ChartLabels.md) — ChartLabels  _(Experimental)_
+- [`ChartStyle`](ChartStyle.md) — ChartStyle  _(Experimental)_
+- [`Circle`](Circle.md) — Circle[{x,y}, r]  _(Stable)_
 - [`ComplexPlot`](ComplexPlot.md) — ComplexPlot[f, {z, zmin, zmax}, opts...]  _(Stable)_
 - [`ComplexPlot3D`](ComplexPlot3D.md) — ComplexPlot3D[f, {z, zmin, zmax}, opts...]  _(Stable)_
+- [`ContourLabels`](ContourLabels.md) — ContourLabels  _(Experimental)_
 - [`ContourPlot`](ContourPlot.md) — ContourPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]  _(Stable)_
 - [`ContourPlot3D`](ContourPlot3D.md) — ContourPlot3D[f == g, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]  _(Stable)_
+- [`ContourShading`](ContourShading.md) — ContourShading  _(Experimental)_
+- [`ContourStyle`](ContourStyle.md) — ContourStyle  _(Experimental)_
+- [`Contours`](Contours.md) — Contours  _(Experimental)_
+- [`ControlPlacement`](ControlPlacement.md) — ControlPlacement  _(Experimental)_
+- [`Cyan`](Cyan.md) — Cyan  _(Experimental)_
 - [`Darker`](Darker.md) — Darker[color]  _(Stable)_
+- [`Dashed`](Dashed.md) — Dashed  _(Stable)_
+- [`Dashing`](Dashing.md) — Dashing[{r1, r2, ...}]  _(Stable)_
+- [`DataRange`](DataRange.md) — DataRange  _(Experimental)_
+- [`DefaultDuration`](DefaultDuration.md) — DefaultDuration  _(Experimental)_
 - [`DensityPlot`](DensityPlot.md) — DensityPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]  _(Stable)_
+- [`Directive`](Directive.md) — Directive[g1, g2, ...]  _(Stable)_
 - [`DiscretePlot`](DiscretePlot.md) — DiscretePlot[f, {n, nmin, nmax, dn}, opts...]  _(Stable)_
+- [`DotDashed`](DotDashed.md) — DotDashed  _(Stable)_
+- [`Dotted`](Dotted.md) — Dotted  _(Stable)_
+- [`Forward`](Forward.md) — Forward  _(Experimental)_
+- [`ForwardBackward`](ForwardBackward.md) — ForwardBackward  _(Experimental)_
+- [`Frame`](Frame.md) — Frame  _(Stable)_
+- [`FrameStyle`](FrameStyle.md) — FrameStyle  _(Experimental)_
+- [`FrameTicks`](FrameTicks.md) — FrameTicks  _(Experimental)_
+- [`Graphics`](Graphics.md) — Graphics[primitives, opts...]  _(Stable)_
+- [`Graphics3D`](Graphics3D.md) — Graphics3D[primitives, opts...]  _(Stable)_
 - [`GraphicsArray`](GraphicsArray.md) — GraphicsArray[{g1, g2, ...}] / GraphicsArray[{{g11, ...}, ...}]  _(Stable)_
 - [`GraphicsColumn`](GraphicsColumn.md) — GraphicsColumn[{g1, g2, ...}, opts...]  _(Stable)_
 - [`GraphicsGrid`](GraphicsGrid.md) — GraphicsGrid[{{g11, g12, ...}, ...}, opts...]  _(Stable)_
 - [`GraphicsRow`](GraphicsRow.md) — GraphicsRow[{g1, g2, ...}, opts...]  _(Stable)_
+- [`Gray`](Gray.md) — Gray  _(Experimental)_
+- [`GrayLevel`](GrayLevel.md) — GrayLevel[g]  _(Stable)_
+- [`Green`](Green.md) — Green  _(Experimental)_
 - [`Histogram`](Histogram.md) — Histogram[data, opts...]  _(Stable)_
+- [`Hue`](Hue.md) — Hue[h]  _(Stable)_
+- [`ImageSize`](ImageSize.md) — ImageSize  _(Experimental)_
+- [`Joined`](Joined.md) — Joined  _(Experimental)_
+- [`Large`](Large.md) — Large  _(Partial)_
+- [`LightBlue`](LightBlue.md) — LightBlue  _(Experimental)_
+- [`LightBrown`](LightBrown.md) — LightBrown  _(Experimental)_
+- [`LightCyan`](LightCyan.md) — LightCyan  _(Experimental)_
+- [`LightGray`](LightGray.md) — LightGray  _(Experimental)_
+- [`LightGreen`](LightGreen.md) — LightGreen  _(Experimental)_
+- [`LightMagenta`](LightMagenta.md) — LightMagenta  _(Experimental)_
+- [`LightOrange`](LightOrange.md) — LightOrange  _(Experimental)_
+- [`LightPink`](LightPink.md) — LightPink  _(Experimental)_
+- [`LightPurple`](LightPurple.md) — LightPurple  _(Experimental)_
+- [`LightRed`](LightRed.md) — LightRed  _(Experimental)_
+- [`LightYellow`](LightYellow.md) — LightYellow  _(Experimental)_
 - [`Lighter`](Lighter.md) — Lighter[color]  _(Stable)_
+- [`Lighting`](Lighting.md) — Lighting  _(Experimental)_
+- [`Line`](Line.md) — Line[{{x1,y1}, {x2,y2}, ...}]  _(Stable)_
 - [`ListPlot`](ListPlot.md) — ListPlot[{y1, ..., yn}, opts...]  _(Stable)_
+- [`Magenta`](Magenta.md) — Magenta  _(Experimental)_
 - [`Manipulate`](Manipulate.md) — Manipulate[expr, {u, umin, umax}, ...]  _(Stable)_
+- [`Medium`](Medium.md) — Medium  _(Stable)_
+- [`Opacity`](Opacity.md) — Opacity[a]  _(Stable)_
+- [`Orange`](Orange.md) — Orange  _(Experimental)_
 - [`ParametricPlot`](ParametricPlot.md) — ParametricPlot[{fx, fy}, {t, tmin, tmax}, opts...]  _(Stable)_
 - [`ParametricPlot3D`](ParametricPlot3D.md) — ParametricPlot3D[{fx, fy, fz}, {t, tmin, tmax}, opts...]  _(Stable)_
+- [`Pink`](Pink.md) — Pink  _(Experimental)_
 - [`Plot`](Plot.md) — Plot[f, {x, xmin, xmax}, opts...]  _(Stable)_
 - [`Plot3D`](Plot3D.md) — Plot3D[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]  _(Stable)_
+- [`PlotMarkers`](PlotMarkers.md) — PlotMarkers  _(Experimental)_
 - [`PlotRange`](PlotRange.md) — PlotRange  _(Stable)_
+- [`Point`](Point.md) — Point[{x, y}]  _(Stable)_
+- [`PointSize`](PointSize.md) — PointSize[d]  _(Stable)_
 - [`PolarAxes`](PolarAxes.md) — PolarAxes  _(Stable)_
 - [`PolarPlot`](PolarPlot.md) — PolarPlot[r, {theta, tmin, tmax}, opts...]  _(Stable)_
+- [`Polygon`](Polygon.md) — Polygon[{{x1,y1}, {x2,y2}, ...}]  _(Stable)_
+- [`Purple`](Purple.md) — Purple  _(Experimental)_
+- [`RGBColor`](RGBColor.md) — RGBColor[r, g, b]  _(Stable)_
+- [`Rectangle`](Rectangle.md) — Rectangle[{xmin,ymin}, {xmax,ymax}]  _(Stable)_
+- [`Red`](Red.md) — Red  _(Stable)_
+- [`RefreshRate`](RefreshRate.md) — RefreshRate  _(Experimental)_
 - [`RegionPlot`](RegionPlot.md) — RegionPlot[pred, {x, xmin, xmax}, {y, ymin, ymax}, opts...]  _(Stable)_
 - [`RegionPlot3D`](RegionPlot3D.md) — RegionPlot3D[pred, {x, xmin, xmax}, {y, ymin, ymax}, {z, zmin, zmax}, opts...]  _(Stable)_
+- [`RevolutionAxis`](RevolutionAxis.md) — RevolutionAxis  _(Experimental)_
 - [`RevolutionPlot3D`](RevolutionPlot3D.md) — RevolutionPlot3D[f, {t, tmin, tmax}]  _(Stable)_
+- [`ScalingFunctions`](ScalingFunctions.md) — ScalingFunctions  _(Experimental)_
 - [`Show`](Show.md) — Show[graphics, opts...]  _(Stable)_
+- [`Small`](Small.md) — Small  _(Stable)_
 - [`SphericalPlot3D`](SphericalPlot3D.md) — SphericalPlot3D[r, {t, tmin, tmax}, {p, pmin, pmax}]  _(Stable)_
 - [`StreamPlot`](StreamPlot.md) — StreamPlot[{vx, vy}, {x, xmin, xmax}, {y, ymin, ymax}, opts...]  _(Stable)_
+- [`Text`](Text.md) — Text[expr, {x,y}]  _(Stable)_
+- [`Thick`](Thick.md) — Thick  _(Stable)_
+- [`Thickness`](Thickness.md) — Thickness[r]  _(Stable)_
+- [`Thin`](Thin.md) — Thin  _(Stable)_
+- [`Tiny`](Tiny.md) — Tiny  _(Stable)_
+- [`Tooltip`](Tooltip.md) — Tooltip[expr, label]  _(Stable)_
 - [`VectorPlot`](VectorPlot.md) — VectorPlot[{vx, vy}, {x, xmin, xmax}, {y, ymin, ymax}, opts...]  _(Stable)_
+- [`VectorPoints`](VectorPoints.md) — VectorPoints  _(Experimental)_
+- [`VectorScale`](VectorScale.md) — VectorScale  _(Experimental)_
+- [`VectorStyle`](VectorStyle.md) — VectorStyle  _(Experimental)_
+- [`White`](White.md) — White  _(Experimental)_
+- [`Yellow`](Yellow.md) — Yellow  _(Experimental)_

@@ -96,7 +96,7 @@ Out[8]= {0.630971, 0.630971, 0.630971}
 
 ## References
 
-**See also:** [MathieuSPrime](../../special-functions/MathieuSPrime/), [MathieuC](../../special-functions/MathieuC/)
+**See also:** [MathieuSPrime](../../special-functions/MathieuSPrime/), [MathieuC](../../special-functions/MathieuC/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, ch. 28 (Mathieu functions and Hill's equation).
 - Source: [`src/special_functions/mathieu.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/mathieu.c)
@@ -104,7 +104,7 @@ Out[8]= {0.630971, 0.630971, 0.630971}
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_mathieu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathieu.c)
-- Tests: [`tests/test_special_zeros.c`](https://github.com/stblake/mathilda/blob/main/tests/test_special_zeros.c)
+- Tests: [`tests/test_plot_range_complex.c`](https://github.com/stblake/mathilda/blob/main/tests/test_plot_range_complex.c)
 
 ## Notes & additional examples
 

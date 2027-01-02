@@ -228,7 +228,7 @@ n may be an integer, a rational (the denominator's primes get negative exponents
 
 ## References
 
-**See also:** [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [TimeConstrained](../../time-and-date/TimeConstrained/), [EulerPhi](../../number-theory/EulerPhi/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Automatic](../../expression-information/Automatic/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Method](../../expression-information/Method/), [TimeConstrained](../../time-and-date/TimeConstrained/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - J. M. Pollard, "A Monte Carlo method for factorization", BIT 15 (1975).
 - R. P. Brent, "An improved Monte Carlo factorization algorithm", BIT 20 (1980).

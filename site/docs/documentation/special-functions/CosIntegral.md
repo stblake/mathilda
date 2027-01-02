@@ -188,7 +188,7 @@ Complex MPFR values use the shared `ncpx` toolkit.
 
 ## References
 
-**See also:** [Log](../../elementary-functions/Log/), [SinIntegral](../../special-functions/SinIntegral/)
+**See also:** [Log](../../elementary-functions/Log/), [SinIntegral](../../special-functions/SinIntegral/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §6.2.11, §6.6.5 — the cosine integral Ci(z) and its convergent Maclaurin series.
 - DLMF §6.2.17–6.2.18, §6.12 — the auxiliary functions f, g and the asymptotic expansion Ci(z) ~ sin(z) f(z) - cos(z) g(z).

@@ -88,6 +88,8 @@ constructs an actual tour (Hierholzer) when this predicate holds.
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
+
 - Source: [`src/graph/gops_preds.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_preds.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
 - Tests: [`tests/test_graph_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graph_ops.c)

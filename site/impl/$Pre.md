@@ -1,4 +1,10 @@
 ---
-source: src/repl_hooks.c
+source:
+  - src/repl_hooks.c
+  - src/repl.c
 ---
-A REPL session hook, not a builtin. `repl_hooks_init` (`src/repl_hooks.c`) merely touches the symbol so `?$Pre` works; no default OwnValue is installed, so out of the box the hook is a no-op. Each REPL iteration `repl.c` calls `repl_apply_pre(parsed)`; if `hook_is_set("$Pre")` (i.e. `symtab_get_own_values("$Pre")` is non-empty) it builds `$Pre[expr]` and runs it through the standard `evaluate()` via `hook_call_eval`, applied after parsing but before the main evaluation. Because the wrapped expression is evaluated before `$Pre` sees it unless `$Pre` is assigned a `HoldAll` head, its effect is usually indistinguishable from `$Post`.
+**What it is.** A session hook: a global symbol with a docstring and no value, registered by `repl_hooks_init`. It has no C handler and no attributes.
+
+**What reads it.** Only the interactive loop in `repl.c`. After an input has been parsed the loop calls `repl_apply_pre` with the unevaluated expression. That helper checks whether the symbol has an OwnValue; if not, it hands the expression back unchanged. Otherwise `hook_call_eval` builds `$Pre[input]` and evaluates it with the ordinary evaluator. Whether the function sees the input before or after evaluation is therefore decided by its Hold attributes, as in any call.
+
+**Order.** `$PreRead`, parsing, `$Pre`, evaluation, `$Post`, the assignment of `Out[n]`, `$PrePrint`, printing. The pipe protocol used by notebooks and a script run with `-file` do not call the hook.

@@ -140,7 +140,7 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
 
 ## References
 
-**See also:** [PositiveDefiniteMatrixQ](../../linear-algebra/PositiveDefiniteMatrixQ/), [SparseArray](../../data-structures/SparseArray/)
+**See also:** [PositiveDefiniteMatrixQ](../../linear-algebra/PositiveDefiniteMatrixQ/), [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [SparseArray](../../data-structures/SparseArray/)
 
 - Source: [`src/linalg/negdef_q.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/negdef_q.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

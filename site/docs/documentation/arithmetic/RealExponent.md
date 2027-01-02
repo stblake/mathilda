@@ -147,7 +147,7 @@ Implementation only supports integer bases b >= 2.  Non-integer bases
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [EulerGamma](../../mathematical-constants/EulerGamma/), [Catalan](../../mathematical-constants/Catalan/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Degree](../../mathematical-constants/Degree/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Integer](../../expression-information/Integer/), [Rational](../../arithmetic/Rational/), [Real](../../expression-information/Real/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [EulerGamma](../../mathematical-constants/EulerGamma/)
 
 - Source: [`src/real.c`](https://github.com/stblake/mathilda/blob/main/src/real.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

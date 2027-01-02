@@ -128,7 +128,7 @@ For inexact input the matrix is first **rationalised** (`common_rationalize_inpu
 
 ## References
 
-**See also:** [Eigensystem](../../linear-algebra/Eigensystem/), [RowReduce](../../linear-algebra/RowReduce/), [IrreduciblePolynomialQ](../../algebra/IrreduciblePolynomialQ/), [Norm](../../linear-algebra/Norm/), [Eigenvalues](../../linear-algebra/Eigenvalues/)
+**See also:** [Eigensystem](../../linear-algebra/Eigensystem/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [RowReduce](../../linear-algebra/RowReduce/), [IrreduciblePolynomialQ](../../algebra/IrreduciblePolynomialQ/), [Norm](../../linear-algebra/Norm/), [Method](../../expression-information/Method/), [Automatic](../../expression-information/Automatic/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — eigenvectors and invariant subspaces.
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed., Cambridge University Press, 2013 — eigenspaces and diagonalisation.

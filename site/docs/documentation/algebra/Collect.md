@@ -74,7 +74,7 @@ Out[9]= x^2 + y^2 + 2 y z + z^2 + x (2 y + 2 z)
 
 ## References
 
-**See also:** [Together](../../algebra/Together/)
+**See also:** [Protected](../../expression-information/Protected/), [Together](../../algebra/Together/)
 
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

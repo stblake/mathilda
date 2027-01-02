@@ -1,19 +1,10 @@
 ---
 source: src/imagefilter.c
 ---
-**Algorithm.** `builtin_boxmatrix` builds a `(2r+1) × (2r+1)` matrix of `1`s for a
-non-negative integer radius `r` (capped at 512). It is **not** normalised — that is
-Mathematica's definition, and a trap worth naming: convolving with `BoxMatrix[1]` multiplies
-brightness by the element count, so `ImageConvolve[img, BoxMatrix[1]]` is nine times too
-bright. The normalised version is a mean filter (`MeanFilter`). It is kept faithful rather than
-helpfully rescaled, because a caller reaching for `BoxMatrix` in an arithmetic expression, or
-as the structuring element of a morphology op, needs the ones.
+**Algorithm.** `builtin_boxmatrix` reads the radius or pair of radii with `matrix_radii`. The box has `2 r1 + 1` rows and `2 r2 + 1` columns. Without a second argument the result has this size. With one, the result has the requested size, the box is centered in it, and each entry is 1 inside the box and 0 outside. If the requested size is smaller than the box, the box is cut.
 
-**Data structures.** Returns a nested `List` of `List`s of integer `1`s — an ordinary matrix,
-**not** an image, so it is not a packed image buffer and the `make check-image-packing` audit
-does not apply to it. It is consumed as a convolution kernel (`ker_load`) or a morphology
-element (`morph_support`, which reads only its nonzero *support*, so the values beyond "present"
-do not enter a flat max/min).
+Centering needs an equal margin on both sides, so the call stays unevaluated when the parity of the requested size differs from that of the box.
 
-**Complexity / limits.** `O((2r+1)²)` construction. The radius must be a non-negative integer;
-a fractional radius has no matrix size and declines.
+**Data structures.** A byte array is filled first and turned into a `List` of rows of integers by `matrix_from_buf`. The result is an ordinary integer matrix, not an image.
+
+**Complexity / limits.** Linear in the number of entries. Radii must be nonnegative integers. There is no normalization and there are no options. `Protected`.

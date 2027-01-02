@@ -69,7 +69,7 @@ Out[8]= Switch[x, 1, "a", 2, "b"]
 
 ## References
 
-**See also:** [HoldRest](../../other-advanced/HoldRest/), [Break](../../control-flow/Break/), [Return](../../control-flow/Return/), [Throw](../../control-flow/Throw/)
+**See also:** [HoldRest](../../expression-information/HoldRest/), [Break](../../control-flow/Break/), [Return](../../control-flow/Return/), [Throw](../../control-flow/Throw/)
 
 - Source: [`src/cond.c`](https://github.com/stblake/mathilda/blob/main/src/cond.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

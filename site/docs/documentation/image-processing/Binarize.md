@@ -239,6 +239,8 @@ declines; with the default it declines on a single-value image.
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/)
+
 - N. Otsu, *A threshold selection method from gray-level histograms*, IEEE Trans. Systems, Man, and Cybernetics **9** (1979) 62-66.
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

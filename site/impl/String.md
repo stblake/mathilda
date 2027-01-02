@@ -1,22 +1,16 @@
 ---
 source: src/core.c
 ---
-**Definition.** `String` has two roles. Primarily it is the **head of string
-objects**: a string leaf is an `EXPR_STRING`, and `Head` of one returns the symbol
-`String`, so `_String` is the pattern that matches any string. Secondarily it is a
-type specification in `Read` and `ReadList`, where it reads one line (up to a
-newline). The symbol itself is inert — no builtin, no value; its docstring is in
-`info.c`.
+**What it is.** An inert, `Protected` symbol with two uses. It has no builtin.
 
-**Representation.** Strings are stored as `EXPR_STRING` nodes carrying a C string,
-not as `String[...]` compounds; `String` is the *head* those leaves report, supplied
-by the `Head` builtin in `src/core.c` (the `EXPR_STRING` case), which is why
-`StringQ`/`MatchQ[..., _String]` work. As a read type, the scanner in `src/io/read.c`
-maps `n == SYM_String` to the `RT_STRING` read tag, whose reader returns the next
-line as a string. The bare symbol `String` is itself an `EXPR_SYMBOL`, so
-`Head[String]` is `Symbol`.
+**As a head.** A string is a leaf of type `EXPR_STRING` with its text in UTF-8, not a function
+expression with the head `String`. `Head` reports the symbol for such a leaf. The pattern matcher
+compares the head of a blank directly with the type of the leaf (`src/match.c`), so `_String` does
+not need to build anything.
 
-**Usage & limits.** The head role is pervasive — any pattern, type test, or
-`Cases`/`Select` over strings leans on it. The read-type role needs a file or open
-stream, so it cannot be exercised on a bare literal. `String` performs no
-computation on its own in either role.
+**As a read type.** `type_from_symbol` in `src/io/read.c` maps the symbol to `RT_STRING`, which
+reads from the present position to the next newline. `Read` returns one such line and
+`ReadList` all of them. Unlike `Record`, the type ignores the option `RecordSeparators`.
+
+**Limits.** The symbol computes nothing. `String[...]` with arguments stays as it is and is not a
+string.

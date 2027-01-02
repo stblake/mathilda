@@ -16,7 +16,7 @@ Option: Extension -\> alpha (default None) computes the remainder over Q(alpha);
 
 </details>
 
-## Examples (8)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -40,7 +40,7 @@ In[4]:= PolynomialRemainder[x^2 - 3, x - Sqrt[2], x, Extension -> Sqrt[2]]
 Out[4]= -1
 ```
 
-### Applications (4)
+### Applications (8)
 
 ```mathematica
 In[5]:= PolynomialRemainder[x^2 - 1, x - 1, x]
@@ -56,6 +56,34 @@ In[8]:= PolynomialRemainder[x^5 + x + 1, x^2 + 1, x]
 Out[8]= 1 + 2 x
 ```
 
+Over the rationals: the value of the cubic at x = -1/2
+
+```mathematica
+In[9]:= PolynomialRemainder[x^3 + 2 x + 1, 2 x + 1, x]
+Out[9]= -1/8
+```
+
+Over the integers modulo 5
+
+```mathematica
+In[10]:= PolynomialRemainder[x^3 + 2 x + 1, 2 x + 1, x, Modulus -> 5]
+Out[10]= 3
+```
+
+Arithmetic in the field of 4 elements, built from polynomials modulo 2
+
+```mathematica
+In[11]:= PolynomialRemainder[x^4 + 1, x^2 + x + 1, x, Modulus -> 2]
+Out[11]= 1 + x
+```
+
+2 has no inverse modulo 4, so the call stays unevaluated
+
+```mathematica
+In[12]:= PolynomialRemainder[x^2 + 1, 2 x + 1, x, Modulus -> 4]
+Out[12]= PolynomialRemainder[1 + x^2, 1 + 2 x, x, Modulus -> 4]
+```
+
 ## Implementation notes
 
 **Algorithm.** `builtin_polynomialremainder` is the companion to `PolynomialQuotient`: after
@@ -69,6 +97,8 @@ fast exact-integer-division path for pure integer/bigint leading coefficients. T
 
 **Data structures.** Expanded `Expr` polynomial trees; coefficients extracted via
 `get_coeff_expanded`.
+
+**Options.** `Modulus -> m` is read by `poly_modulus_option` and handled by `poly_divrem_modulus`, shared with `PolynomialQuotient`: a word-size prime goes to FLINT's `nmod_poly` division (`flint_nmod_poly_divrem`); any other `m >= 2` goes to `poly_divrem_mod_classical`, which requires the leading coefficient of the divisor to be coprime to `m` and reduces quotient and remainder with `PolynomialMod`.
 
 - `Protected`.
 - The degree of the result in $x$ is guaranteed to be smaller than the degree of $q$.
@@ -90,7 +120,7 @@ fast exact-integer-division path for pure integer/bigint leading coefficients. T
 
 ## References
 
-**See also:** [PolynomialQuotient](../../algebra/PolynomialQuotient/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/)
+**See also:** [Protected](../../expression-information/Protected/), [PolynomialQuotient](../../algebra/PolynomialQuotient/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 2 (division with remainder over a field).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 2.
@@ -103,13 +133,19 @@ fast exact-integer-division path for pure integer/bigint leading coefficients. T
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Modulus` | `0` | `0` divides over the field of the coefficients. An integer `m >= 2` divides over the integers modulo `m`; coefficients of the answer lie in `0 .. m-1`. The leading coefficient of the divisor must be invertible modulo `m`. Any other value leaves the call unevaluated. |
+| `Extension` | `None` | `None` takes the coefficients as they are. An algebraic number `a`, such as `Sqrt[2]`, divides over `Q(a)`. `Automatic` looks for one algebraic generator in the two polynomials. |
+
 ### Notes
 
 `PolynomialRemainder[p, q, x]` returns the remainder left after dividing `p`
 by `q` in `x`; its degree is always strictly less than that of `q`. A zero
 remainder, as for `x^2 - 1` divided by `x - 1`, certifies that `q` divides `p`
-exactly. Evaluating `p` at a root of a linear divisor recovers the remainder:
-`x^3 + 2x^2 + x + 1` at `x = -1` is `1`, matching the output. The companion
-`PolynomialQuotient` returns the quotient part; together they satisfy
-`p = q*quotient + remainder`. The `Extension -> alpha` option computes the
-remainder over `Q(alpha)`.
+exactly. For a linear divisor the remainder is the value of `p` at the root of
+the divisor: `x^3 + 2x^2 + x + 1` at `x = -1` is `1`. The companion
+`PolynomialQuotient` returns the quotient; together they satisfy
+`p = q*quotient + remainder`.

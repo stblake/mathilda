@@ -224,7 +224,7 @@ is itself unevaluated). For those cases, use the numerical `NResidue`.
 
 ## References
 
-**See also:** [NResidue](../../numerical-calculus/NResidue/), [Together](../../algebra/Together/), [Series](../../power-series/Series/), [Zeta](../../special-functions/Zeta/), [Apart](../../algebra/Apart/), [Simplify](../../simplification/Simplify/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
+**See also:** [Protected](../../expression-information/Protected/), [NResidue](../../numerical-calculus/NResidue/), [Together](../../algebra/Together/), [Series](../../power-series/Series/), [Zeta](../../special-functions/Zeta/), [Apart](../../algebra/Apart/), [Simplify](../../simplification/Simplify/), [Plus](../../arithmetic/Plus/)
 
 - Source: [`src/calculus/residue.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/residue.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)

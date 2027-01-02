@@ -210,7 +210,7 @@ Results pass through `numeric_promote_result_if_degenerate`, so `Erfi[30.]` come
 
 ## References
 
-**See also:** [Erf](../../special-functions/Erf/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Erf](../../special-functions/Erf/), [D](../../calculus/D/)
 
 - DLMF §7.2, §7.6.2 — the imaginary error function erfi(z) = erf(iz)/i = (2/sqrt(π)) Int_0^z e^{t^2} dt.
 - DLMF §7.2(ii), §7.12 — Dawson's integral and the asymptotic expansion behind the large-x tail.

@@ -101,7 +101,7 @@ modified.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [Subgraph](../../graphs/Subgraph/)
+**See also:** [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/), [Subgraph](../../graphs/Subgraph/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

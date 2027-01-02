@@ -113,7 +113,7 @@ Out[11]= CForm
 
 ## References
 
-**See also:** [FortranForm](../../expression-information/FortranForm/), [I](../../mathematical-constants/I/), [Mod](../../arithmetic/Mod/), [Part](../../data-structures/Part/), [OpenWrite](../../file-io/OpenWrite/)
+**See also:** [FortranForm](../../expression-information/FortranForm/), [Protected](../../expression-information/Protected/), [I](../../mathematical-constants/I/), [Mod](../../arithmetic/Mod/), [Part](../../data-structures/Part/), [OpenWrite](../../file-io/OpenWrite/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

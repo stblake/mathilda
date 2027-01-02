@@ -126,7 +126,7 @@ Attributes: Listable, NumericFunction, Protected. The machine helper is register
 
 ## References
 
-**See also:** [LegendreP](../../special-functions/LegendreP/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
+**See also:** [LegendreP](../../special-functions/LegendreP/), [NDArray](../../linear-algebra/NDArray/), [List](../../lists-and-iteration/List/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, §18.5.7, §18.9.2, §15.9.1 (Jacobi polynomials).
 - Source: [`src/special_functions/jacobi_p.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/jacobi_p.c)

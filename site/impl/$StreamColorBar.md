@@ -11,7 +11,7 @@ emitted by the plot builders and read back by the renderer.
 `Protected`). `contourplot.c` appends `$StreamColorBar[zmin, zmax, ...]` to the
 `Graphics[...]` option list when `PlotLegends -> Automatic`; `complexplot.c` appends
 `$StreamColorBar[-Pi, Pi, cfn_or_"Cyclic"]` for its phase bar; `render.c`'s
-`find_stream_colorbar` locates the node in the option list and draws the bar.
+`find_color_bar` locates the node in the option list and draws the bar.
 
 **Usage & limits.** Internal plumbing: a user never writes `$StreamColorBar` directly,
 and it is meaningful only as an item in a graphics option list. Evaluated on its own it

@@ -9,7 +9,7 @@
 
 Gives the list of associations restricted to the keys common to all of them, each in the key order of assoc1. Elements may also be rules or lists of rules.
 
-## Examples (3)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -23,11 +23,55 @@ In[2]:= KeyIntersection[{<|"a" -> 1, "b" -> 2|>, <|"b" -> 3, "a" -> 4|>}]
 Out[2]= {<|"a" -> 1, "b" -> 2|>, <|"a" -> 4, "b" -> 3|>}
 ```
 
-### Applications (1)
+### Applications (8)
 
 ```mathematica
 In[3]:= KeyIntersection[{<|a -> 1, b -> 2, c -> 3|>, <|b -> 20, c -> 30, d -> 40|>}]
 Out[3]= {<|b -> 2, c -> 3|>, <|b -> 20, c -> 30|>}
+```
+
+Three associations
+
+```mathematica
+In[4]:= KeyIntersection[{<|a -> 1, b -> 2|>, <|b -> 3|>, <|b -> 4, c -> 5|>}]
+Out[4]= {<|b -> 2|>, <|b -> 3|>, <|b -> 4|>}
+```
+
+All in the key order of the first
+
+```mathematica
+In[5]:= KeyIntersection[{<|a -> 1, b -> 2|>, <|b -> 3, a -> 4|>}]
+Out[5]= {<|a -> 1, b -> 2|>, <|a -> 4, b -> 3|>}
+```
+
+A list of rules will do
+
+```mathematica
+In[6]:= KeyIntersection[{{a -> 1, b -> 2}, <|b -> 3|>}]
+Out[6]= {<|b -> 2|>, <|b -> 3|>}
+```
+
+No common key
+
+```mathematica
+In[7]:= KeyIntersection[{<|a -> 1|>, <|b -> 2|>}]
+Out[7]= {<||>, <||>}
+```
+
+```mathematica
+In[8]:= before = <|"ann" -> 50, "bob" -> 62, "cy" -> 71|>; after = <|"bob" -> 66, "cy" -> 70, "di" -> 58|>;
+```
+
+The change for those present both times
+
+```mathematica
+In[9]:= Merge[KeyIntersection[{before, after}], Apply[Subtract[#2, #1] &]]
+Out[9]= <|"bob" -> 4, "cy" -> -1|>
+```
+
+```mathematica
+In[10]:= Keys[First[KeyIntersection[{before, after}]]] === Intersection[Keys[before], Keys[after]]
+Out[10]= True
 ```
 
 ## Implementation notes

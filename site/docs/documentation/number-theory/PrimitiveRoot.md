@@ -96,6 +96,8 @@ When Pollard rho cannot split p - 1 within its budget, the FactorInteger engine
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/)
+
 - K. Ireland and M. Rosen, *A Classical Introduction to Modern Number Theory*, 2nd ed., Springer, 1990 — primitive roots and the structure of `(Z/nZ)*` (Chapter 4).
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008.
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)

@@ -117,7 +117,7 @@ A machine-precision matrix (a packed List or a visible NDArray) takes the buffer
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/linalg/diagonal.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/diagonal.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

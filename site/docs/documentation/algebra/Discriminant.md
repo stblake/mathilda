@@ -66,13 +66,15 @@ where `a_n` is the leading coefficient (obtained with `get_coeff`). The quotient
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/)
+
 - B. L. van der Waerden, *Algebra*, vol. 1 (Springer).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_bertrand_mumford.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_mumford.c)
+- Tests: [`tests/test_bronstein_general_field.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_general_field.c)
 - Tests: [`tests/test_poly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_poly.c)
-- Tests: [`tests/test_trager_schultz2015.c`](https://github.com/stblake/mathilda/blob/main/tests/test_trager_schultz2015.c)
 
 ## Notes & additional examples
 

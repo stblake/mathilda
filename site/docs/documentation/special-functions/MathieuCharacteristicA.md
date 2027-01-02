@@ -140,7 +140,7 @@ Memory contract: builtins take ownership of res but never free it; they return N
 
 ## References
 
-**See also:** [MathieuCharacteristicB](../../special-functions/MathieuCharacteristicB/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [MathieuCharacteristicB](../../special-functions/MathieuCharacteristicB/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, ch. 28 (Mathieu functions and Hill's equation).
 - Source: [`src/special_functions/mathieu_char.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/mathieu_char.c)

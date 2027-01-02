@@ -98,7 +98,7 @@ range arguments must be two-element `List`s. `ATTR_NUMERICFUNCTION | ATTR_PROTEC
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/)
+**See also:** [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Listable](../../expression-information/Listable/)
 
 - Source: [`src/list/rescale.c`](https://github.com/stblake/mathilda/blob/main/src/list/rescale.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

@@ -130,7 +130,7 @@ complex value, both from `Log`.
 
 ## References
 
-**See also:** [Log10](../../elementary-functions/Log10/)
+**See also:** [Log10](../../elementary-functions/Log10/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/)
 
 - Source: [`src/logexp.c`](https://github.com/stblake/mathilda/blob/main/src/logexp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

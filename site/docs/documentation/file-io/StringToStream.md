@@ -82,7 +82,7 @@ Out[7]= $Failed
 
 ## References
 
-**See also:** [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/), [ReadString](../../file-io/ReadString/), [Skip](../../file-io/Skip/), [StreamPosition](../../file-io/StreamPosition/), [SetStreamPosition](../../file-io/SetStreamPosition/), [Close](../../file-io/Close/)
+**See also:** [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/), [ReadString](../../file-io/ReadString/), [Skip](../../file-io/Skip/), [StreamPosition](../../file-io/StreamPosition/), [SetStreamPosition](../../file-io/SetStreamPosition/), [Close](../../file-io/Close/), [$Failed](../../control-flow/$Failed/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

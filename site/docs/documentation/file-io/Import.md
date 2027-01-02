@@ -11,7 +11,15 @@ reads a raster image file (PNG, JPEG, BMP, GIF, TGA, PSD, HDR, PNM) and returns 
 
 **`Import["file", "Text"]`**
 
-gives the file's contents as a string, less one trailing line break; "String" gives them exactly; "Lines" gives a list of lines. Line ends are normalised to \n. A ".txt" file imports as "Text" by default.
+gives the file's contents as a string, less one trailing line break; "String" gives them exactly; "Lines" gives a list of lines. Line ends are normalised to \n. A ".txt" file imports as "Text" by default. "Words" gives the list of words and "Table" the rows of white-space separated fields, numbers as numbers; {"Lines", n} and {"Words", n} give one item.
+
+**`Import["file.m"], also .wl or the format "Package", evaluates the file as Get does and gives the last value.`**
+
+**`Import["file.mx"], or the format "MX", gives the expression Export wrote there; {"MX", "HeldExpression"} gives it unevaluated in HoldComplete.`**
+
+**`Import["https://..."]`**
+
+and Import\[URL\["..."\]\] download the file (http, https or ftp, with the curl program) and import it like a file of that name, so a .m URL is executed: use only sources you trust, or give "Text" to see the code. A name without a known extension is imported by its contents. Import::nfurl and $Failed when it cannot be retrieved: an HTTP error, a redirect from https to an insecure protocol, a file over 1 GiB, a connection not made within 30 seconds, or a transfer slower than 1 byte per second for 60 seconds.
 
 <details>
 <summary>Notes</summary>
@@ -20,7 +28,7 @@ Scientific array formats, chosen by extension or by name (Import\["f", "HDF5"\],
 
 </details>
 
-## Examples (41)
+## Examples (43)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -131,7 +139,7 @@ In[21]:= Head[Import["/tmp/mathilda_doc.xyz"]]
 Out[21]= Import
 ```
 
-### Applications (20)
+### Applications (22)
 
 An 8x8 RGB image
 
@@ -266,6 +274,19 @@ In[41]:= {Import["/tmp/mathilda_import.mtx", "MatrixStructure"], Normal[Import["
 Out[41]= {"Symmetric", {{1, 7, 0}, {7, 0, 0}, {0, 0, 2}}}
 ```
 
+An expression in the binary MX format
+
+```mathematica
+In[42]:= Export["/tmp/mathilda_import.mx", Unevaluated[1 + 1]];
+```
+
+Evaluated, and as it was stored
+
+```mathematica
+In[43]:= {Import["/tmp/mathilda_import.mx"], Import["/tmp/mathilda_import.mx", {"MX", "HeldExpression"}]}
+Out[43]= {2, HoldComplete[1 + 1]}
+```
+
 ## Options & behaviour
 
 ### Applications
@@ -275,19 +296,43 @@ Out[41]= {"Symmetric", {{1, 7, 0}, {7, 0, 0}, {0, 0, 2}}}
   representation), so the string of a binary file is as long as the file. It
   used to end at the first NUL (8 characters of a 71-byte PNG).
 
-## Algorithm
+### Import from a URL
 
-imageio.c -- Import and Export for raster image files.
-
-Until this landed, every image in the system had to be typed out as an array of numbers, which makes the whole subsystem a demonstration rather than a tool: a filter is judged on photographs, and a synthetic checkerboard cannot show what a bilateral filter does that a Gaussian does not.
-
-WHY A VENDORED DECODER. JPEG decoding is a baseline-Huffman-plus-IDCT project of its own and PNG needs an inflate, so the choice is between vendoring or making libpng and libjpeg hard build requirements. Two dependency-free public-domain headers cost less than either, and -- unlike a system library -- they cannot be missing at a user's site, which for an `Import` is the whole point. The headers are included HERE AND NOWHERE ELSE so that this is the only object file carrying third-party code.
-
-WHAT A SAMPLE MEANS. A decoded 8-bit sample is scaled by 1/255 into the unit interval, because that is what the rest of the subsystem means by a brightness (see `image_load`) and the type a filter answers with is always "Real". So `Import` produces a "Real" image, not a "Byte" one: an image whose stored range depended on the file's bit depth would make every downstream kernel's scale depend on it too.
+- `Import["https://..."]` and `Import[URL["https://..."], ...]` download the file
+  and import it exactly as a file of that name on disk. The schemes are `http`,
+  `https`, `ftp` and `ftps`. All formats and elements work.
+- **A URL ending in `.m` or `.wl` is executed**, as `Get` would execute the file:
+  its definitions and contexts stay in the session. Import only code you trust
+  `Import[url, "Text"]` shows it without running it.
+- The extension is that of the URL's path; a query (`?...`) is ignored. Without a
+  known extension the format is told from the contents: images, HDF5, netCDF,
+  GRIB, Parquet and Matrix Market files by their signatures, other text as
+  `"Text"`. Unknown binary data gives `Import::infer` and `$Failed`.
+- Text is taken to be UTF-8, whatever character set the server names.
+- Redirects are followed (at most 20), only to `http`, `https`, `ftp` or `ftps`
+  from an `https` or `ftps` URL only to `https` or `ftps`, so a secure transfer
+  is never downgraded. Spaces and non-ASCII characters in the URL are
+  percent-encoded.
+- Limits, chosen so that no legitimate large download is cut off by a total
+  time limit: a file over **1 GiB** is refused; a connection must be made within
+  **30 seconds**; a transfer slower than **1 byte per second for 60 seconds**
+  (a stalled server) is abandoned. Each gives `Import::nfurl` with the reason.
+- `Import::nfurl` and `$Failed` when the file cannot be retrieved. An HTTP error
+  such as 404 is a failure: the server's error page is never imported. A user
+  name and password in the URL (`https://user:pw@host/...`) are not shown in
+  the message.
+- The transfer is made by the `curl` program, which macOS and Windows 10 and later
+  include and every Linux distribution packages. Without it: `Import::nocurl` and
+  `$Failed`. The usual proxy variables (`https_proxy`, ...) apply; `~/.curlrc` is
+  not read.
+- Nothing is downloaded while `$AllowInternet` is `False` (below).
+- `TimeConstrained` and Ctrl-C stop a download. The temporary file is deleted.
 
 ## Implementation notes
 
 **Dispatch.** `builtin_import` first offers the call to `sciio_import` (`src/sciio/sciio_common.c`), which claims it when an explicit format name (`"HDF5"`, `"NetCDF"`, `"GRIB"`, `"Parquet"`, `"MTX"`/`"MatrixMarket"`, alone or leading an element list) or the file extension names one of the five scientific array formats, and no general-purpose format (`"Text"`, `"Lines"`, ...) was asked for. The call is parsed once into a `SioRequest` -- path, element, element arguments (`{"Datasets", name, s1, ...}`), and string- or symbol-named options -- and handed to the format's reader. Anything unclaimed falls through to the raster-image and text paths unchanged.
+
+**Expressions.** A name ending in `.mx`, or the format `"MX"`, is claimed before any of these by `mx_import` (`src/sciio/mx_builtins.c`), which decodes the file as described under `BinaryDeserialize`.
 
 **Raster images.** `stbi_load(path, &w, &h, &n, 0)` (the vendored `stb_image`) decodes with the file's own channel count; samples are scaled by `1/255` and `image_build_real` returns a canonical packed `"Real"` image. A missing file is `Import::nffil`, an undecodable one `Import::fmterr`.
 
@@ -323,7 +368,7 @@ WHAT A SAMPLE MEANS. A decoded 8-bit sample is scaled by 1/255 into the unit int
 
 ## References
 
-**See also:** [Image](../../image-processing/Image/), [ImageData](../../image-processing/ImageData/)
+**See also:** [Image](../../image-processing/Image/), [Get](../../file-io/Get/), [$Failed](../../control-flow/$Failed/), [Protected](../../expression-information/Protected/), [ImageData](../../image-processing/ImageData/), [$AllowInternet](../../file-io/$AllowInternet/), [False](../../control-flow/False/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - The HDF Group, *HDF5 Reference Manual* (H5D, H5S hyperslab selection, H5T conversion).
 - Unidata, *NetCDF Users Guide* and the CF Conventions 1.8, section 2.5.1 (missing data).
@@ -338,7 +383,7 @@ WHAT A SAMPLE MEANS. A decoded 8-bit sample is scaled by 1/255 into the unit int
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
-- Tests: [`tests/test_sciio.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sciio.c)
+- Tests: [`tests/test_import_url.c`](https://github.com/stblake/mathilda/blob/main/tests/test_import_url.c)
 
 ## Notes & additional examples
 
@@ -361,6 +406,12 @@ infinities in a file come back as `Indeterminate` and `Infinity`, because a pack
 array holds finite numbers only. Each format's library is optional; without it the
 format gives `Import::nolib`. The full element tables are in the file I/O reference
 and in the tutorial *Scientific data I/O*.
+
+**Expressions: MX.** `Import["file.mx"]` gives the expression that `Export` stored in
+Mathilda's binary format. The elements are `"Expression"` (the default) and
+`"HeldExpression"`, which gives it unevaluated in `HoldComplete`. A file made by
+`DumpSave` holds definitions and is loaded with `Get` instead. Files with the
+extension `.mx` from other systems are refused with `Import::mxfmt`.
 
 The result of an image import is packed and canonical, the same representation a
 filter produces, so `Import[Export[f, img]]` round-trips. A missing or malformed file

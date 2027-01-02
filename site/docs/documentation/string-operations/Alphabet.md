@@ -74,7 +74,7 @@ Out[9]= {"α", "β", "γ", "δ", "ε", "ζ", "η", "θ", "ι", "κ", "λ", "μ",
 
 ## References
 
-**See also:** [CharacterRange](../../string-operations/CharacterRange/), [ToCharacterCode](../../string-operations/ToCharacterCode/)
+**See also:** [CharacterRange](../../string-operations/CharacterRange/), [Protected](../../expression-information/Protected/), [ToCharacterCode](../../string-operations/ToCharacterCode/)
 
 - Source: [`src/strings/charcode.c`](https://github.com/stblake/mathilda/blob/main/src/strings/charcode.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

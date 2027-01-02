@@ -96,7 +96,7 @@ Out[8]= MathieuC[a, q, x]
 
 ## References
 
-**See also:** [MathieuC](../../special-functions/MathieuC/), [MathieuCharacteristicA](../../special-functions/MathieuCharacteristicA/), [Cos](../../elementary-functions/Cos/), [N](../../arithmetic/N/), [$MaxNumber](../../expression-information/$MaxNumber/), [Check](../../control-flow/Check/), [Quiet](../../control-flow/Quiet/), [MathieuCharacteristicExponent](../../special-functions/MathieuCharacteristicExponent/)
+**See also:** [MathieuC](../../special-functions/MathieuC/), [MathieuCharacteristicA](../../special-functions/MathieuCharacteristicA/), [Cos](../../elementary-functions/Cos/), [N](../../arithmetic/N/), [$MaxNumber](../../expression-information/$MaxNumber/), [MathieuCharacteristicExponent](../../special-functions/MathieuCharacteristicExponent/), [Check](../../control-flow/Check/), [Quiet](../../control-flow/Quiet/)
 
 - NIST Digital Library of Mathematical Functions, ch. 28 (Mathieu functions and Hill's equation).
 - Source: [`src/special_functions/mathieu.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/mathieu.c)

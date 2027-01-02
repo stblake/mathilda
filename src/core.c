@@ -1314,6 +1314,7 @@ void core_init(void) {
     void nsolve_init(void);
     nsolve_init();
     info_init();
+    info_symbols_init();
     meminfo_init();
     parallel_init();
     image_init();

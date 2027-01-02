@@ -66,10 +66,11 @@ In[6]:= DeleteFile[pkg]
 
 ## References
 
-**See also:** [$Packages](../../expression-information/$Packages/), [Needs](../../expression-information/Needs/), [Association](../../data-structures/Association/), [List](../../other-advanced/List/)
+**See also:** [$Packages](../../expression-information/$Packages/), [Needs](../../expression-information/Needs/), [Association](../../data-structures/Association/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/context.c`](https://github.com/stblake/mathilda/blob/main/src/context.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
+- Tests: [`tests/test_needs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_needs.c)
 
 ## Notes & additional examples
 

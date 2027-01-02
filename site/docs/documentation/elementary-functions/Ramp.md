@@ -117,7 +117,7 @@ complex argument, or one whose sign cannot be certified, stays symbolic.
 
 ## References
 
-**See also:** [Integrate](../../calculus/Integrate/), [Real](../../other-advanced/Real/), [Clip](../../elementary-functions/Clip/), [UnitStep](../../elementary-functions/UnitStep/), [Complex](../../arithmetic/Complex/)
+**See also:** [Integrate](../../calculus/Integrate/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Real](../../expression-information/Real/), [Clip](../../elementary-functions/Clip/), [Integer](../../expression-information/Integer/), [UnitStep](../../elementary-functions/UnitStep/)
 
 - Source: [`src/piecewise.c`](https://github.com/stblake/mathilda/blob/main/src/piecewise.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

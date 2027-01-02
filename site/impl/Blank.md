@@ -1,4 +1,10 @@
 ---
 source: src/match.c
 ---
-`Blank` is a pattern object head, not an evaluator builtin: `_` parses to `Blank[]` and `_h` to `Blank[h]`, and `x_` to `Pattern[x, Blank[...]]`. The matcher recognises it in `src/match.c` via `is_blank`, which reports whether a pattern node is `Blank[]` (matches any single expression — `head_out = NULL`) or `Blank[h]` (constrains the head). When a head is present, `match_internal` checks it with `get_expr_head_borrowed` + `expr_eq`, with a special case mapping atomic expression types to their symbolic heads (`Integer`, `Real`, `Symbol`, `String`). A successful single match consumes exactly one argument and continues via `call_parent`. `Blank` and its sequence relatives are also among the pattern heads the matcher treats structurally (e.g. excluded from `OneIdentity`/literal-head handling).
+**What it is.** `Blank` is a pattern object without a C handler. The parser turns `_` into `Blank[]`, `_h` into `Blank[h]` and `x_h` into `Pattern[x, Blank[h]]`.
+
+**What reads it.** The matcher in `match.c`. `is_blank` recognises the object and extracts the head, and `blank_head_matches` compares that head with the head of the expression. Atoms have no stored head, so their type decides: machine and large integers have the head `Integer`, machine and arbitrary-precision reals the head `Real`, and strings and symbols their own. `Blank[]` accepts everything. A match uses up exactly one argument, and then the matcher continues with the rest of the pattern.
+
+A definition such as `f[x_Integer]` is more specific than `f[x_]` and is placed before it when rules are stored, whatever the order in which they were entered.
+
+**Limits.** The test takes constant time for a symbol as head. Attributes: `Protected`.

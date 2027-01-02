@@ -90,7 +90,7 @@ Out[10]= {}
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

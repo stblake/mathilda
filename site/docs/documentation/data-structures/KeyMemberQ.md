@@ -83,7 +83,7 @@ non-empty `a`.
 
 ## References
 
-**See also:** [KeyExistsQ](../../data-structures/KeyExistsQ/), [KeyFreeQ](../../data-structures/KeyFreeQ/), [PatternSequence](../../other-advanced/PatternSequence/), [OrderlessPatternSequence](../../pattern-matching/OrderlessPatternSequence/), [Longest](../../pattern-matching/Longest/), [Shortest](../../pattern-matching/Shortest/), [KeyValuePattern](../../data-structures/KeyValuePattern/)
+**See also:** [KeyExistsQ](../../data-structures/KeyExistsQ/), [KeyFreeQ](../../data-structures/KeyFreeQ/), [PatternSequence](../../pattern-matching/PatternSequence/), [OrderlessPatternSequence](../../pattern-matching/OrderlessPatternSequence/), [Longest](../../pattern-matching/Longest/), [Shortest](../../pattern-matching/Shortest/), [KeyValuePattern](../../data-structures/KeyValuePattern/), [True](../../control-flow/True/)
 
 - Source: [`src/assoc.c`](https://github.com/stblake/mathilda/blob/main/src/assoc.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

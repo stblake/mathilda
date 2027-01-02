@@ -180,7 +180,7 @@ of `Factorial` (`2^31` bits); past it the call stays symbolic.
 
 ## References
 
-**See also:** [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/), [Gamma](../../special-functions/Gamma/), [Factorial](../../arithmetic/Factorial/), [Multinomial](../../arithmetic/Multinomial/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/), [Gamma](../../special-functions/Gamma/), [Factorial](../../arithmetic/Factorial/), [Multinomial](../../arithmetic/Multinomial/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on binomial coefficients.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on the generalized binomial and its polynomial form.

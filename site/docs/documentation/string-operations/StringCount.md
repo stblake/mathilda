@@ -149,7 +149,7 @@ Byte semantics: like the rest of src/strings, offsets are byte offsets (no UTF-8
 
 ## References
 
-**See also:** [StringCases](../../string-operations/StringCases/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [SetOptions](../../assignment-and-rules/SetOptions/), [StringPosition](../../string-operations/StringPosition/)
+**See also:** [StringCases](../../string-operations/StringCases/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [SetOptions](../../assignment-and-rules/SetOptions/), [StringPosition](../../string-operations/StringPosition/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/regex/stringcount.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringcount.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

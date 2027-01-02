@@ -173,7 +173,7 @@ SPEC.md S4.1).
 
 ## References
 
-**See also:** [LatticeReduce](../../linear-algebra/LatticeReduce/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [$MachinePrecision](../../expression-information/$MachinePrecision/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Protected](../../expression-information/Protected/), [LatticeReduce](../../linear-algebra/LatticeReduce/), [PossibleZeroQ](../../expression-information/PossibleZeroQ/), [Automatic](../../expression-information/Automatic/), [$MachinePrecision](../../expression-information/$MachinePrecision/), [Pi](../../mathematical-constants/Pi/)
 
 - A. K. Lenstra, H. W. Lenstra, L. Lovász, "Factoring Polynomials with Rational Coefficients", Mathematische Annalen 261 (1982).
 - Henri Cohen, *A Course in Computational Algebraic Number Theory* (Springer, 1993).

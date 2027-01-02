@@ -13,16 +13,12 @@ reduces each row of data to k dimensions. Method -\> "PrincipalComponentsAnalysi
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (1)
+### Basic examples (2)
 
 ```mathematica
 In[1]:= d = {{1., 2., 3.}, {3., 5., 4.}, {4., 4., 8.}, {6., 9., 2.}, {7., 8., 9.}}; DimensionReduce[d, 2]
 Out[1]= {{-5.28583, 0.302136}, {-1.6734, -0.58098}, {0.141634, 3.22424}, {1.80921, -4.66364}, {5.00839, 1.71825}}
-```
 
-### Options (1)
-
-```mathematica
 In[2]:= DimensionReduce[d, 2, Method -> "LatentSemanticAnalysis"]
 Out[2]= {{3.53625, 1.0399}, {7.03311, -0.290957}, {9.24375, 3.24698}, {9.903, -4.78819}, {13.8764, 1.13662}}
 ```
@@ -138,7 +134,7 @@ the same quadratic-memory reason, as `FindClusters`' `"Spectral"` method. Reduci
 
 ## References
 
-**See also:** [FindClusters](../../lists-and-iteration/FindClusters/), [DimensionReducerFunction](../../other-advanced/DimensionReducerFunction/), [Predict](../../machine-learning/Predict/)
+**See also:** [Protected](../../expression-information/Protected/), [FindClusters](../../lists-and-iteration/FindClusters/), [Method](../../expression-information/Method/), [DimensionReducerFunction](../../machine-learning/DimensionReducerFunction/), [Predict](../../machine-learning/Predict/)
 
 - W. S. Torgerson, *Multidimensional scaling: I. Theory and method*, Psychometrika **17** (1952) 401-419 (classical / Torgerson scaling).
 - T. F. Cox and M. A. A. Cox, *Multidimensional Scaling*, 2nd ed. (Chapman & Hall/CRC, 2001).

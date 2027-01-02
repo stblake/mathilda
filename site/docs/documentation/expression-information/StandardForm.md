@@ -103,7 +103,7 @@ Out[11]= {Protected}
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/), [EulerGamma](../../mathematical-constants/EulerGamma/), [InputForm](../../expression-information/InputForm/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [Pi](../../mathematical-constants/Pi/), [Infinity](../../mathematical-constants/Infinity/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/), [EulerGamma](../../mathematical-constants/EulerGamma/), [InputForm](../../expression-information/InputForm/)
 
 - Source: [`src/print.c`](https://github.com/stblake/mathilda/blob/main/src/print.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

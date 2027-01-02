@@ -116,7 +116,7 @@ descent.
 
 ## References
 
-**See also:** [Part](../../data-structures/Part/), [Extract](../../structural-manipulation/Extract/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [Association](../../data-structures/Association/), [List](../../other-advanced/List/)
+**See also:** [Part](../../data-structures/Part/), [Extract](../../structural-manipulation/Extract/), [Infinity](../../mathematical-constants/Infinity/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [Association](../../data-structures/Association/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

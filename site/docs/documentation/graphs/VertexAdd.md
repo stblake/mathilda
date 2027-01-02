@@ -96,7 +96,7 @@ Out[8]= 5
 
 ## References
 
-**See also:** [VertexDelete](../../graphs/VertexDelete/), [EdgeAdd](../../graphs/EdgeAdd/), [EdgeDelete](../../graphs/EdgeDelete/), [Subgraph](../../graphs/Subgraph/), [NeighborhoodGraph](../../graphs/NeighborhoodGraph/), [VertexReplace](../../graphs/VertexReplace/), [EdgeRules](../../graphs/EdgeRules/), [VertexIndex](../../graphs/VertexIndex/)
+**See also:** [Protected](../../expression-information/Protected/), [VertexDelete](../../graphs/VertexDelete/), [EdgeAdd](../../graphs/EdgeAdd/), [EdgeDelete](../../graphs/EdgeDelete/), [Subgraph](../../graphs/Subgraph/), [NeighborhoodGraph](../../graphs/NeighborhoodGraph/), [VertexReplace](../../graphs/VertexReplace/), [EdgeRules](../../graphs/EdgeRules/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

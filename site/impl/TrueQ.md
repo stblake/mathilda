@@ -1,4 +1,8 @@
 ---
 source: src/cond.c
 ---
-`builtin_trueq` is a one-argument predicate (no Hold attributes, so its argument is already evaluated). It returns the symbol `True` only when the argument is exactly the interned symbol `True` (pointer equality on `SYM_True`), and `False` for everything else — so unlike a bare condition it never stays symbolic. A non-unary call returns `NULL`.
+**Algorithm.** `builtin_trueq` takes one argument. The head has no Hold attribute, so the evaluator has already evaluated the argument to its fixed point. The handler compares the result with the interned symbol `True`, which is a comparison of two pointers, and returns `True` or `False`. Everything else gives `False`: a symbol, a number, a list of truth values, or a comparison that could not be decided. No attempt is made to prove the expression with `Simplify` or with the current assumptions. With a number of arguments other than one, `TrueQ::argx` is issued and the call stays unevaluated.
+
+**Data structures.** None.
+
+**Complexity / limits.** O(1) after the evaluation of the argument. Attributes: `Protected`.

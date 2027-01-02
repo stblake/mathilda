@@ -117,7 +117,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Gamma](../../special-functions/Gamma/), [PolyGamma](../../special-functions/PolyGamma/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [NDArray](../../linear-algebra/NDArray/), [Gamma](../../special-functions/Gamma/), [PolyGamma](../../special-functions/PolyGamma/)
 
 - Abramowitz & Stegun, "Handbook of Mathematical Functions" (1964), §6.1.22 — the Pochhammer symbol (rising factorial).
 - NIST Digital Library of Mathematical Functions, §5.2(iii), https://dlmf.nist.gov/5.2 — (a)_n = Gamma(a+n)/Gamma(a).

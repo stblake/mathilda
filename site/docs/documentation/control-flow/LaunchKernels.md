@@ -7,20 +7,20 @@
 
 _No description available._
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (9)
 
-It emits LaunchKernels::nopar
+The message is LaunchKernels::nopar
 
 ```mathematica
-In[1]:= Check[LaunchKernels[4], "message"]
-Out[1]= "message"
+In[1]:= Quiet[Check[LaunchKernels[4], "nothing was launched"]]
+Out[1]= "nothing was launched"
 ```
 
-And gives the empty list of launched kernels
+The value is the list of launched kernels, which is empty
 
 ```mathematica
 In[2]:= Quiet[LaunchKernels[4]]
@@ -34,9 +34,42 @@ In[3]:= Quiet[LaunchKernels[]]; {Kernels[], $KernelCount}
 Out[3]= {{}, 0}
 ```
 
+Any arguments are accepted, with the same result
+
 ```mathematica
-In[4]:= Attributes[LaunchKernels]
-Out[4]= {Protected}
+In[4]:= Quiet[Length[LaunchKernels["localhost"]]]
+Out[4]= 0
+```
+
+The parallel functions work without kernels: they evaluate one after the other
+
+```mathematica
+In[5]:= Quiet[ParallelMap[#^2 &, {1, 2, 3}]]
+Out[5]= {1, 4, 9}
+```
+
+```mathematica
+In[6]:= Quiet[ParallelTable[i^2, {i, 4}]]
+Out[6]= {1, 4, 9, 16}
+```
+
+One result per kernel, so none
+
+```mathematica
+In[7]:= Quiet[ParallelEvaluate[1 + 1]]
+Out[7]= {}
+```
+
+A program can test which case it is in
+
+```mathematica
+In[8]:= If[Quiet[LaunchKernels[2]] === {}, "serial", "parallel"]
+Out[8]= "serial"
+```
+
+```mathematica
+In[9]:= Attributes[LaunchKernels]
+Out[9]= {Protected}
 ```
 
 ## Implementation notes
@@ -51,7 +84,7 @@ Out[4]= {Protected}
 
 ## References
 
-**See also:** [ParallelTable](../../control-flow/ParallelTable/), [ParallelEvaluate](../../control-flow/ParallelEvaluate/), [Kernels](../../control-flow/Kernels/), [DistributeDefinitions](../../control-flow/DistributeDefinitions/), [$KernelCount](../../expression-information/$KernelCount/), [$KernelID](../../expression-information/$KernelID/), [HoldAll](../../expression-information/HoldAll/), [HoldFirst](../../other-advanced/HoldFirst/)
+**See also:** [ParallelTable](../../control-flow/ParallelTable/), [ParallelEvaluate](../../control-flow/ParallelEvaluate/), [Kernels](../../control-flow/Kernels/), [DistributeDefinitions](../../control-flow/DistributeDefinitions/), [$KernelCount](../../expression-information/$KernelCount/), [$KernelID](../../expression-information/$KernelID/), [HoldAll](../../expression-information/HoldAll/), [HoldFirst](../../expression-information/HoldFirst/)
 
 - Source: [`src/parallel.c`](https://github.com/stblake/mathilda/blob/main/src/parallel.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
@@ -61,7 +94,7 @@ Out[4]= {Protected}
 
 ### Notes
 
-- Mathilda runs a single kernel. `LaunchKernels[...]` starts nothing: it emits `LaunchKernels::nopar` ("Parallel subkernels are not available; evaluation remains serial.") and returns `{}` for any arguments.
-- The message goes through the message system, so `Quiet` silences it and `Check` sees it.
-- Attributes: `Protected`.
-- See also: `Kernels`, `ParallelEvaluate`, `ParallelMap`, `ParallelTable`.
+- Mathilda runs a single kernel. `LaunchKernels[...]` starts nothing: it issues `LaunchKernels::nopar` and returns `{}` for any arguments.
+- Programs written for several kernels still run, because `ParallelMap`, `ParallelTable` and the related functions evaluate serially.
+- Some numerical functions on packed arrays use several threads on their own. That does not depend on `LaunchKernels`.
+- Attributes: `Protected`. See also `Kernels`, `ParallelEvaluate`, `ParallelMap`, `ParallelTable`.

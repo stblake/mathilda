@@ -174,7 +174,7 @@ using `hermitian_transpose`, `mat_mult`, and `mat_invert` on the small `r × r` 
 
 ## References
 
-**See also:** [Fit](../../linear-algebra/Fit/), [Real](../../other-advanced/Real/), [Rational](../../arithmetic/Rational/)
+**See also:** [Protected](../../expression-information/Protected/), [C](../../solutions-of-equations/C/), [Fit](../../linear-algebra/Fit/), [Real](../../expression-information/Real/), [Automatic](../../expression-information/Automatic/), [Rational](../../arithmetic/Rational/)
 
 - A. Ben-Israel and T. N. E. Greville, *Generalized Inverses: Theory and Applications*, 2nd ed. (Springer, 2003).
 - Source: [`src/linalg/inv.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/inv.c)

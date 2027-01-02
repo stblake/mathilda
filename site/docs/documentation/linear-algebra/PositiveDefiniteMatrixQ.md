@@ -137,7 +137,7 @@ Shape rejections that return False: non-list input, empty list, non-square (incl
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [NegativeDefiniteMatrixQ](../../linear-algebra/NegativeDefiniteMatrixQ/)
+**See also:** [Pi](../../mathematical-constants/Pi/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [False](../../control-flow/False/), [NegativeDefiniteMatrixQ](../../linear-algebra/NegativeDefiniteMatrixQ/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/linalg/posdef_q.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/posdef_q.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

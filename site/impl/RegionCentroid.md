@@ -1,25 +1,10 @@
 ---
 source: src/geometry.c
 ---
-**Algorithm.** `builtin_region_centroid` unwraps `Polygon[pts]`, reads and dedups the vertices,
-and declines (returns `NULL`, leaving the call unevaluated) for fewer than 3 distinct
-vertices. The polygon centroid uses the standard shoelace-weighted formula
-`c_x = Sum_i (x_i + x_{i+1}) cross_i / (6A)`, `c_y = Sum_i (y_i + y_{i+1}) cross_i / (6A)`,
-where `cross_i = x_i y_{i+1} - x_{i+1} y_i` and `2A` is the signed shoelace area:
+**Algorithm.** `builtin_region_centroid` tries three readers in turn. `geom_curved_centroid` (`geometry_curves.c`) answers `Disk` and `Annulus`: the center, or a closed formula for a sector. The polygon kernel `builtin_region_centroid_core` uses the shoelace sums: with `w_i = x_i y_(i+1) - x_(i+1) y_i` and `2A` the sum of the `w_i`, the centroid is `Sum (x_i + x_(i+1)) w_i/(6A)` and the same with `y`. `geom_region_extra` (`geometry_regions.c`) turns `Rectangle` and `Triangle` into polygons, adds several polygons weighted by area, subtracts holes, and handles exact coordinates that are not rational.
 
-- **exact path** — `geom_signed_area2_q` gives `2A`; if it is zero the polygon is degenerate
-  and `RegionCentroid` **declines** (a documented deviation from WL, which returns the
-  lower-dimensional measure centroid). Otherwise the two weighted sums are accumulated in GMP
-  `mpq_t`, divided by `6A` (built as `3 * 2A`), and each component is canonicalised with
-  `make_rational_mpz`, so `RegionCentroid[Polygon[{{0,0},{1,0},{0,1}}]]` is `{1/3, 1/3}`.
-- **machine path** — the same formula in `double`, declining when the `double` signed area is
-  exactly `0.0`.
+Rational coordinates are summed in exact arithmetic. Any machine number switches the whole sum to `double`.
 
-**Data structures.** A `GeomPoints` with parallel `mpq_t`/`double` coordinate arrays; a block
-of seven `mpq_t` temporaries (`a2`, `sx`, `sy`, `cr`, `t1`, `t2`, `six`) initialised once per
-call on the exact path. The result is a two-element `List` built by `geom_list2`.
+**Data structures.** `GeomPoints` holds the vertices as GMP rationals and as doubles. Repeated neighbouring vertices are removed first (`geom_dedup_consecutive`).
 
-**Complexity / limits.** `O(n)` in the vertex count, plus GMP cost on the exact path. Simple
-polygons only; `Protected`, not `Listable`. Declines on zero area, and (machine path) on a
-coordinate too large for a `double`. Gates use exact comparisons — the zero-area test compares
-to exactly `0.0`, no epsilon.
+**Complexity / limits.** Linear in the number of vertices. Fewer than three different vertices, or an area that is exactly zero, leave the call unevaluated. A polygon that crosses itself is summed with signed areas. `Protected`, not `Listable`.

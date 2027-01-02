@@ -114,6 +114,8 @@ Out[9]= {}
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - D. Duval, Rational Puiseux expansions, Compositio Math. 70(2) (1989) 119-154.
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package 'algcurves', in Computational Approach to Riemann Surfaces, LNM 2013, Springer 2011, 67-123.
 - M. van Hoeij, An algorithm for computing an integral basis in an algebraic function field, J. Symbolic Comput. 18(4) (1994) 353-363.

@@ -96,7 +96,7 @@ matching plus one incident edge per exposed vertex, size `n − ν(g)`).
 
 ## References
 
-**See also:** [EdgeList](../../graphs/EdgeList/)
+**See also:** [Protected](../../expression-information/Protected/), [EdgeList](../../graphs/EdgeList/)
 
 - J. E. Hopcroft and R. M. Karp, *An n^{5/2} algorithm for maximum matchings in bipartite graphs*, SIAM J. Comput. **2** (1973) 225-231.
 - J. Edmonds, *Paths, trees, and flowers*, Canad. J. Math. **17** (1965) 449-467.

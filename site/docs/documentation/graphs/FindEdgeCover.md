@@ -73,7 +73,7 @@ non-graph argument returns unevaluated. The cover returned *is* a minimum.
 
 ## References
 
-**See also:** [FindIndependentEdgeSet](../../graphs/FindIndependentEdgeSet/)
+**See also:** [Protected](../../expression-information/Protected/), [FindIndependentEdgeSet](../../graphs/FindIndependentEdgeSet/)
 
 - T. Gallai, *Über extreme Punkt- und Kantenmengen*, Ann. Univ. Sci. Budapest. Eötvös Sect. Math. **2** (1959) 133-138.
 - J. Edmonds, *Paths, trees, and flowers*, Canad. J. Math. **17** (1965) 449-467.

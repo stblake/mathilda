@@ -69,7 +69,7 @@ Out[8]= {1, 3, 5, 7, 9, 11, 13, 15, 17, 19}
 
 ## References
 
-**See also:** [Rule](../../assignment-and-rules/Rule/), [Flat](../../expression-information/Flat/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [MatchQ](../../pattern-matching/MatchQ/), [MemberQ](../../expression-information/MemberQ/), [Count](../../data-structures/Count/), [Cases](../../data-structures/Cases/), [Position](../../data-structures/Position/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [Rule](../../assignment-and-rules/Rule/), [Flat](../../expression-information/Flat/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [MatchQ](../../pattern-matching/MatchQ/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

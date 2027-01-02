@@ -112,6 +112,8 @@ Out[17]= True
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
+
 - R. Crandall and C. Pomerance, *Prime Numbers: A Computational Perspective*, 2nd ed., Springer, 2005 — Miller–Rabin (§3.5) and the Baillie–PSW test.
 - R. Baillie and S. S. Wagstaff Jr., "Lucas pseudoprimes", *Math. Comp.* 35 (1980), 1391–1417.
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)

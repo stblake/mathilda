@@ -1,28 +1,10 @@
 ---
 source: src/match.c
 ---
-**Definition.** `PatternSequence[p1, ..., pm]` is a **pattern object** that matches a
-sequence of arguments, each in turn matching `p1, ..., pm`. It is not a function that
-evaluates — it is a construct understood by the pattern matcher in `src/match.c`. The
-symbol carries the `Protected` attribute and the docstring in `src/info.c`; there is no
-builtin, so `PatternSequence[...]` outside a pattern position stays inert.
+**What it is.** `PatternSequence[p1, ..., pm]` is a pattern object without a C handler. It matches neighbouring arguments that match p1 to pm in this order. Outside a pattern it stays inert, unlike `Sequence`, which is spliced into every call.
 
-**Algorithm.** When the matcher meets a `PatternSequence[q1..qm]` as an element of a pattern
-argument list, it **splices** the `m` sub-patterns in place of the single list element, so
-the enclosing head is matched against a list of consistent arity (`match_sequence` in
-`src/match.c`); `PatternSequence[]` splices to nothing and matches a zero-length run. A
-*named* `x:PatternSequence[q1..qm]` is handled separately: the matcher does not splice it
-but enumerates the sequence partitions and binds `x` to the matched arguments as a
-`Sequence[...]`, so a `PatternSequence` body that itself contains `__`/`___` backtracks
-correctly.
+**What reads it.** The matcher treats two cases in `match.c`. Without a name, `match_args_internal` puts the patterns p1 to pm into the argument list in place of the object and continues with the longer list, so `f[PatternSequence[1, 2], 3]` is matched like `f[1, 2, 3]`, and `PatternSequence[]` disappears. With a name, as in `x : PatternSequence[...]`, the patterns cannot simply be spliced, because x has to get all the arguments they use. Then `mai_first_seq` and `mai_named_seq` match the patterns against the arguments and bind x to a `Sequence` of those used.
 
-**Data structures.** Pattern and subject are ordinary `Expr` trees; bindings live in a
-`MatchEnv`. The splice is a local rewrite of the pattern argument vector, so no copy of the
-subject is made. `/.` with `PatternSequence -> Sequence` turns a literal
-`PatternSequence[...]` into a spliced argument sequence, since `Sequence` flattens into its
-enclosing head.
+Inside `..` and `|` the object makes the repeated or chosen part several arguments wide.
 
-**Complexity / limits.** Sequence matching backtracks over argument partitions, so a
-pattern with several variable-length sequence patterns is worst-case combinatorial in the
-number of partitions, as for `__`/`___`. The unnamed spliced form adds no overhead beyond
-the arity change.
+**Limits.** With sequence patterns such as `__` inside, the possible divisions of the arguments are tried one after the other, as for `__` itself. Attributes: `Protected`.

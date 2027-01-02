@@ -433,7 +433,7 @@ dedicated kernel `(π/2) Σ aₖ mᵏ/(1−2k)`.
 
 ## References
 
-**See also:** [EllipticK](../../special-functions/EllipticK/), [EllipticF](../../special-functions/EllipticF/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [ArcSin](../../elementary-functions/ArcSin/), [NIntegrate](../../numerical-calculus/NIntegrate/), [$MaxExtraPrecision](../../arithmetic/$MaxExtraPrecision/)
+**See also:** [EllipticK](../../special-functions/EllipticK/), [EllipticF](../../special-functions/EllipticF/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/)
 
 - M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (Dover, 1964), §17.3.36 — the `P(t) − t log(t) Q(t)` form of `E`.
 - S. L. Moshier, *Cephes Math Library* (1984–2000), `ellpe` — the polynomial-with-logarithm structure (coefficients re-fitted for Mathilda).

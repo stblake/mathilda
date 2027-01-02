@@ -124,7 +124,7 @@ subtrees.  Every intermediate built here is freed on every return path.
 
 ## References
 
-**See also:** [Fit](../../linear-algebra/Fit/), [List](../../other-advanced/List/)
+**See also:** [Fit](../../linear-algebra/Fit/), [List](../../lists-and-iteration/List/), [MachinePrecision](../../mathematical-constants/MachinePrecision/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/fit.c`](https://github.com/stblake/mathilda/blob/main/src/fit.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

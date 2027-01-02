@@ -73,7 +73,7 @@ non-graph argument, returns unevaluated.
 
 ## References
 
-**See also:** [VertexAdd](../../graphs/VertexAdd/)
+**See also:** [Protected](../../expression-information/Protected/), [VertexAdd](../../graphs/VertexAdd/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

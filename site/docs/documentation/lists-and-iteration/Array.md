@@ -52,7 +52,7 @@ The work is done by the recursive `array_helper`, which descends one dimension p
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/)
+**See also:** [List](../../lists-and-iteration/List/), [NDArrayQ](../../packed-arrays/NDArrayQ/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

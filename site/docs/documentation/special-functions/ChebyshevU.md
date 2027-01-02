@@ -171,7 +171,7 @@ The argument-shape predicates, the explicit-polynomial assembler, the MPFR resul
 
 ## References
 
-**See also:** [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/)
+**See also:** [NumericFunction](../../expression-information/NumericFunction/), [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - DLMF §18 — classical orthogonal polynomials (§18.9 recurrences; U_n(cos θ) = sin((n+1)θ)/sin θ and the 2F1 representation).
 - Source: [`src/special_functions/chebyshev_u.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/chebyshev_u.c)

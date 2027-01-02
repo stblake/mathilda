@@ -7,7 +7,7 @@
 
 **`DensityPlot[f, {x, xmin, xmax}, {y, ymin, ymax}, opts...]`**
 
-Renders f(x,y) as a heatmap: each grid cell is coloured by its function value via ColorFunction (default: thermal blue→yellow ramp). DensityPlot is HoldAll: f is held unevaluated until x and y are bound to numeric values. Returns a Graphics\[...\] object. Options: PlotPoints          grid resolution per axis (default 50) ColorFunction       named ramp string or f\[t\]→color (t in \[0,1\]). Ramps: "Rainbow", "CoolTones", "WarmTones", "Greyscale", "Temperature" (all keyed to normalised z value, t∈\[0,1\]) ColorFunctionScaling True (default): normalise z to \[0,1\] before calling ColorFunction; False: pass raw z RegionFunction      f\[x,y\] mask; excluded cells are not drawn PlotLegends         Automatic: attach a vertical color scale bar Standard Graphics options (Axes, AspectRatio→1, Frame, PlotRange, AxesLabel, GridLines, ImageSize, Background, PlotLabel, …) pass through to the Graphics\[...\] result.
+Renders f(x,y) as a heatmap: each grid cell is coloured by its function value via ColorFunction (default: thermal blue→yellow ramp). DensityPlot is HoldAll: f is held unevaluated until x and y are bound to numeric values. Returns a Graphics\[...\] object. DensityPlot\[f\], DensityPlot\[f, x, y\] (and with options) choose the ranges with DensityPlot\`EstimatePlotRange. Options: PlotPoints          grid resolution per axis (default 50) ColorFunction       named ramp string or f\[t\]→color (t in \[0,1\]). Ramps: "Rainbow", "CoolTones", "WarmTones", "Greyscale", "Temperature" (all keyed to normalised z value, t∈\[0,1\]) ColorFunctionScaling True (default): normalise z to \[0,1\] before calling ColorFunction; False: pass raw z RegionFunction      f\[x,y\] mask; excluded cells are not drawn PlotLegends         Automatic: attach a vertical color scale bar Standard Graphics options (Axes, AspectRatio→1, Frame, PlotRange, AxesLabel, GridLines, ImageSize, Background, PlotLabel, …) pass through to the Graphics\[...\] result.
 
 ## Examples (9)
 
@@ -103,7 +103,7 @@ is a sampled continuous function, not a literal array.
 
 ## References
 
-**See also:** [ScalingFunctions](../../other-advanced/ScalingFunctions/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [ScalingFunctions](../../graphics/ScalingFunctions/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graphics/densityplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/densityplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

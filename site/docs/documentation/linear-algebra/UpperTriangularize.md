@@ -123,7 +123,7 @@ The buffer path writes a fresh buffer of the operand's dtype (presentation inher
 
 ## References
 
-**See also:** [LowerTriangularize](../../linear-algebra/LowerTriangularize/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
+**See also:** [LowerTriangularize](../../linear-algebra/LowerTriangularize/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
 
 - Source: [`src/linalg/triangularize.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/triangularize.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

@@ -118,6 +118,8 @@ Lengths and offsets count characters (code points), not UTF-8 bytes. As in Mathe
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/strings/stringpartition.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringpartition.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)

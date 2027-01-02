@@ -134,7 +134,7 @@ rows are always drawn.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Show](../../graphics/Show/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Null](../../control-flow/Null/), [AnimationDirection](../../graphics/AnimationDirection/), [Forward](../../graphics/Forward/), [Backward](../../graphics/Backward/), [ForwardBackward](../../graphics/ForwardBackward/), [AnimationRate](../../graphics/AnimationRate/)
 
 - Source: [`src/graphics/animate.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/animate.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

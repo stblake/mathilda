@@ -166,7 +166,7 @@ In the common case of integer or half-integer m, the U kernel's log series advan
 
 ## References
 
-**See also:** [HypergeometricU](../../special-functions/HypergeometricU/), [WhittakerM](../../special-functions/WhittakerM/)
+**See also:** [HypergeometricU](../../special-functions/HypergeometricU/), [WhittakerM](../../special-functions/WhittakerM/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §13.14 — Whittaker functions, W_{k,m}(z) = e^(−z/2) z^(m+1/2) U(m−k+1/2, 1+2m, z) (§13.14.3).
 - DLMF §13.14.31 (the derivative used for D); §13.2.9 (the integer-b log series behind the machine kernel).

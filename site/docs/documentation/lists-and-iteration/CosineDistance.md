@@ -105,7 +105,7 @@ machinery with `EuclideanDistance`, `SquaredEuclideanDistance` and
 
 ## References
 
-**See also:** [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [ManhattanDistance](../../lists-and-iteration/ManhattanDistance/), [I](../../mathematical-constants/I/), [List](../../other-advanced/List/), [FindClusters](../../lists-and-iteration/FindClusters/), [Abs](../../arithmetic/Abs/)
+**See also:** [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [ManhattanDistance](../../lists-and-iteration/ManhattanDistance/), [I](../../mathematical-constants/I/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [List](../../lists-and-iteration/List/), [FindClusters](../../lists-and-iteration/FindClusters/)
 
 - Source: [`src/list/distance.c`](https://github.com/stblake/mathilda/blob/main/src/list/distance.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

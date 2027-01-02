@@ -274,7 +274,7 @@ computation in `series_expand`.
 
 ## References
 
-**See also:** [Series](../../power-series/Series/), [Sqrt](../../arithmetic/Sqrt/), [Cos](../../elementary-functions/Cos/), [Log](../../elementary-functions/Log/), [Sinh](../../elementary-functions/Sinh/), [ArcTan](../../elementary-functions/ArcTan/), [Power](../../arithmetic/Power/), [Exp](../../elementary-functions/Exp/)
+**See also:** [Protected](../../expression-information/Protected/), [Series](../../power-series/Series/), [Sqrt](../../arithmetic/Sqrt/), [Cos](../../elementary-functions/Cos/), [Log](../../elementary-functions/Log/), [Sinh](../../elementary-functions/Sinh/), [ArcTan](../../elementary-functions/ArcTan/), [Power](../../arithmetic/Power/)
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)

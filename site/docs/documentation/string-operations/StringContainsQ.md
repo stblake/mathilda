@@ -125,7 +125,7 @@ Out[14]= {"dog", "cow"}
 
 ## References
 
-**See also:** [StringMatchQ](../../string-operations/StringMatchQ/), [SetOptions](../../assignment-and-rules/SetOptions/)
+**See also:** [StringMatchQ](../../string-operations/StringMatchQ/), [True](../../control-flow/True/), [False](../../control-flow/False/), [IgnoreCase](../../string-operations/IgnoreCase/), [SetOptions](../../assignment-and-rules/SetOptions/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/regex/stringcontainsq.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringcontainsq.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

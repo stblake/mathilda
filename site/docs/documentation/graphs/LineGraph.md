@@ -73,7 +73,7 @@ canonical `Graph`; a non-graph or mixed argument returns unevaluated.
 
 ## References
 
-**See also:** [EdgeList](../../graphs/EdgeList/)
+**See also:** [Protected](../../expression-information/Protected/), [EdgeList](../../graphs/EdgeList/)
 
 - Source: [`src/graph/gops_transform.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_transform.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

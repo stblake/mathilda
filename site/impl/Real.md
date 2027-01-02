@@ -1,20 +1,12 @@
 ---
 source: src/io/read.c
 ---
-**Definition.** `Real` has two inert roles, both without a builtin. First, it is the
-**head of approximate real numbers**: `Head[3.14]` is `Real`, so `Real` names the type
-of machine- and arbitrary-precision floating-point values (matched by `_Real` in
-patterns). Second, it is a **type specification** for `Read` and `ReadList`, telling the
-reader to read a number and always return it as an approximate (inexact) number, even
-when the token has no decimal point.
+**What it is.** A symbol with two uses and no function of its own.
 
-**Representation.** A bare `EXPR_SYMBOL` (interned `SYM_Real`). As a value head it is
-attached to every `EXPR_REAL` / `EXPR_MPFR` node (the printer shows these as `3.14`,
-not `Real[...]`). As a read type, `read.c`'s `type_from_symbol` maps it to the internal
-`RT_REAL` reader, which accepts C/Fortran `E`-notation. The related `Number` type reads
-an integer when the token is integral and a real otherwise; `Real` always coerces to a
-real.
+**Head.** `Head` returns `Real` for a machine number, stored as a `double` in a node of type `EXPR_REAL`, and for an arbitrary-precision
+number, an MPFR value in a node of type `EXPR_MPFR`. The pattern `_Real` therefore matches both. `MachineNumberQ` tells
+them apart. `Compile` reads `_Real` in an argument declaration as the type of a machine number.
 
-**Usage & limits.** As a read type it is meaningful only inside a `Read`/`ReadList`
-call; on its own `Real` evaluates to itself. Past end of file the reader returns
-`EndOfFile`.
+**Type for reading.** `type_from_symbol` in `src/io/read.c` maps the symbol to the reader `RT_REAL` for `Read` and `ReadList`. It accepts an
+optional sign, digits, a decimal point and an exponent written with `E` or `e`, and always gives an approximate number. The type `Number`
+gives an integer if the text has neither a point nor an exponent.

@@ -16,7 +16,7 @@ ReleaseHold removes only one layer of Hold etc.; it does not remove inner occurr
 
 </details>
 
-## Examples (13)
+## Examples (16)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -48,44 +48,82 @@ In[8]:= ReleaseHold[{f[Hold[1+2]], g[HoldForm[3+4]]}]
 Out[8]= {f[3], g[7]}
 ```
 
-### Applications (5)
+### Applications (8)
+
+Remove the wrapper and evaluate
 
 ```mathematica
 In[9]:= ReleaseHold[Hold[1 + 1]]
 Out[9]= 2
 ```
 
-Every hold family
+The hold wrappers
 
 ```mathematica
 In[10]:= ReleaseHold /@ {Hold[1 + 2], HoldForm[2 + 3], HoldComplete[3 + 4]}
 Out[10]= {3, 5, 7}
 ```
 
-Traverses into subexpressions
+Wrappers inside an expression are removed too
 
 ```mathematica
-In[11]:= ReleaseHold[f[Hold[1 + 2]]]
-Out[11]= f[3]
+In[11]:= ReleaseHold[f[Hold[1 + 2], 5]]
+Out[11]= f[3, 5]
 ```
 
-Only one layer is removed
+Only the outer layer
 
 ```mathematica
 In[12]:= ReleaseHold[Hold[Hold[1 + 1]]]
 Out[12]= Hold[1 + 1]
 ```
 
-No wrapper present: acts as identity
+Several held arguments are spliced in
 
 ```mathematica
-In[13]:= ReleaseHold[42]
-Out[13]= 42
+In[13]:= ReleaseHold[g[Hold[1 + 1, 2 + 2]]]
+Out[13]= g[2, 4]
+```
+
+Change a held expression, then evaluate it
+
+```mathematica
+In[14]:= ReleaseHold[Hold[x + x] /. x -> 3]
+Out[14]= 6
+```
+
+A held head
+
+```mathematica
+In[15]:= ReleaseHold[Hold[Plus][1, 2]]
+Out[15]= 3
+```
+
+Nothing to remove
+
+```mathematica
+In[16]:= ReleaseHold[42]
+Out[16]= 42
 ```
 
 ## Implementation notes
 
-`builtin_releasehold` (`src/core.c`) calls `release_hold_recursive`, which walks the tree and strips one layer off every `Hold`-family wrapper it finds (`Hold`/`HoldForm`/`HoldPattern`/`HoldComplete`, per `is_hold_head`), replacing a single-argument wrapper with its content and a multi-argument one with `Sequence[...]`. It does not recurse into the released contents.
+**Algorithm.** `builtin_releasehold` calls `release_hold_recursive` on its argument. At each node:
+
+- if the head is `Hold`, `HoldForm`, `HoldPattern` or `HoldComplete` (`is_hold_head`), the node is
+  replaced by its argument, or by `Sequence[...]` if it does not have exactly one, and the
+  contents are not searched;
+- otherwise the head and all arguments are processed in the same way, and the node is rebuilt
+  only if one of them changed.
+
+The evaluator then evaluates the returned expression, which is where the released code runs.
+
+**Data structures.** Plain recursion over the expression tree. Unchanged parts are shared by
+reference count.
+
+**Complexity / limits.** The walk visits every node outside the wrappers, and compares rebuilt
+parts with the originals. A call without exactly one argument stays unevaluated. Attribute:
+`Protected`.
 
 - `Protected`.
 - `ReleaseHold` removes only one layer of `Hold` etc.; it does not remove inner occurrences in nested `Hold` etc. functions.
@@ -97,7 +135,7 @@ Out[13]= 42
 
 ## References
 
-**See also:** [Hold](../../expression-information/Hold/), [HoldForm](../../expression-information/HoldForm/), [HoldPattern](../../pattern-matching/HoldPattern/), [HoldComplete](../../expression-information/HoldComplete/)
+**See also:** [Hold](../../expression-information/Hold/), [HoldForm](../../expression-information/HoldForm/), [HoldPattern](../../pattern-matching/HoldPattern/), [HoldComplete](../../expression-information/HoldComplete/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -110,9 +148,6 @@ Out[13]= 42
 
 ### Notes
 
-`ReleaseHold[expr]` strips the standard unevaluated containers — `Hold`,
-`HoldForm`, `HoldPattern`, and `HoldComplete` — and lets the contents evaluate. It
-traverses into the subexpressions of `expr` and removes any wrapper it finds, but
-it does **not** recurse back into the contents it just released, so a nested
-`Hold[Hold[...]]` loses only its outer layer. When `expr` contains no hold
-wrapper, `ReleaseHold` is the identity.
+`ReleaseHold[expr]` removes the wrappers `Hold`, `HoldForm`, `HoldComplete` and `HoldPattern` from
+`expr`, at any depth, and the result is evaluated. What was inside a removed wrapper is not
+searched again, so nested wrappers lose one layer per call. `Unevaluated` is not removed.

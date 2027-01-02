@@ -1,8 +1,10 @@
 # Control Flow
 
-66 built-in function(s) in this category.
+71 built-in function(s) in this category.
 
+- [`$Aborted`]($Aborted.md) — $Aborted  _(Stable)_
 - [`$Epilog`]($Epilog.md) — $Epilog  _(Stable)_
+- [`$Failed`]($Failed.md) — $Failed  _(Stable)_
 - [`$IgnoreEOF`]($IgnoreEOF.md) — $IgnoreEOF  _(Stable)_
 - [`$IterationLimit`]($IterationLimit.md) — $IterationLimit  _(Experimental)_
 - [`$MessageList`]($MessageList.md) — $MessageList  _(Stable)_
@@ -35,6 +37,7 @@
 - [`Do`](Do.md) — Do[expr, n] evaluates expr n times.  _(Stable)_
 - [`Equivalent`](Equivalent.md) — Equivalent[e1, e2, ...]  _(Stable)_
 - [`Exit`](Exit.md) — Exit[] terminates the Mathilda session; Exit[n] terminates with exit status n. A synonym for Quit.  _(Stable)_
+- [`False`](False.md) — False  _(Stable)_
 - [`For`](For.md) — For[start, test, incr, body] executes start, then repeatedly evaluates body and incr until test fails to give True.  _(Stable)_
 - [`Goto`](Goto.md) — Goto[tag]  _(Stable)_
 - [`If`](If.md) — If[cond, t]  _(Stable)_
@@ -48,6 +51,7 @@
 - [`Nand`](Nand.md) — Nand[e1, e2, ...]  _(Stable)_
 - [`Nor`](Nor.md) — Nor[e1, e2, ...]  _(Stable)_
 - [`Not`](Not.md) — Not[e] (!e) is the logical negation of e: Not[True] is False, !!a is a, a two-argument relation flips (!(x == 0) is x != 0, !(x < 1) is x >= 1) and !Element[x, d] is NotElement[x, d].  _(Stable)_
+- [`Null`](Null.md) — Null  _(Stable)_
 - [`Off`](Off.md) — Off[sym::tag]  _(Stable)_
 - [`On`](On.md) — On[sym::tag]  _(Stable)_
 - [`Or`](Or.md) — e1 || e2 || ... (Or[e1, e2, ...])  _(Stable)_
@@ -63,6 +67,7 @@
 - [`Switch`](Switch.md) — Switch[expr, form_1, value_1, form_2, value_2, ...]  _(Stable)_
 - [`TautologyQ`](TautologyQ.md) — TautologyQ[bf]  _(Stable)_
 - [`Throw`](Throw.md) — Throw[value]  _(Stable)_
+- [`True`](True.md) — True  _(Stable)_
 - [`TrueQ`](TrueQ.md) — TrueQ[expr] yields True if expr is True, and False otherwise.  _(Stable)_
 - [`Which`](Which.md) — Which[test1, value1, test2, value2, ...]  _(Stable)_
 - [`While`](While.md) — While[test, body] evaluates test, then body, repeatedly, until test first fails to give True.  _(Stable)_

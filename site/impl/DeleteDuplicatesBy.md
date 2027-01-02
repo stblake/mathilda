@@ -1,19 +1,10 @@
 ---
 source: src/list/setops.c
 ---
-**Algorithm.** `builtin_deleteduplicatesby` keeps the first element for each
-distinct value of `f[element]`, preserving order. It walks the collection,
-evaluates `f` on each element (on each *value*, for an association), and compares
-the result against the `f`-values of the survivors so far; a new `f`-value adds
-the element to the kept list, a repeat drops it. Over an association the surviving
-entries are returned as an association with keys preserved.
+**Algorithm.** `builtin_deleteduplicatesby` walks through the elements once. For each it evaluates `f[element]` and tries to add the result to a hash set. If the value is new, the position of the element is recorded as kept; if it is already there, the element is dropped. At the end the kept elements are collected in their original order. Values are compared as `SameQ` does, so `1` and `1.` count as different.
 
-**Data structures.** Two parallel arrays — the surviving elements/rules and their
-owned `f`-values — with survivors compared directly by `expr_eq`. The survivor
-count is typically small, so the linear scan of seen `f`-values stays within
-budget; no hash index is built.
+For an association `f` is applied to the values, and the result is an association with the surviving entries. The head of any other expression is kept, so the function also works on `g[...]`.
 
-**Complexity / limits.** `O(n · k)` for `n` elements and `k` survivors
-(`O(n²)` worst case when nearly everything is distinct), plus `n` evaluations of
-`f`. Requires a 2-argument call with a non-atomic first argument; `f` is
-arbitrary, so no packed fast path applies.
+**Data structures.** `LLIdxSet`, an open-addressing hash set of positions, which looks the values up in an array of all the results of `f`. An array of the kept positions. The input is read through `LLSeq`, which covers ordinary expressions, associations and linked lists.
+
+**Complexity / limits.** Linear in the length: one evaluation of `f` and one hash probe for each element. The results of `f` are all held in memory until the end. There is no compiled path, since `f` can return anything. An argument without elements, such as a number, leaves the call unevaluated. With one argument, `DeleteDuplicatesBy[f]` is an operator that can be applied to a list. Attribute: `Protected`.

@@ -186,7 +186,7 @@ formula.
 
 ## References
 
-**See also:** [Exists](../../solutions-of-equations/Exists/), [ForAll](../../solutions-of-equations/ForAll/), [Abs](../../arithmetic/Abs/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [Piecewise](../../control-flow/Piecewise/), [Sign](../../arithmetic/Sign/), [UnitStep](../../elementary-functions/UnitStep/)
+**See also:** [Exists](../../solutions-of-equations/Exists/), [ForAll](../../solutions-of-equations/ForAll/), [True](../../control-flow/True/), [Abs](../../arithmetic/Abs/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [Piecewise](../../control-flow/Piecewise/), [Sign](../../arithmetic/Sign/)
 
 - G. E. Collins and H. Hong, *Partial Cylindrical Algebraic Decomposition for Quantifier Elimination*, J. Symbolic Computation **12** (1991) 299-328.
 - S. McCallum, *An Improved Projection Operation for Cylindrical Algebraic Decomposition*, in *Quantifier Elimination and Cylindrical Algebraic Decomposition* (Springer, 1998) 242-268.

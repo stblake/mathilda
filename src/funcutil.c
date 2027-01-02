@@ -207,20 +207,20 @@ static Expr* fu_sublist(Expr* list, size_t i, size_t len) {
 
 /* Scan list left to right for non-overlapping (or, with overlaps, every-start)
  * nonempty contiguous sublists matching patt, preferring the longest match at
- * each start.  Calls `hit` for each; stops after `maxn` hits (0 = no limit). */
+ * each start.  Calls `hit` for each; stops after `maxn` hits (SIZE_MAX = no limit). */
 typedef void (*SeqHit)(size_t start, size_t len, void* ctx);
 
 static void fu_seq_scan(Expr* list, Expr* patt, bool overlaps, size_t maxn,
                         SeqHit hit, void* ctx) {
     size_t n = list->data.function.arg_count, found = 0;
     size_t i = 0;
-    while (i < n) {
+    while (i < n && found < maxn) {
         size_t len = 0;
         for (size_t L = n - i; L >= 1; L--)
             if (fu_seq_match(list, i, L, patt)) { len = L; break; }
         if (len) {
             hit(i, len, ctx);
-            if (maxn && ++found >= maxn) return;
+            found++;
             i += overlaps ? 1 : len;
         } else {
             i++;
@@ -281,7 +281,7 @@ static bool fu_seq_args(Expr* res, Expr** list, Expr** patt, Expr** rule,
     if (argc < 2 || !fu_is_list(A[0])) return false;
     *list = A[0];
     *patt = fu_seq_pattern(A[1], rule);
-    *maxn = 0;
+    *maxn = SIZE_MAX;
     size_t first_opt = 2;
     if (argc >= 3 && A[2]->type == EXPR_INTEGER) {
         if (A[2]->data.integer < 0) return false;
@@ -329,7 +329,7 @@ Expr* builtin_sequencereplace(Expr* res) {
     size_t argc = res->data.function.arg_count;
     Expr** A = res->data.function.args;
     if (argc < 2 || argc > 3 || !fu_is_list(A[0])) return NULL;
-    size_t maxn = 0;
+    size_t maxn = SIZE_MAX;
     if (argc == 3) {
         if (A[2]->type != EXPR_INTEGER || A[2]->data.integer < 0) return NULL;
         maxn = (size_t)A[2]->data.integer;
@@ -348,7 +348,7 @@ Expr* builtin_sequencereplace(Expr* res) {
     size_t no = 0;
     while (i < n) {
         size_t len = 0, which = 0;
-        if (!maxn || done < maxn) {
+        if (done < maxn) {
             for (size_t k = 0; k < nr && !len; k++)
                 for (size_t L = n - i; L >= 1; L--)
                     if (fu_seq_match(list, i, L, rules[k]->data.function.args[0])) {

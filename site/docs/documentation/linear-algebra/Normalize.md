@@ -115,10 +115,13 @@ Arity diagnostics:
 - `Normalize[expr, f]` is `expr / f[expr]`, again with the zero short-circuit.
 - The short-circuit is triggered only by a literal numeric zero (Integer, Real, BigInt, MPFR) in the evaluated norm — a symbolic norm that happens to be zero stays in the symbolic division so the user can see what they wrote.
 - Wrong arity (`0` or `≥ 3` arguments) prints `Normalize::argt` and leaves the call unevaluated.
+- When the default `Norm` stays unevaluated (an argument of unknown shape), `Normalize` stays unevaluated too, so the zero check still applies after a substitution (`Normalize[v] /. v -> {0, 0}` is `{0, 0}`). An explicit norm function still forms the quotient: `Normalize[v, f]` is `v/f[v]`.
 
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Norm](../../linear-algebra/Norm/)
 
 - Source: [`src/linalg/normalize.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/normalize.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

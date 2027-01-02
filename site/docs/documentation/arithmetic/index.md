@@ -1,6 +1,6 @@
 # Arithmetic
 
-62 built-in function(s) in this category.
+66 built-in function(s) in this category.
 
 - [`$MaxExtraPrecision`]($MaxExtraPrecision.md) — $MaxExtraPrecision  _(Stable)_
 - [`Abs`](Abs.md) — Abs[z] gives the absolute value (modulus) of numeric z, Sqrt[Re[z]^2 + Im[z]^2] for complex z; exact constants evaluate by a certified sign test (Abs[Pi - 4] = 4 - Pi).  _(Stable)_
@@ -31,6 +31,10 @@
 - [`IntegerLength`](IntegerLength.md) — IntegerLength[n] gives the number of decimal digits in the integer n.  _(Stable)_
 - [`IntegerPart`](IntegerPart.md) — IntegerPart[x]  _(Stable)_
 - [`IntegerString`](IntegerString.md) — IntegerString[n] gives a string consisting of the decimal digits in the integer n.  _(Stable)_
+- [`Interval`](Interval.md) — Interval[{min, max}] represents the range of real values between min and max, inclusive. Interval[{a1,b1}, {a2,b2}, ...] is the union of the ranges. Arithmetic and elementary functions thread through intervals, producing rigorous enclosures; exact endpoints are kept exact.  _(Stable)_
+- [`IntervalIntersection`](IntervalIntersection.md) — IntervalIntersection[i1, i2, ...] gives the interval representing the intersection of the intervals ij (Interval[] if they are disjoint).  _(Stable)_
+- [`IntervalMemberQ`](IntervalMemberQ.md) — IntervalMemberQ[interval, x] gives True if x lies within interval, and False otherwise. IntervalMemberQ[interval, other] tests whether the interval other is wholly contained in interval.  _(Stable)_
+- [`IntervalUnion`](IntervalUnion.md) — IntervalUnion[i1, i2, ...] gives the interval representing the union of the intervals ij.  _(Stable)_
 - [`ListGradient`](ListGradient.md) — ListGradient[f]  _(Stable)_
 - [`LucasL`](LucasL.md) — LucasL[n]  _(Stable)_
 - [`MantissaExponent`](MantissaExponent.md) — MantissaExponent[x] gives a list {m, e} containing the mantissa and exponent of the real number x, such that x = m * 10^e and 1/10 <= |m| < 1 (or m = 0 when x = 0).  _(Stable)_

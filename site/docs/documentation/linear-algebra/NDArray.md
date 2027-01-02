@@ -153,14 +153,14 @@ Out[16]= 10.0
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Real](../../other-advanced/Real/), [DataType](../../other-advanced/DataType/), [SameQ](../../comparisons/SameQ/), [Dimensions](../../structural-manipulation/Dimensions/), [Length](../../structural-manipulation/Length/)
+**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Integer](../../expression-information/Integer/), [Real](../../expression-information/Real/), [DataType](../../packed-arrays/DataType/), [SameQ](../../comparisons/SameQ/), [Dimensions](../../structural-manipulation/Dimensions/)
 
 - Source: [`src/ndarray.c`](https://github.com/stblake/mathilda/blob/main/src/ndarray.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
+- Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
+- Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
-- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
-- Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 
 ## Notes & additional examples
 

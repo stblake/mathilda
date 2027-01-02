@@ -100,7 +100,7 @@ Out[12]= {1.0 #1 + 2.0 #2 &, 21.0}
 
 ## References
 
-**See also:** [Function](../../functional-programming/Function/)
+**See also:** [Protected](../../expression-information/Protected/), [Function](../../functional-programming/Function/)
 
 - Source: [`src/ml/predict.c`](https://github.com/stblake/mathilda/blob/main/src/ml/predict.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)

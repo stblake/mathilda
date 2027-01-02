@@ -9,7 +9,7 @@
 
 gives the total number of seconds of wall-clock time elapsed since the beginning of the current Mathilda session.
 
-## Examples (4)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -23,20 +23,62 @@ In[2]:= Head[SessionTime[]]
 Out[2]= Real
 ```
 
-### Applications (2)
+### Applications (8)
 
-Always a Real
+A real number of seconds
 
 ```mathematica
 In[3]:= Head[SessionTime[]]
 Out[3]= Real
 ```
 
-Grows monotonically from kernel start-up
+Counted from the start of the session
 
 ```mathematica
-In[4]:= TrueQ[Positive[SessionTime[]]]
+In[4]:= SessionTime[] > 0
 Out[4]= True
+```
+
+Time spent waiting is included
+
+```mathematica
+In[5]:= t = SessionTime[]; Pause[1/10]; SessionTime[] - t >= 1/10
+Out[5]= True
+```
+
+It never goes back
+
+```mathematica
+In[6]:= t1 = SessionTime[]; t2 = SessionTime[]; t2 >= t1
+Out[6]= True
+```
+
+TimeUsed counts only the processor
+
+```mathematica
+In[7]:= t = SessionTime[]; u = TimeUsed[]; Pause[1/10]; SessionTime[] - t > TimeUsed[] - u
+Out[7]= True
+```
+
+Work until a fixed time has passed
+
+```mathematica
+In[8]:= end = SessionTime[] + 1/20; k = 0; While[SessionTime[] < end, k++]; k > 0
+Out[8]= True
+```
+
+A small timing function of your own
+
+```mathematica
+In[9]:= timed[f_, x_] := Module[{t0 = SessionTime[], r}, r = f[x]; {SessionTime[] - t0 >= 0, r}]; timed[Factorial, 10]
+Out[9]= {True, 3628800}
+```
+
+The two clocks run at the same rate; their difference is the time of the start
+
+```mathematica
+In[10]:= Abs[(AbsoluteTime[] - SessionTime[]) - (AbsoluteTime[] - SessionTime[])] < 1/10
+Out[10]= True
 ```
 
 ## Options & behaviour
@@ -46,20 +88,20 @@ its sign and head rather than a fixed number.
 
 ## Implementation notes
 
-**Algorithm.** `builtin_session_time` returns `dt_wall_seconds() -
-g_session_start` as an `EXPR_REAL`: the elapsed wall-clock seconds since the
-kernel started. `g_session_start` is a file-static captured once in
-`datetime_init` (at start-up) from the same monotonic source
-(`clock_gettime(CLOCK_MONOTONIC)`) that `AbsoluteTiming` uses. Because the zero
-point and the reading share that monotonic clock, time spent inside `Pause` is
-counted here, and no NTP step or manual clock change can make the interval go
-backwards.
+**Algorithm.** `builtin_session_time` returns `dt_wall_seconds() - g_session_start` as a machine real.
+`datetime_init` stores the start value once, while the builtins are registered, so the time the rest
+of the startup takes is included.
 
-**Data structures / limits.** One `double` subtraction; `struct timespec` under
-`dt_wall_seconds`. Takes no arguments (returns `NULL`, leaving it unevaluated,
-for any other arity). `ATTR_PROTECTED`. The value is non-deterministic by
-definition (it grows with elapsed time); it is a session clock, not a numeric
-kernel, so there is no packed/`Compile[]` surface.
+`dt_wall_seconds` reads the monotonic clock of the operating system through `mth_mono_seconds`
+(`src/mtime.c`), the same source that `AbsoluteTiming` uses. This clock is not the time of day.
+Setting the system clock, or a correction over the network, does not change it, and the value
+never goes down.
+
+**Data structures.** One static double.
+
+**Complexity / limits.** One clock reading and a subtraction. Whether the time the computer spends
+asleep is counted depends on the operating system. With any argument the call stays unevaluated.
+`Protected`.
 
 - `Protected`.
 - Measured from a monotonic clock captured at kernel start-up; includes time
@@ -69,7 +111,7 @@ kernel, so there is no packed/`Compile[]` surface.
 
 ## References
 
-**See also:** [Pause](../../time-and-date/Pause/)
+**See also:** [Protected](../../expression-information/Protected/), [Pause](../../time-and-date/Pause/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
@@ -81,12 +123,8 @@ kernel, so there is no packed/`Compile[]` surface.
 
 ### Notes
 
-`SessionTime[]` gives the wall-clock seconds elapsed since the current Mathilda
-session began. It is measured from a monotonic clock captured at kernel
-start-up — the same clock source as `AbsoluteTiming` — so it increases on every
-call and includes time spent sleeping in `Pause`.
+`SessionTime[]` gives the seconds that have passed since Mathilda was started, by the clock. It runs
+on while the session waits for input or in `Pause`. It takes no arguments.
 
-The exact value is non-deterministic (it depends on how long the session has
-been running), so useful examples report its structure — its head, or its sign —
-rather than a fixed number. Contrast `TimeUsed`, which counts only CPU time and
-does not advance while the session is idle.
+Use differences of it to measure parts of a longer program. For one expression `AbsoluteTiming` is
+simpler. For processor time use `TimeUsed`, for the date and time of day `AbsoluteTime`.

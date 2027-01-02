@@ -76,7 +76,7 @@ Out[7]= InverseFunction[f][2.0]
 
 ## References
 
-**See also:** [Identity](../../expression-information/Identity/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [ArcSin](../../elementary-functions/ArcSin/), [Cosh](../../elementary-functions/Cosh/), [Erf](../../special-functions/Erf/), [InverseErf](../../special-functions/InverseErf/), [Erfc](../../special-functions/Erfc/)
+**See also:** [Identity](../../expression-information/Identity/), [Protected](../../expression-information/Protected/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [ArcSin](../../elementary-functions/ArcSin/), [Cosh](../../elementary-functions/Cosh/), [Erf](../../special-functions/Erf/), [InverseErf](../../special-functions/InverseErf/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

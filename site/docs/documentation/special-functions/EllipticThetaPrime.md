@@ -116,7 +116,7 @@ Attributes: Listable, NHoldFirst, NumericFunction, Protected.
 
 ## References
 
-**See also:** [EllipticTheta](../../special-functions/EllipticTheta/), [Cos](../../elementary-functions/Cos/), [NDArray](../../linear-algebra/NDArray/), [Pi](../../mathematical-constants/Pi/), [Real](../../other-advanced/Real/), [Derivative](../../calculus/Derivative/)
+**See also:** [EllipticTheta](../../special-functions/EllipticTheta/), [Cos](../../elementary-functions/Cos/), [NDArray](../../linear-algebra/NDArray/), [Pi](../../mathematical-constants/Pi/), [Real](../../expression-information/Real/), [Derivative](../../calculus/Derivative/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - NIST Digital Library of Mathematical Functions, §20.2 (Jacobi theta functions).
 - Source: [`src/special_functions/elliptic_theta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/elliptic_theta.c)

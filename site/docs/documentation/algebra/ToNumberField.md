@@ -130,7 +130,7 @@ meaning.
 
 ## References
 
-**See also:** [AlgebraicNumber](../../algebra/AlgebraicNumber/), [Root](../../solutions-of-equations/Root/)
+**See also:** [AlgebraicNumber](../../algebra/AlgebraicNumber/), [Root](../../solutions-of-equations/Root/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/)
 
 - H. Cohen, *A Course in Computational Algebraic Number Theory*, GTM 138 (Springer, 1993), §4.2 (power-basis representation) and the primitive-element theorem for a compositum.
 - The FLINT library (https://flintlib.org), `qqbar` module — field membership (`qqbar_express_in_field`) and primitive-element construction.

@@ -107,7 +107,7 @@ Out[7]= HessenbergDecomposition[{{1, 2}, {3, 4}}]
 
 ## References
 
-**See also:** [ReadProtected](../../expression-information/ReadProtected/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [ReadProtected](../../expression-information/ReadProtected/), [True](../../control-flow/True/), [NDArray](../../linear-algebra/NDArray/)
 
 - E. Anderson et al., *LAPACK Users' Guide*, 3rd ed. (SIAM, 1999): xGEHRD, xORGHR/xUNGHR, xGEBAL.
 - Source: [`src/linalg/hessenberg.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/hessenberg.c)

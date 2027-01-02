@@ -106,7 +106,7 @@ Machine vectors (Lists, packed lists, NDArrays) take ONE kernel, la_projection_m
 
 ## References
 
-**See also:** [Compile](../../control-flow/Compile/)
+**See also:** [Protected](../../expression-information/Protected/), [Compile](../../control-flow/Compile/)
 
 - Source: [`src/linalg/projection.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/projection.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

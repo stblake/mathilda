@@ -13,7 +13,7 @@ Sorts an association into canonical key order.
 
 Sorts the entries by key using the ordering function p.
 
-## Examples (4)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -27,7 +27,7 @@ In[2]:= KeySort[<|"c" -> 1, "a" -> 2, "b" -> 3|>, -Order[#1, #2] &]
 Out[2]= <|"c" -> 1, "b" -> 3, "a" -> 2|>
 ```
 
-### Applications (2)
+### Applications (10)
 
 Canonical order of the keys
 
@@ -41,6 +41,58 @@ A custom ordering function
 ```mathematica
 In[4]:= KeySort[<|3 -> x, 1 -> y, 2 -> z|>, Greater]
 Out[4]= <|3 -> x, 2 -> z, 1 -> y|>
+```
+
+```mathematica
+In[5]:= KeySort[<|"pear" -> 5, "apple" -> 3, "fig" -> 1|>]
+Out[5]= <|"apple" -> 3, "fig" -> 1, "pear" -> 5|>
+```
+
+Numbers by size
+
+```mathematica
+In[6]:= KeySort[<|10 -> a, 9 -> b, 1/2 -> c|>]
+Out[6]= <|1/2 -> c, 9 -> b, 10 -> a|>
+```
+
+Mixed keys: numbers, then strings and symbols
+
+```mathematica
+In[7]:= KeySort[<|"b" -> 1, 2 -> 2, a -> 3|>]
+Out[7]= <|2 -> 2, "b" -> 1, a -> 3|>
+```
+
+A frequency table in order
+
+```mathematica
+In[8]:= KeySort[Counts[{3, 1, 2, 3, 1, 3}]]
+Out[8]= <|1 -> 2, 2 -> 1, 3 -> 3|>
+```
+
+Nearest to 2 first
+
+```mathematica
+In[9]:= KeySort[<|1 -> a, 2 -> b, 3 -> c|>, Abs[#1 - 2] <= Abs[#2 - 2] &]
+Out[9]= <|2 -> b, 1 -> a, 3 -> c|>
+```
+
+A way to compare without regard to order
+
+```mathematica
+In[10]:= KeySort[<|b -> 1, a -> 2|>] === KeySort[<|a -> 2, b -> 1|>]
+Out[10]= True
+```
+
+Sort orders by value instead
+
+```mathematica
+In[11]:= Sort[<|a -> 2, b -> 1|>]
+Out[11]= <|b -> 1, a -> 2|>
+```
+
+```mathematica
+In[12]:= KeySort[<||>]
+Out[12]= <||>
 ```
 
 ## Implementation notes
@@ -67,6 +119,8 @@ original order rather than erroring.
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [False](../../control-flow/False/)
 
 - Source: [`src/assoc.c`](https://github.com/stblake/mathilda/blob/main/src/assoc.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

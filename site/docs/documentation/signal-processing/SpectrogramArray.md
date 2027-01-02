@@ -95,7 +95,7 @@ Out[10]= NDArray
 
 ## References
 
-**See also:** [FourierParameters](../../other-advanced/FourierParameters/)
+**See also:** [FourierParameters](../../fourier-transforms/FourierParameters/)
 
 - J. B. Allen and L. R. Rabiner, *A unified approach to short-time Fourier analysis and synthesis*, Proc. IEEE **65** (1977) 1558-1564.
 - A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, 3rd ed. (Pearson, 2010).

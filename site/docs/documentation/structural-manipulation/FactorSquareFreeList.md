@@ -122,7 +122,7 @@ pair-split is one linear pass. A symbolic structural head — no packed/NDArray 
 
 ## References
 
-**See also:** [FactorSquareFree](../../algebra/FactorSquareFree/), [FactorList](../../structural-manipulation/FactorList/), [Factor](../../algebra/Factor/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [FactorSquareFree](../../algebra/FactorSquareFree/), [FactorList](../../structural-manipulation/FactorList/), [Factor](../../algebra/Factor/)
 
 - Source: [`src/poly/facpoly_list.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_list.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

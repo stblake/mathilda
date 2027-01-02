@@ -207,7 +207,7 @@ Since v0.434 every path is value-preserving on kernels. `poly_is_binding_operato
 
 ## References
 
-**See also:** [Together](../../algebra/Together/), [I](../../mathematical-constants/I/), [Tan](../../elementary-functions/Tan/), [Cot](../../elementary-functions/Cot/), [Sec](../../elementary-functions/Sec/), [Csc](../../elementary-functions/Csc/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Together](../../algebra/Together/), [I](../../mathematical-constants/I/), [Tan](../../elementary-functions/Tan/), [Cot](../../elementary-functions/Cot/), [Sec](../../elementary-functions/Sec/), [Csc](../../elementary-functions/Csc/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on polynomial GCD computation.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on rational function simplification.

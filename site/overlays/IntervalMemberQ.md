@@ -16,6 +16,14 @@ In[1]:= IntervalMemberQ[Interval[{0, 10}], Interval[{2, 3}]]  (* subset test: [2
 In[1]:= IntervalMemberQ[Interval[{0, 3}], Pi]  (* Pi ~ 3.14159 is just outside *)
 ```
 
+```mathematica
+In[5]:= IntervalMemberQ[Interval[{1, 2}, {4, 5}], 3]  (* 3 falls in the gap of a union of two ranges *)
+In[6]:= IntervalMemberQ[Interval[{1, 2}, {4, 5}], Interval[{1, 5}]]  (* so the whole range is not contained either *)
+In[7]:= IntervalMemberQ[Interval[{1, 2}], 2]  (* the endpoints belong to the interval *)
+In[8]:= IntervalMemberQ[Interval[{-Infinity, 0}], -10^100]  (* an unbounded interval *)
+In[9]:= Select[Range[10], IntervalMemberQ[Interval[{2, 4}, {7, 8}], #] &]  (* picking the numbers of a list that lie in a set of ranges *)
+```
+
 ### Notes
 
 `IntervalMemberQ[interval, x]` tests membership. With a scalar `x` it asks whether `x`

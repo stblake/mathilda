@@ -110,7 +110,7 @@ input is a plain 0/1 adjacency matrix, so the result is unweighted.
 
 ## References
 
-**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [Graph](../../graphs/Graph/), [AdjacencyMatrix](../../graphs/AdjacencyMatrix/), [EdgeList](../../graphs/EdgeList/), [SparseArray](../../data-structures/SparseArray/), [Normal](../../data-structures/Normal/)
+**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [Graph](../../graphs/Graph/), [Protected](../../expression-information/Protected/), [AdjacencyMatrix](../../graphs/AdjacencyMatrix/), [EdgeList](../../graphs/EdgeList/), [SparseArray](../../data-structures/SparseArray/), [Normal](../../data-structures/Normal/)
 
 - Source: [`src/graph/adjgraph.c`](https://github.com/stblake/mathilda/blob/main/src/graph/adjgraph.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

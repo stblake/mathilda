@@ -99,7 +99,7 @@ element's whole subtree. `get_depth` is consulted only for a negative bound.
 
 ## References
 
-**See also:** [Map](../../data-structures/Map/), [Throw](../../control-flow/Throw/), [Catch](../../control-flow/Catch/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Null](../../control-flow/Null/), [Map](../../data-structures/Map/), [Infinity](../../mathematical-constants/Infinity/), [Throw](../../control-flow/Throw/), [Catch](../../control-flow/Catch/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

@@ -207,7 +207,7 @@ through the same kernel.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [ArcTanh](../../elementary-functions/ArcTanh/), [Log](../../elementary-functions/Log/), [LegendreP](../../special-functions/LegendreP/)
+**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [ArcTanh](../../elementary-functions/ArcTanh/), [Log](../../elementary-functions/Log/), [LegendreP](../../special-functions/LegendreP/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §14 — Legendre functions of the second kind (§14.3, §14.5.22, §14.7, §14.10.3).
 - W. Kahan, Branch cuts for complex elementary functions, in The State of the Art in Numerical Analysis (1987) — the cancellation-free Q_0.

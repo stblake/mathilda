@@ -124,7 +124,7 @@ Attributes Listable, Protected.
 
 ## References
 
-**See also:** [IntegerPart](../../arithmetic/IntegerPart/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [IntegerPart](../../arithmetic/IntegerPart/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/)
 
 - Source: [`src/bitwise/bitshiftright.c`](https://github.com/stblake/mathilda/blob/main/src/bitwise/bitshiftright.c)
 - Specification: [`docs/spec/builtins/bitwise.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/bitwise.md)

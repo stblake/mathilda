@@ -125,7 +125,7 @@ binary plane; a non-binary image is thresholded at `0.5`.
 
 ## References
 
-**See also:** [Thinning](../../image-processing/Thinning/)
+**See also:** [Protected](../../expression-information/Protected/), [Thinning](../../image-processing/Thinning/)
 
 - T. Y. Zhang and C. Y. Suen, *A fast parallel algorithm for thinning digital patterns*, Comm. ACM **27** (1984) 236-239.
 - Source: [`src/imagethin.c`](https://github.com/stblake/mathilda/blob/main/src/imagethin.c)

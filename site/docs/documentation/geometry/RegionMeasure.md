@@ -133,7 +133,7 @@ The two-argument form `RegionMeasure[reg, d]` is accepted only when `d` equals t
 
 ## References
 
-**See also:** [Area](../../geometry/Area/), [Annulus](../../geometry/Annulus/), [ArcLength](../../geometry/ArcLength/)
+**See also:** [Area](../../geometry/Area/), [Polygon](../../graphics/Polygon/), [Disk](../../geometry/Disk/), [Annulus](../../geometry/Annulus/), [ArcLength](../../geometry/ArcLength/), [Line](../../graphics/Line/), [Circle](../../graphics/Circle/), [Point](../../graphics/Point/)
 
 - Source: [`src/geometry_curves.c`](https://github.com/stblake/mathilda/blob/main/src/geometry_curves.c)
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)

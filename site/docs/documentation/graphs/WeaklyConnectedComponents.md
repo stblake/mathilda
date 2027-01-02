@@ -106,7 +106,7 @@ non-graph argument returns unevaluated.
 
 ## References
 
-**See also:** [ConnectedComponents](../../graphs/ConnectedComponents/), [VertexList](../../graphs/VertexList/)
+**See also:** [ConnectedComponents](../../graphs/ConnectedComponents/), [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/)
 
 - Source: [`src/graph/components.c`](https://github.com/stblake/mathilda/blob/main/src/graph/components.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

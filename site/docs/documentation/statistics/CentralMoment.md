@@ -159,7 +159,7 @@ vector with integer order; participates in auto-compilation.
 
 ## References
 
-**See also:** [Variance](../../data-structures/Variance/), [NDArray](../../linear-algebra/NDArray/), [Rational](../../arithmetic/Rational/), [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [Variance](../../data-structures/Variance/), [NDArray](../../linear-algebra/NDArray/), [Rational](../../arithmetic/Rational/), [List](../../lists-and-iteration/List/)
 
 - M. G. Kendall, A. Stuart and J. K. Ord, *The Advanced Theory of Statistics*, Vol. 1 (Griffin, 1987), ch. 3 (moments about the mean).
 - Source: [`src/stats/central_moment.c`](https://github.com/stblake/mathilda/blob/main/src/stats/central_moment.c)

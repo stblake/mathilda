@@ -45,7 +45,7 @@ used to diagnose slow Simplify calls and runaway candidate explosion.
 
 ## References
 
-**See also:** [Simplify](../../simplification/Simplify/)
+**See also:** [Simplify](../../simplification/Simplify/), [False](../../control-flow/False/), [True](../../control-flow/True/)
 
 - Source: [`src/simp/simp_util.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_util.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)

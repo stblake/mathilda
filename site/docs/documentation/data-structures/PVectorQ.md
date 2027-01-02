@@ -69,7 +69,7 @@ Out[6]= True
 
 ## References
 
-**See also:** [PVector](../../data-structures/PVector/), [List](../../other-advanced/List/), [Length](../../structural-manipulation/Length/), [Dimensions](../../structural-manipulation/Dimensions/), [Append](../../data-structures/Append/), [AppendTo](../../structural-manipulation/AppendTo/), [Most](../../data-structures/Most/), [Prepend](../../data-structures/Prepend/)
+**See also:** [PVector](../../data-structures/PVector/), [List](../../lists-and-iteration/List/), [True](../../control-flow/True/), [Length](../../structural-manipulation/Length/), [Dimensions](../../structural-manipulation/Dimensions/), [Append](../../data-structures/Append/), [AppendTo](../../structural-manipulation/AppendTo/), [Most](../../data-structures/Most/)
 
 - Source: [`src/pvec_ops.c`](https://github.com/stblake/mathilda/blob/main/src/pvec_ops.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

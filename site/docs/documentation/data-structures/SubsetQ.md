@@ -60,6 +60,8 @@ Multiplicity is ignored, so `SubsetQ[{1, 1}, {1}]` and `SubsetQ[{1}, {1, 1}]` ar
 
 ## References
 
+**See also:** [True](../../control-flow/True/)
+
 - T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*, 3rd ed. (MIT Press, 2009), ch. 11 (hash sets).
 - Source: [`src/assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/src/assoc_ops.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

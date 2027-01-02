@@ -103,6 +103,8 @@ under each.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Method](../../expression-information/Method/)
+
 - I. T. Jolliffe, *Principal Component Analysis*, 2nd ed. (Springer, 2002).
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013), §8.5 (the cyclic Jacobi eigenvalue method).
 - Source: [`src/ml/pca.c`](https://github.com/stblake/mathilda/blob/main/src/ml/pca.c)

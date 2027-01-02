@@ -1,4 +1,12 @@
 ---
 source: src/match.c
 ---
-`Longest` is a pattern wrapper, not a function. It is recognised structurally by the matcher in `match.c`: the sequence-matching loop peels off `Longest[p]` (alongside `Pattern`, `Shortest`, and `Optional` wrappers) before binding, setting an `is_longest` flag on the underlying pattern `p`. The flag controls the order in which the backtracking sequence matcher tries argument-count partitions for `__`/`___`/`Repeated` sub-patterns — `Longest` makes the matcher try the greediest (largest) consumption first (the default for `__`/`___`), whereas `Shortest` flips the order to try the smallest first. It does not change *which* matches are possible, only which one is found first. `Longest` appears in the matcher's list of recognised pattern heads that `eval.c` keeps unevaluated.
+**What it is.** `Longest[p]` is a pattern wrapper without a C handler. It changes the order in which the matcher tries the possible lengths of a sequence.
+
+**What reads it.** `match_args_internal` in `match.c` removes the wrappers `Longest`, `Shortest`, `Pattern` and `Optional` from the next pattern and remembers which of them it found. For a pattern that can take between a smallest and a largest number of arguments it normally tries the smallest number first; with `Longest` it starts from the largest and goes down. Each attempt is followed by the match of the remaining patterns, so the first success is the longest one that allows the rest to match.
+
+With a priority as the second argument `match_args_priority` chooses the lengths for the pattern with the highest priority first. That is done for ordinary heads, and not for heads that are `Flat` or `Orderless`.
+
+The string functions translate the wrapper for their own pattern engine.
+
+**Limits.** The number of attempts in the worst case is the same as without the wrapper. Attributes: `Protected`.

@@ -83,7 +83,7 @@ Out[8]= {{0, 0, 1, 0, 0, 0}, {0, 0, 0, 1, 0, 0}, {0, 0, 0, 0, 1, 0}, {0, 0, 0, 0
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/)
+**See also:** [Protected](../../expression-information/Protected/), [Real](../../expression-information/Real/)
 
 - Source: [`src/linalg/construct.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/construct.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

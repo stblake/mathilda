@@ -13,7 +13,7 @@ yields the numerically smallest of the xi.
 
 yields the smallest element of any of the lists.
 
-## Examples (5)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -24,7 +24,7 @@ In[1]:= MinMax[<|"a" -> 3, "b" -> 1, "c" -> 9|>]
 Out[1]= {1, 9}
 ```
 
-### Applications (4)
+### Applications (11)
 
 ```mathematica
 In[2]:= Min[3, 7, 2]
@@ -40,13 +40,66 @@ In[5]:= Min[{}]
 Out[5]= Infinity
 ```
 
+Lists are flattened
+
+```mathematica
+In[6]:= Min[{{1, 2}, {0, 5}}]
+Out[6]= 0
+```
+
+Exact numbers are compared by value
+
+```mathematica
+In[7]:= Min[2, Pi, E]
+Out[7]= 2
+```
+
+Only the smallest number is kept beside a symbol
+
+```mathematica
+In[8]:= Min[3, x, 1]
+Out[8]= Min[1, x]
+```
+
+The values of an association
+
+```mathematica
+In[9]:= Min[<|a -> 3, b -> 2|>]
+Out[9]= 2
+```
+
+The minimum of each row
+
+```mathematica
+In[10]:= Map[Min, {{4, 2}, {7, 9}}]
+Out[10]= {2, 7}
+```
+
+The lower end
+
+```mathematica
+In[11]:= Min[Interval[{1, 3}]]
+Out[11]= 1
+```
+
+The distance to the nearest point
+
+```mathematica
+In[12]:= Min[Norm[{1, 2} - #] & /@ {{4, 6}, {1, 3}, {0, 0}}]
+Out[12]= 1
+```
+
 ## Implementation notes
 
-**Algorithm.** `builtin_min` mirrors `Max`: it flattens `List` arguments, scans real-numeric
-atoms for the minimum (via `expr_compare`), collects distinct symbolic terms, and treats
-`Infinity`/`-Infinity`/`Overflow[]` as identity/absorbing elements. All-numeric input returns
-the single smallest value; mixed input returns `Min[...]` over the numeric minimum and the
-remaining symbolic terms, or `NULL` if nothing simplified. Empty `Min[]` is `Infinity`.
+**Algorithm.** `builtin_min` works in stages. An association is replaced by its values. A packed array or `NDArray` is scanned in its buffer by `ndred_min`, and array arguments among others are reduced first. An `Interval` is replaced by its lowest end point. Then lists are spliced into the argument sequence, one level for each evaluation, until none are left.
+
+For the remaining arguments, `Indeterminate` makes the result `Indeterminate`, an explicit complex number gives the message `Min::nord`, and `-Infinity` is returned at once. Otherwise one pass keeps the smallest of the real numeric quantities. These include exact constants such as `Pi` and `Sqrt[2]`, which are compared by value and returned in exact form. `Infinity` is dropped. Everything else is collected as symbolic, without adjacent repetitions.
+
+If only one thing is left it is the result; otherwise the result is `Min[number, symbols...]`. `Min[]` and `Min[{}]` are `Infinity`.
+
+**Data structures.** An array of symbolic arguments and one current minimum.
+
+**Complexity / limits.** Linear in the number of elements, without sorting beyond the canonical order of the arguments. Symbols are not compared using assumptions, so `Min[x, x + 1]` stays as it is.
 
 **Attributes:** `Flat`, `NumericFunction`, `OneIdentity`, `Orderless`, `Protected`.
 
@@ -54,7 +107,7 @@ remaining symbolic terms, or `NULL` if nothing simplified. Empty `Min[]` is `Inf
 
 **See also:** [Max](../../data-structures/Max/), [MinMax](../../data-structures/MinMax/)
 
-- Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
+- Source: [`src/list/minmax.c`](https://github.com/stblake/mathilda/blob/main/src/list/minmax.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
 - Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)

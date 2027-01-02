@@ -142,7 +142,7 @@ numeric map, so no NDArray / Compile surface (documented EXEMPT); the machine Li
 
 ## References
 
-**See also:** [Area](../../geometry/Area/), [RegionMeasure](../../geometry/RegionMeasure/), [Perimeter](../../geometry/Perimeter/), [RegionCentroid](../../geometry/RegionCentroid/), [Pi](../../mathematical-constants/Pi/), [ArcLength](../../geometry/ArcLength/)
+**See also:** [Disk](../../geometry/Disk/), [Protected](../../expression-information/Protected/), [Area](../../geometry/Area/), [RegionMeasure](../../geometry/RegionMeasure/), [Perimeter](../../geometry/Perimeter/), [RegionCentroid](../../geometry/RegionCentroid/), [Pi](../../mathematical-constants/Pi/), [ArcLength](../../geometry/ArcLength/)
 
 - Source: [`src/geometry_curves.c`](https://github.com/stblake/mathilda/blob/main/src/geometry_curves.c)
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)

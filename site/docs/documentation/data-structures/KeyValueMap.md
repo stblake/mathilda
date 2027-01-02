@@ -9,7 +9,7 @@
 
 Gives {f\[k1, v1\], f\[k2, v2\], ...}.
 
-## Examples (4)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -23,7 +23,7 @@ In[2]:= KeyValueMap[Plus, <|1 -> 10, 2 -> 20|>]
 Out[2]= {11, 22}
 ```
 
-### Applications (2)
+### Applications (10)
 
 F sees each key and value
 
@@ -37,6 +37,60 @@ Rebuild rules from key and value
 ```mathematica
 In[4]:= KeyValueMap[#1 -> #2^2 &, <|a -> 2, b -> 3|>]
 Out[4]= {a -> 4, b -> 9}
+```
+
+Pairs
+
+```mathematica
+In[5]:= KeyValueMap[List, <|a -> 1, b -> 2|>]
+Out[5]= {{a, 1}, {b, 2}}
+```
+
+The operator form
+
+```mathematica
+In[6]:= KeyValueMap[f][<|a -> 1|>]
+Out[6]= {f[a, 1]}
+```
+
+Format a line for each entry
+
+```mathematica
+In[7]:= KeyValueMap[StringJoin[#1, "=", ToString[#2]] &, <|"x" -> 1, "y" -> 2|>]
+Out[7]= {"x=1", "y=2"}
+```
+
+Sum of key times value
+
+```mathematica
+In[8]:= Total[KeyValueMap[Times, <|2 -> 3, 5 -> 2|>]]
+Out[8]= 16
+```
+
+A number from its factorisation
+
+```mathematica
+In[9]:= Times @@ KeyValueMap[Power, <|2 -> 3, 5 -> 1|>]
+Out[9]= 40
+```
+
+Exchange keys and values
+
+```mathematica
+In[10]:= Association[KeyValueMap[#2 -> #1 &, <|a -> 1, b -> 2|>]]
+Out[10]= <|1 -> a, 2 -> b|>
+```
+
+Map sees only the value and keeps the association
+
+```mathematica
+In[11]:= Map[f, <|a -> 1|>]
+Out[11]= <|a -> f[1]|>
+```
+
+```mathematica
+In[12]:= KeyValueMap[f, <||>]
+Out[12]= {}
 ```
 
 ## Implementation notes

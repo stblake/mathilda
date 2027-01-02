@@ -9,7 +9,7 @@
 
 Applies f to every key, keeping values (keys that collide collapse with last-value-wins).
 
-## Examples (3)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,7 +20,7 @@ In[1]:= KeyMap[f, <|1 -> 10, 2 -> 20|>]
 Out[1]= <|f[1] -> 10, f[2] -> 20|>
 ```
 
-### Applications (2)
+### Applications (9)
 
 Transform each key, values kept
 
@@ -34,6 +34,51 @@ Distinct keys may collapse; last value wins
 ```mathematica
 In[3]:= KeyMap[EvenQ, <|1 -> a, 2 -> b, 3 -> c, 4 -> d|>]
 Out[3]= <|False -> c, True -> d|>
+```
+
+```mathematica
+In[4]:= KeyMap[ToUpperCase, <|"ab" -> 1, "cd" -> 2|>]
+Out[4]= <|"AB" -> 1, "CD" -> 2|>
+```
+
+Integer keys become strings
+
+```mathematica
+In[5]:= KeyMap[ToString, <|1 -> x, 2 -> y|>]
+Out[5]= <|"1" -> x, "2" -> y|>
+```
+
+The operator form
+
+```mathematica
+In[6]:= KeyMap[f][<|a -> 1|>]
+Out[6]= <|f[a] -> 1|>
+```
+
+Rename some keys
+
+```mathematica
+In[7]:= KeyMap[Replace[{"nm" -> "name", "yr" -> "year"}], <|"nm" -> "Ada", "yr" -> 1815, "id" -> 7|>]
+Out[7]= <|"name" -> "Ada", "year" -> 1815, "id" -> 7|>
+```
+
+Keys can be any expression
+
+```mathematica
+In[8]:= KeyMap[Reverse, <|{1, 2} -> a, {3, 4} -> b|>]
+Out[8]= <|{2, 1} -> a, {4, 3} -> b|>
+```
+
+Map changes the values instead
+
+```mathematica
+In[9]:= Map[f, <|a -> 1, b -> 2|>]
+Out[9]= <|a -> f[1], b -> f[2]|>
+```
+
+```mathematica
+In[10]:= KeyMap[f, <||>]
+Out[10]= <||>
 ```
 
 ## Implementation notes

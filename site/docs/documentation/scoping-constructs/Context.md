@@ -146,7 +146,7 @@ its home context is visible, meaning it is current or on `$ContextPath`.
 
 ## References
 
-**See also:** [$Context](../../scoping-constructs/$Context/), [HoldFirst](../../other-advanced/HoldFirst/), [Pi](../../mathematical-constants/Pi/), [List](../../other-advanced/List/), [$Version](../../expression-information/$Version/), [$ContextPath](../../scoping-constructs/$ContextPath/), [Names](../../expression-information/Names/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
+**See also:** [$Context](../../scoping-constructs/$Context/), [Protected](../../expression-information/Protected/), [HoldFirst](../../expression-information/HoldFirst/), [Pi](../../mathematical-constants/Pi/), [Automatic](../../expression-information/Automatic/), [List](../../lists-and-iteration/List/), [$Version](../../expression-information/$Version/), [$Failed](../../control-flow/$Failed/)
 
 - Source: [`src/context.c`](https://github.com/stblake/mathilda/blob/main/src/context.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

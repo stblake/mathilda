@@ -104,7 +104,7 @@ the kept history under a `List` head.
 
 ## References
 
-**See also:** [SameQ](../../comparisons/SameQ/), [FixedPoint](../../functional-programming/FixedPoint/)
+**See also:** [SameQ](../../comparisons/SameQ/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [FixedPoint](../../functional-programming/FixedPoint/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

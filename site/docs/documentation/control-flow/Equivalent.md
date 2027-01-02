@@ -90,7 +90,7 @@ expand `Equivalent[a1, …, an]` to the cyclic conjunction
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/), [Flat](../../expression-information/Flat/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Reduce](../../solutions-of-equations/Reduce/), [FindInstance](../../solutions-of-equations/FindInstance/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/), [Flat](../../expression-information/Flat/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Reduce](../../solutions-of-equations/Reduce/), [FindInstance](../../solutions-of-equations/FindInstance/)
 
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

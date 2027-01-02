@@ -80,7 +80,7 @@ containing a variable in a non-polynomial position (e.g. `Sin[x]`, `1/x`, `x^(1/
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [D](../../calculus/D/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [D](../../calculus/D/)
 
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

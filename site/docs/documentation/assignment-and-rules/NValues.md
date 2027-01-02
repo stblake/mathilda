@@ -95,7 +95,7 @@ Out[9]= {}
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [N](../../arithmetic/N/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

@@ -218,6 +218,15 @@ static Expr* roots_in(const Expr* g, const Expr* x, const Expr* lo, const Expr* 
     return out;
 }
 
+/* Is `delta` a factor of the product e (or e itself)? */
+static bool is_factor(const Expr* e, const Expr* delta) {
+    if (e == delta) return true;
+    if (!head_name_is(e, "Times")) return false;
+    for (size_t i = 0; i < e->data.function.arg_count; i++)
+        if (is_factor(e->data.function.args[i], delta)) return true;
+    return false;
+}
+
 /* Sift a single additive term that carries exactly one x-dependent
  * DiracDelta[g] factor (x-free deltas are constants and ride along in h). A
  * linear g = alpha x + beta gives h(x0)/|alpha| B(x0); a nonlinear g the
@@ -234,6 +243,9 @@ static Expr* sift_term(const Expr* term, const Expr* x, const Expr* lo, const Ex
     int dcount = 0;
     const Expr* delta = find_dirac(term, xn, &dcount);
     if (!delta || dcount != 1 || delta->data.function.arg_count != 1) return NULL;
+    /* DiracDelta[x]^2, Exp[DiracDelta[x]], ... are not distributions: only a
+     * term linear in the delta can be sifted. */
+    if (!is_factor(term, delta)) return NULL;
     const Expr* arg = delta->data.function.args[0];
 
     /* alpha = d(arg)/dx: free of x for a linear argument. */

@@ -91,7 +91,7 @@ Out[8]= {1, 0}
 
 ## References
 
-**See also:** [HyperellipticForm](../../algebraic-curves/HyperellipticForm/)
+**See also:** [HyperellipticForm](../../algebraic-curves/HyperellipticForm/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/)
 
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package algcurves, in Computational Approach to Riemann Surfaces, LNM 2013, Springer (2011) 67-123.
 - M. van Hoeij, Rational parametrizations of algebraic curves using a canonical divisor, J. Symbolic Comput. 23 (1997) 209-227.

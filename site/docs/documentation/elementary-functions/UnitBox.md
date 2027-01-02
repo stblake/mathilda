@@ -142,7 +142,7 @@ non-real or undecidable argument is left unevaluated.
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/), [UnitStep](../../elementary-functions/UnitStep/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [Ramp](../../elementary-functions/Ramp/), [Complex](../../arithmetic/Complex/), [Sign](../../arithmetic/Sign/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/), [UnitStep](../../elementary-functions/UnitStep/), [NDArray](../../linear-algebra/NDArray/), [Real](../../expression-information/Real/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/piecewise.c`](https://github.com/stblake/mathilda/blob/main/src/piecewise.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

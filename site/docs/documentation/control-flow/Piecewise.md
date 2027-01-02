@@ -80,7 +80,7 @@ Surviving clauses are then compacted: a run of consecutive clauses with structur
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Or](../../control-flow/Or/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [If](../../control-flow/If/)
+**See also:** [True](../../control-flow/True/), [HoldAll](../../expression-information/HoldAll/), [False](../../control-flow/False/), [Or](../../control-flow/Or/), [Plot](../../graphics/Plot/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [If](../../control-flow/If/)
 
 - Source: [`src/cond.c`](https://github.com/stblake/mathilda/blob/main/src/cond.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

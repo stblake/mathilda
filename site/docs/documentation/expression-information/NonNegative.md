@@ -89,7 +89,7 @@ numericalization. Attributes `Listable`, `Protected`.
 
 ## References
 
-**See also:** [NumericQ](../../expression-information/NumericQ/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [NumericQ](../../expression-information/NumericQ/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

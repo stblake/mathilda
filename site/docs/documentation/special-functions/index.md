@@ -1,10 +1,16 @@
 # Special Functions
 
-106 built-in function(s) in this category.
+151 built-in function(s) in this category.
 
 - [`AiryAi`](AiryAi.md) — AiryAi[z]  _(Stable)_
+- [`AiryAiPrime`](AiryAiPrime.md) — AiryAiPrime[z]  _(Stable)_
+- [`AiryAiPrimeZero`](AiryAiPrimeZero.md) — AiryAiPrimeZero[k]  _(Stable)_
+- [`AiryAiZero`](AiryAiZero.md) — AiryAiZero[k]  _(Stable)_
 - [`AiryBi`](AiryBi.md) — AiryBi[z]  _(Stable)_
-- [`AngerJ`](AngerJ.md) — AngerJ[nu, z]  _(Stable)_
+- [`AiryBiPrime`](AiryBiPrime.md) — AiryBiPrime[z]  _(Stable)_
+- [`AiryBiPrimeZero`](AiryBiPrimeZero.md) — AiryBiPrimeZero[k]  _(Stable)_
+- [`AiryBiZero`](AiryBiZero.md) — AiryBiZero[k]  _(Stable)_
+- [`AngerJ`](AngerJ.md) — AngerJ[nu, z] or AngerJ[nu, mu, z]  _(Stable)_
 - [`AppellF1`](AppellF1.md) — AppellF1[a, b1, b2, c, x, y]  _(Stable)_
 - [`AppellF2`](AppellF2.md) — AppellF2[a, b1, b2, c1, c2, x, y]  _(Stable)_
 - [`AppellF3`](AppellF3.md) — AppellF3[a1, a2, b1, b2, c, x, y]  _(Stable)_
@@ -22,14 +28,19 @@
 - [`CarlsonRF`](CarlsonRF.md) — CarlsonRF[x, y, z]  _(Stable)_
 - [`ChebyshevT`](ChebyshevT.md) — ChebyshevT[n, x]  _(Stable)_
 - [`ChebyshevU`](ChebyshevU.md) — ChebyshevU[n, x]  _(Stable)_
+- [`ClebschGordan`](ClebschGordan.md) — ClebschGordan[{j1, m1}, {j2, m2}, {j, m}]  _(Stable)_
 - [`CosIntegral`](CosIntegral.md) — CosIntegral[z]  _(Stable)_
 - [`CoshIntegral`](CoshIntegral.md) — CoshIntegral[z]  _(Stable)_
 - [`CubeRoot`](CubeRoot.md) — CubeRoot[x]  _(Stable)_
 - [`DaubechiesWavelet`](DaubechiesWavelet.md) — DaubechiesWavelet[n] represents the Daubechies wavelet with n vanishing moments  _(Stable)_
+- [`DawsonF`](DawsonF.md) — DawsonF[z]  _(Stable)_
+- [`DedekindEta`](DedekindEta.md) — DedekindEta[tau]  _(Stable)_
+- [`DiracDelta`](DiracDelta.md) — DiracDelta[x]  _(Stable)_
 - [`DirichletL`](DirichletL.md) — DirichletL[k, j, s]  _(Stable)_
 - [`EllipticE`](EllipticE.md) — EllipticE[m] is the complete elliptic integral of the second kind, Integrate[Sqrt[1 - m Sin[t]^2], {t, 0, Pi/2}], and EllipticE[phi, m] the incomplete one, with upper limit phi. The parameter argument is m = k^2, not the modulus k. EllipticE[0] is Pi/2 and EllipticE[1] is 1. EllipticE[phi, 1] is Sin[phi] only for |phi| <= Pi/2, since E(phi|1) is the integral of Abs[Cos[t]]: EllipticE[2, 1] is 2 - Sin[2], not Sin[2].  _(Stable)_
 - [`EllipticF`](EllipticF.md) — EllipticF[phi, m] is the incomplete elliptic integral of the first kind, Integrate[1/Sqrt[1 - m Sin[t]^2], {t, 0, phi}]. The second argument is the PARAMETER m = k^2, not the modulus k. EllipticF[phi, 0] is phi and EllipticF[Pi/2, m] is EllipticK[m]; phi may be complex and of any size (the quasi-period is applied).  _(Stable)_
 - [`EllipticK`](EllipticK.md) — EllipticK[m] is the complete elliptic integral of the first kind, Integrate[1/Sqrt[1 - m Sin[t]^2], {t, 0, Pi/2}]. The argument is the PARAMETER m = k^2, not the modulus k. EllipticK[0] is Pi/2 and EllipticK[1] is ComplexInfinity; exact arguments otherwise stay symbolic and inexact ones evaluate numerically at their precision.  _(Stable)_
+- [`EllipticNomeQ`](EllipticNomeQ.md) — EllipticNomeQ[m]  _(Stable)_
 - [`EllipticPi`](EllipticPi.md) — EllipticPi[n, m] is the complete elliptic integral of the third kind, Integrate[1/((1 - n Sin[t]^2) Sqrt[1 - m Sin[t]^2]), {t, 0, Pi/2}], and EllipticPi[n, phi, m] the incomplete one, with upper limit phi. The parameter argument is m = k^2, not the modulus k. EllipticPi[0, m] is EllipticK[m] and EllipticPi[0, phi, m] is EllipticF[phi, m]; EllipticPi[1, m] is ComplexInfinity. Where the path crosses the pole at Sin[t]^2 == 1/n the value is complex, not a real principal value: EllipticPi[3/2, 1/2] is -0.4567203134529101 - 2.720699046351328 I.  _(Stable)_
 - [`EllipticTheta`](EllipticTheta.md) — EllipticTheta[a, u, q]  _(Stable)_
 - [`EllipticThetaPrime`](EllipticThetaPrime.md) — EllipticThetaPrime[a, u, q]  _(Stable)_
@@ -46,24 +57,53 @@
 - [`GammaRegularized`](GammaRegularized.md) — GammaRegularized[a, z]  _(Stable)_
 - [`GegenbauerC`](GegenbauerC.md) — GegenbauerC[n, lambda, z]  _(Stable)_
 - [`HaarWavelet`](HaarWavelet.md) — HaarWavelet[] represents the Haar wavelet: phi = 1 on [0, 1), psi = 1 on (0, 1/2)  _(Stable)_
+- [`HankelH1`](HankelH1.md) — HankelH1[nu, z]  _(Stable)_
+- [`HankelH2`](HankelH2.md) — HankelH2[nu, z]  _(Stable)_
 - [`HarmonicNumber`](HarmonicNumber.md) — HarmonicNumber[n]  _(Stable)_
+- [`HeavisideTheta`](HeavisideTheta.md) — HeavisideTheta[x] represents the Heaviside theta function, 0 for x < 0 and 1 for x > 0; HeavisideTheta[0] has no value and stays unevaluated. HeavisideTheta[x1, x2, ...] is the multidimensional theta function, 1 only when every xi is positive. D[HeavisideTheta[x], x] = DiracDelta[x].  _(Stable)_
 - [`HermiteH`](HermiteH.md) — HermiteH[n, x]  _(Stable)_
 - [`HurwitzZeta`](HurwitzZeta.md) — HurwitzZeta[s, a]  _(Stable)_
 - [`Hyperfactorial`](Hyperfactorial.md) — Hyperfactorial[n]  _(Stable)_
 - [`Hypergeometric0F1`](Hypergeometric0F1.md) — Hypergeometric0F1[b, z]  _(Stable)_
+- [`Hypergeometric0F1Regularized`](Hypergeometric0F1Regularized.md) — Hypergeometric0F1Regularized[b, z]  _(Stable)_
 - [`Hypergeometric1F1`](Hypergeometric1F1.md) — Hypergeometric1F1[a, b, z]  _(Stable)_
+- [`Hypergeometric1F1Regularized`](Hypergeometric1F1Regularized.md) — Hypergeometric1F1Regularized[a, b, z]  _(Stable)_
 - [`Hypergeometric2F1`](Hypergeometric2F1.md) — Hypergeometric2F1[a, b, c, z]  _(Stable)_
+- [`Hypergeometric2F1Regularized`](Hypergeometric2F1Regularized.md) — Hypergeometric2F1Regularized[a, b, c, z]  _(Stable)_
 - [`HypergeometricPFQ`](HypergeometricPFQ.md) — HypergeometricPFQ[{a1, ...}, {b1, ...}, z]  _(Stable)_
 - [`HypergeometricPFQRegularized`](HypergeometricPFQRegularized.md) — HypergeometricPFQRegularized[{a1, ...}, {b1, ...}, z]  _(Stable)_
 - [`HypergeometricU`](HypergeometricU.md) — HypergeometricU[a, b, z]  _(Stable)_
 - [`InverseBetaRegularized`](InverseBetaRegularized.md) — InverseBetaRegularized[s, a, b]  _(Stable)_
+- [`InverseEllipticNomeQ`](InverseEllipticNomeQ.md) — InverseEllipticNomeQ[q]  _(Stable)_
 - [`InverseErf`](InverseErf.md) — InverseErf[s]  _(Stable)_
 - [`InverseErfc`](InverseErfc.md) — InverseErfc[s]  _(Stable)_
 - [`InverseGammaRegularized`](InverseGammaRegularized.md) — InverseGammaRegularized[a, s]  _(Stable)_
+- [`InverseJacobiCN`](InverseJacobiCN.md) — InverseJacobiCN[v, m]  _(Stable)_
+- [`InverseJacobiDN`](InverseJacobiDN.md) — InverseJacobiDN[v, m]  _(Stable)_
+- [`InverseJacobiSN`](InverseJacobiSN.md) — InverseJacobiSN[v, m]  _(Stable)_
+- [`JacobiAmplitude`](JacobiAmplitude.md) — JacobiAmplitude[u, m]  _(Stable)_
+- [`JacobiCD`](JacobiCD.md) — JacobiCD[u, m]  _(Stable)_
+- [`JacobiCN`](JacobiCN.md) — JacobiCN[u, m]  _(Stable)_
+- [`JacobiCS`](JacobiCS.md) — JacobiCS[u, m]  _(Stable)_
+- [`JacobiDC`](JacobiDC.md) — JacobiDC[u, m]  _(Stable)_
+- [`JacobiDN`](JacobiDN.md) — JacobiDN[u, m]  _(Stable)_
+- [`JacobiDS`](JacobiDS.md) — JacobiDS[u, m]  _(Stable)_
+- [`JacobiNC`](JacobiNC.md) — JacobiNC[u, m]  _(Stable)_
+- [`JacobiND`](JacobiND.md) — JacobiND[u, m]  _(Stable)_
+- [`JacobiNS`](JacobiNS.md) — JacobiNS[u, m]  _(Stable)_
 - [`JacobiP`](JacobiP.md) — JacobiP[n, a, b, x]  _(Stable)_
+- [`JacobiSC`](JacobiSC.md) — JacobiSC[u, m]  _(Stable)_
+- [`JacobiSD`](JacobiSD.md) — JacobiSD[u, m]  _(Stable)_
+- [`JacobiSN`](JacobiSN.md) — JacobiSN[u, m]  _(Stable)_
 - [`JacobiZeta`](JacobiZeta.md) — JacobiZeta[phi, m]  _(Stable)_
+- [`KelvinBei`](KelvinBei.md) — KelvinBei[z] or KelvinBei[nu, z]  _(Stable)_
+- [`KelvinBer`](KelvinBer.md) — KelvinBer[z] or KelvinBer[nu, z]  _(Stable)_
+- [`KelvinKei`](KelvinKei.md) — KelvinKei[z] or KelvinKei[nu, z]  _(Stable)_
+- [`KelvinKer`](KelvinKer.md) — KelvinKer[z] or KelvinKer[nu, z]  _(Stable)_
+- [`KleinInvariantJ`](KleinInvariantJ.md) — KleinInvariantJ[tau]  _(Stable)_
 - [`KroneckerDelta`](KroneckerDelta.md) — KroneckerDelta[n1, n2, ...]  _(Stable)_
 - [`LaguerreL`](LaguerreL.md) — LaguerreL[n, x]  _(Stable)_
+- [`LambertW`](LambertW.md) — LambertW[z] is ProductLog[z], the principal branch of the Lambert W function (the solution w of z == w E^w); LambertW[k, z] is the k-th branch ProductLog[k, z]. Evaluates to the ProductLog form.  _(Stable)_
 - [`LegendreP`](LegendreP.md) — LegendreP[n, x]  _(Stable)_
 - [`LegendreQ`](LegendreQ.md) — LegendreQ[n, x]  _(Stable)_
 - [`LerchPhi`](LerchPhi.md) — LerchPhi[z, s, a]  _(Stable)_
@@ -90,6 +130,11 @@
 - [`SinIntegral`](SinIntegral.md) — SinIntegral[z]  _(Stable)_
 - [`Sinc`](Sinc.md) — Sinc[z]  _(Stable)_
 - [`SinhIntegral`](SinhIntegral.md) — SinhIntegral[z]  _(Stable)_
+- [`SphericalBesselJ`](SphericalBesselJ.md) — SphericalBesselJ[n, z]  _(Stable)_
+- [`SphericalBesselY`](SphericalBesselY.md) — SphericalBesselY[n, z]  _(Stable)_
+- [`SphericalHankelH1`](SphericalHankelH1.md) — SphericalHankelH1[n, z]  _(Stable)_
+- [`SphericalHankelH2`](SphericalHankelH2.md) — SphericalHankelH2[n, z]  _(Stable)_
+- [`SphericalHarmonicY`](SphericalHarmonicY.md) — SphericalHarmonicY[l, m, theta, phi]  _(Stable)_
 - [`StieltjesGamma`](StieltjesGamma.md) — StieltjesGamma[n]  _(Stable)_
 - [`StruveH`](StruveH.md) — StruveH[nu, z]  _(Stable)_
 - [`StruveL`](StruveL.md) — StruveL[nu, z]  _(Stable)_
@@ -97,7 +142,7 @@
 - [`WaveletFilterCoefficients`](WaveletFilterCoefficients.md) — WaveletFilterCoefficients[wave, "PrimalLowpass" | "PrimalHighpass"]  _(Stable)_
 - [`WaveletPhi`](WaveletPhi.md) — WaveletPhi[wave, x]  _(Stable)_
 - [`WaveletPsi`](WaveletPsi.md) — WaveletPsi[wave, x]  _(Stable)_
-- [`WeberE`](WeberE.md) — WeberE[nu, z]  _(Stable)_
+- [`WeberE`](WeberE.md) — WeberE[nu, z] or WeberE[nu, mu, z]  _(Stable)_
 - [`WeierstrassHalfPeriods`](WeierstrassHalfPeriods.md) — WeierstrassHalfPeriods[{g2, g3}]  _(Stable)_
 - [`WeierstrassInvariants`](WeierstrassInvariants.md) — WeierstrassInvariants[{w1, w3}]  _(Stable)_
 - [`WeierstrassP`](WeierstrassP.md) — WeierstrassP[u, {g2, g3}]  _(Stable)_

@@ -102,7 +102,7 @@ An unknown source or target vertex leaves the call unevaluated.
 
 ## References
 
-**See also:** [HyperedgeDistance](../../hypergraphs/HyperedgeDistance/), [HypergraphCliqueExpansion](../../hypergraphs/HypergraphCliqueExpansion/)
+**See also:** [HyperedgeDistance](../../hypergraphs/HyperedgeDistance/), [Infinity](../../mathematical-constants/Infinity/), [HypergraphCliqueExpansion](../../hypergraphs/HypergraphCliqueExpansion/)
 
 - Source: [`src/graph/hyp_ops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_ops.c)
 - Specification: [`docs/spec/builtins/hypergraphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/hypergraphs.md)

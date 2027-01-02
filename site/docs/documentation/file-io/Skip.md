@@ -105,7 +105,7 @@ ANSI C99 only (fopen/fread via streams.c, strtod via the parser); no POSIX symbo
 
 ## References
 
-**See also:** [Read](../../file-io/Read/), [EndOfFile](../../other-advanced/EndOfFile/)
+**See also:** [Read](../../file-io/Read/), [Null](../../control-flow/Null/), [EndOfFile](../../file-io/EndOfFile/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/io/read.c`](https://github.com/stblake/mathilda/blob/main/src/io/read.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

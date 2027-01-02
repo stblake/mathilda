@@ -9,7 +9,7 @@
 
 gives the number of top-level elements in expr (the arity of its head).  Length of any atom is 0.
 
-## Examples (5)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,7 +20,7 @@ In[1]:= Length[{a, b, c}]
 Out[1]= 3
 ```
 
-### Applications (4)
+### Applications (8)
 
 The number of elements of a list
 
@@ -50,6 +50,34 @@ In[5]:= Length[x]
 Out[5]= 0
 ```
 
+Only the top level counts: a matrix has as many elements as rows
+
+```mathematica
+In[6]:= Length[{{1, 2}, {3, 4}, {5, 6}}]
+Out[6]= 3
+```
+
+The number of entries of an association
+
+```mathematica
+In[7]:= Length[<|"a" -> 1, "b" -> 2|>]
+Out[7]= 2
+```
+
+Numbers and strings are atoms; StringLength counts characters
+
+```mathematica
+In[8]:= {Length[3/4], Length["text"], StringLength["text"]}
+Out[8]= {0, 0, 4}
+```
+
+Counting the primes up to 100
+
+```mathematica
+In[9]:= Length[Select[Range[100], PrimeQ]]
+Out[9]= 25
+```
+
 ## Options & behaviour
 
 **Rational and Complex are atoms.** `3/4` and `2 + 3 I` are stored as
@@ -69,7 +97,9 @@ Patterns still see the stored form: `MatchQ[1/2, Rational[a_, b_]]` and
 
 ## Implementation notes
 
-`builtin_length` (in `src/core.c`) returns an `EXPR_INTEGER` equal to the argument's `arg_count` when it is an `EXPR_FUNCTION`, and `0` for atoms (which have no parts).
+**Algorithm.** `builtin_length` returns the number of arguments stored in a compound expression, whatever its head. `Rational` and `Complex` numbers count as atoms and give 0, as do all other numbers, strings and symbols. Data held in a special representation reports its own length through the `length` entry of its operation table (`ds_ops`): the size of the first dimension for an `NDArray`, a packed list or a `SparseArray`, and the element count for a `LinkedList`.
+
+**Complexity / limits.** Constant time in every case: nothing is traversed or unpacked. The argument is evaluated first, so the length is that of the result: `Length[a + a]` is the length of `2 a`. A call with any other number of arguments stays unevaluated. Attribute: `Protected`. For the sizes of all levels of an array use `Dimensions`; for the number of leaves, `LeafCount`.
 
 - Returns the count of top-level arguments for functions.
 - Returns `0` for all atomic expressions, including rational and complex

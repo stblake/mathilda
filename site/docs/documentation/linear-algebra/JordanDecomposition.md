@@ -161,7 +161,7 @@ NOT free `res`; it returns a fresh Expr* the evaluator owns, or NULL to leave th
 
 ## References
 
-**See also:** [Solve](../../solutions-of-equations/Solve/), [MatrixRank](../../linear-algebra/MatrixRank/), [NDArray](../../linear-algebra/NDArray/), [Eigenvectors](../../linear-algebra/Eigenvectors/), [QRDecomposition](../../linear-algebra/QRDecomposition/), [SingularValueDecomposition](../../linear-algebra/SingularValueDecomposition/)
+**See also:** [Protected](../../expression-information/Protected/), [Solve](../../solutions-of-equations/Solve/), [MatrixRank](../../linear-algebra/MatrixRank/), [NDArray](../../linear-algebra/NDArray/), [Eigenvectors](../../linear-algebra/Eigenvectors/), [QRDecomposition](../../linear-algebra/QRDecomposition/), [SingularValueDecomposition](../../linear-algebra/SingularValueDecomposition/)
 
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed. (Cambridge, 2013), ch. 3 — Canonical Forms.
 - Source: [`src/linalg/jordandecomp.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/jordandecomp.c)

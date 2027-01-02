@@ -83,7 +83,7 @@ Out[10]= {3, 10}
 
 ## References
 
-**See also:** [$BronsteinCascadeBudget](../../calculus/$BronsteinCascadeBudget/), [Integrate](../../calculus/Integrate/), [Block](../../scoping-constructs/Block/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [$BronsteinCascadeBudget](../../calculus/$BronsteinCascadeBudget/), [Automatic](../../expression-information/Automatic/), [Integrate](../../calculus/Integrate/), [Block](../../scoping-constructs/Block/), [Infinity](../../mathematical-constants/Infinity/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - Source: [`src/calculus/integrate.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/integrate.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)

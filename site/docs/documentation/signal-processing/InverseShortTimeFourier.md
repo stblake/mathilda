@@ -96,7 +96,7 @@ scipy.signal.stft / istft scale by the window and divide the overlap-add by the 
 
 ## References
 
-**See also:** [ShortTimeFourier](../../signal-processing/ShortTimeFourier/)
+**See also:** [ShortTimeFourier](../../signal-processing/ShortTimeFourier/), [ShortTimeFourierData](../../signal-processing/ShortTimeFourierData/)
 
 - J. B. Allen and L. R. Rabiner, *A unified approach to short-time Fourier analysis and synthesis*, Proc. IEEE **65** (1977) 1558-1564.
 - A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, 3rd ed. (Pearson, 2010).

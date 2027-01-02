@@ -113,15 +113,15 @@ Out[14]= FromCharacterCode[-1]
 
 ## References
 
-**See also:** [ToCharacterCode](../../string-operations/ToCharacterCode/), [StringLength](../../string-operations/StringLength/), [NDArray](../../linear-algebra/NDArray/), [String](../../other-advanced/String/)
+**See also:** [ToCharacterCode](../../string-operations/ToCharacterCode/), [StringLength](../../string-operations/StringLength/), [NDArray](../../linear-algebra/NDArray/), [None](../../expression-information/None/), [String](../../string-operations/String/), [Protected](../../expression-information/Protected/)
 
 - F. Yergeau, *UTF-8, a transformation format of ISO 10646*, RFC 3629 (IETF, 2003).
 - Source: [`src/strings/charcode.c`](https://github.com/stblake/mathilda/blob/main/src/strings/charcode.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
 - Tests: [`tests/test_crypto_heads.c`](https://github.com/stblake/mathilda/blob/main/tests/test_crypto_heads.c)
+- Tests: [`tests/test_import_url.c`](https://github.com/stblake/mathilda/blob/main/tests/test_import_url.c)
 - Tests: [`tests/test_linkedlist_strings_stats.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_strings_stats.c)
-- Tests: [`tests/test_sort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sort.c)
 
 ## Notes & additional examples
 

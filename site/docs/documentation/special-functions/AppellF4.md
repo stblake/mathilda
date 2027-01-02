@@ -92,7 +92,7 @@ Out[10]= (a b AppellF4[1 + a, 1 + b, c1, 1 + c2, x, y])/c2
 
 ## References
 
-**See also:** [AppellF1](../../special-functions/AppellF1/), [AppellF2](../../special-functions/AppellF2/), [AppellF3](../../special-functions/AppellF3/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
+**See also:** [AppellF1](../../special-functions/AppellF1/), [AppellF2](../../special-functions/AppellF2/), [AppellF3](../../special-functions/AppellF3/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - NIST Digital Library of Mathematical Functions, §16.13–16.16 (Appell functions).
 - Source: [`src/special_functions/appell.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/appell.c)

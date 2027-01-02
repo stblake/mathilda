@@ -1,26 +1,22 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= Count[Plot[Sin[x], {x, 0, Pi}, PlotLegends -> {"sin"}], _$PlotLegendData, Infinity]  (* Plot embeds one legend-data node *)
+In[1]:= Cases[Plot[Sin[x], {x, 0, Pi}, PlotLegends -> {"sine"}], _$PlotLegendData, Infinity]  (* Plot stores one entry, a colour and a label *)
+In[1]:= Cases[Plot[{x, x^2}, {x, 0, 1}, PlotStyle -> {Red, Blue}, PlotLegends -> "Expressions"], _$PlotLegendData, Infinity]  (* one entry for each curve, in its own colour *)
+In[1]:= Cases[ListPlot[{{1, 2}, {2, 3}}, DataRange -> All, PlotLegends -> {"a", "b"}], _$PlotLegendData, Infinity]  (* other plot functions use the same form *)
 ```
 
 ```mathematica
-In[1]:= FullForm[$PlotLegendData[{RGBColor[1, 0, 0], "sin"}, {RGBColor[0, 0, 1], "cos"}]]  (* its {colour, label} entries *)
-```
-
-```mathematica
-In[1]:= MatchQ[$PlotLegendData[{RGBColor[1, 0, 0], "sin"}], _$PlotLegendData]  (* an inert metadata head *)
+In[1]:= Cases[Show[Plot[Sin[x], {x, 0, 1}, PlotLegends -> {"s"}], Plot[Cos[x], {x, 0, 1}, PlotStyle -> Red, PlotLegends -> {"c"}]], _$PlotLegendData, Infinity]  (* Show joins the entries of its plots *)
+In[1]:= Count[Plot[Sin[x], {x, 0, Pi}], _$PlotLegendData, Infinity]  (* without PlotLegends nothing is stored *)
+In[1]:= MatchQ[$PlotLegendData[{RGBColor[1, 0, 0], "sin"}], _$PlotLegendData]  (* an inert head: it stays as written *)
 ```
 
 ### Notes
 
-`$PlotLegendData[{colour, label}, ...]` is an **internal metadata head** — not something
-you write by hand. When `Plot` (or a related head) is given `PlotLegends`, it attaches a
-`$PlotLegendData` node to the `Graphics[...]` option list, one `{colour, label}` entry
-per curve; the renderer reads it back to draw the legend box, and `Show[]` concatenates
-the nodes of several graphics into one combined legend.
+`$PlotLegendData[{colour, label}, ...]` holds the legend of a plot. It is internal: the plot functions add it to
+the options of a `Graphics` object when `PlotLegends` is given, and the plot window and PDF export read it to draw the
+legend box. You do not write it by hand, but you can read it, as above, to see which colour belongs to
+which label.
 
-It carries `{HoldAll, Protected}`, so its stored pairs do not re-evaluate. On its own it
-has no evaluation rule and stays symbolic; it is listed here only because it is reachable
-from the symbol table. The examples above are structural — this symbol has no standalone
-mathematical meaning.
+It has the attributes `HoldAll` and `Protected` and no evaluation rule.

@@ -9,7 +9,7 @@
 
 The n-th cyclotomic polynomial Phi\_n(x): the monic integer polynomial of degree EulerPhi\[n\] whose roots are the primitive n-th roots of unity, so x^n - 1 = Product\[Cyclotomic\[d, x\], {d, Divisors\[n\]}\]. Cyclotomic\[0, x\] = 1. n must be a non-negative machine integer (otherwise Cyclotomic::intnm); a symbolic n stays unevaluated. A symbolic x gives the expanded polynomial (Phi\_n(x) = Phi\_rad(n)(x^(n/rad(n))), so Cyclotomic\[2^62, x\] = 1 + x^2^61); an exact x the exact value; a machine or arbitrary-precision x a number. Listable; runs on packed arrays and in Compile\[\].
 
-## Examples (4)
+## Examples (17)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -27,6 +27,85 @@ Out[3]= {1 - x - y + (x + y)^2, 3, 7/9, 3.0}
 
 In[4]:= Expand[Product[Cyclotomic[d, x], {d, Divisors[12]}]]
 Out[4]= -1 + x^12
+```
+
+### Applications (13)
+
+```mathematica
+In[5]:= Cyclotomic[12, x]
+Out[5]= 1 - x^2 + x^4
+
+In[6]:= Table[Cyclotomic[n, x], {n, 1, 6}]
+Out[6]= {-1 + x, 1 + x, 1 + x + x^2, 1 + x^2, 1 + x + x^2 + x^3 + x^4, 1 - x + x^2}
+```
+
+The product over the divisors of n is x^n - 1
+
+```mathematica
+In[7]:= Times @@ Table[Cyclotomic[d, x], {d, Divisors[6]}] // Expand
+Out[7]= -1 + x^6
+```
+
+They are the irreducible factors
+
+```mathematica
+In[8]:= Factor[x^6 - 1]
+Out[8]= (-1 + x) (1 + x) (1 - x + x^2) (1 + x + x^2)
+```
+
+```mathematica
+In[9]:= Exponent[Cyclotomic[105, x], x] == EulerPhi[105]
+Out[9]= True
+```
+
+The first n with a coefficient other than 0, 1 and -1
+
+```mathematica
+In[10]:= Min[CoefficientList[Cyclotomic[105, x], x]]
+Out[10]= -2
+```
+
+An exact number gives an exact value
+
+```mathematica
+In[11]:= Cyclotomic[7, 10]
+Out[11]= 1111111
+```
+
+At 1: the prime p for a prime power, otherwise 1
+
+```mathematica
+In[12]:= Table[Cyclotomic[n, 1], {n, 2, 10}]
+Out[12]= {2, 3, 2, 5, 1, 7, 2, 3, 1}
+```
+
+```mathematica
+In[13]:= Cyclotomic[9, 1.5]
+Out[13]= 15.7656
+
+In[14]:= N[Cyclotomic[30, 1/3], 25]
+Out[14]= 1.280445054107605547934766
+```
+
+Sparse, so a very large index is no problem
+
+```mathematica
+In[15]:= Cyclotomic[2^40, x]
+Out[15]= 1 + x^549755813888
+```
+
+The primitive roots of unity are the zeros
+
+```mathematica
+In[16]:= Chop[Cyclotomic[5, Exp[2. Pi I/5]]]
+Out[16]= 0
+```
+
+Threads over lists
+
+```mathematica
+In[17]:= Cyclotomic[{3, 4}, x]
+Out[17]= {1 + x + x^2, 1 + x^2}
 ```
 
 ## Algorithm
@@ -94,6 +173,17 @@ Attributes: Listable, Protected (the reference's; no NumericFunction).
 
 ## Implementation notes
 
+**Algorithm.** Two identities are used. With `m` the product of the distinct primes of `n`, `Phi_n(x) = Phi_m(x^(n/m))`; and `Phi_m(y)` is the product over the divisors `d` of `m` of `(y^d - 1)^mu(m/d)`. `builtin_cyclotomic` factors `n` and then chooses by the type of `x`.
+
+- Symbolic `x`: `cyc_poly_build` multiplies the factors `(1 - x^d)^±1` as truncated power series, one linear sweep for each. Only the lower half of the coefficients is computed, because the polynomial is palindromic. The sweeps run in 64-bit integers and are repeated in GMP if one overflows. `cyc_symbolic` writes out the sum.
+- Exact integer or rational `x`: `cyc_exact` evaluates the product in GMP integers, without expanding the polynomial. The values at 0, 1 and -1 come from closed forms.
+- Machine real or complex `x`: `cyc_eval_r` and `cyc_eval_c` evaluate the product with a separate binary exponent, so that nothing overflows. A real value outside the range of a double is returned as an arbitrary-precision number.
+- Arbitrary-precision real `x`: the product at the precision of `x` plus guard bits. Other numbers, such as exact complex ones, use Horner's rule in `cyc_horner`.
+
+**Data structures.** A dense array of half the coefficients of `Phi_m`. The machine code is shared with packed arrays and `Compile[]`.
+
+**Complexity / limits.** With `k` distinct primes, `2^k` sweeps of length `EulerPhi[m]/2`, or `2^k` factors at a number. A polynomial that would not fit in memory is refused with `General::nomem`. Attributes: `Listable`, `Protected`.
+
 - `Listable`, `Protected` (the reference's attributes; no `NumericFunction`).
 - `n` must be a non-negative machine integer. A numeric `n` that is not one
   (`-1`, `1/2`, `2.`, `I`, `Pi`, `10^20`) draws `Cyclotomic::intnm` and stays
@@ -149,8 +239,17 @@ Attributes: Listable, Protected (the reference's; no NumericFunction).
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [Pi](../../mathematical-constants/Pi/), [Interval](../../other-advanced/Interval/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [NumericFunction](../../expression-information/NumericFunction/), [I](../../mathematical-constants/I/), [Pi](../../mathematical-constants/Pi/), [Interval](../../arithmetic/Interval/), [NDArray](../../linear-algebra/NDArray/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/numbertheory/cyclotomic.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/cyclotomic.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)
 - Tests: [`tests/test_cyclotomic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cyclotomic.c)
+
+## Notes & additional examples
+
+### Notes
+
+- `Cyclotomic[n, x]` is the monic polynomial whose roots are the primitive `n`-th roots of unity. Its degree is `EulerPhi[n]`, its coefficients are integers, and it is irreducible over the rationals.
+- `Cyclotomic[0, x]` is 1.
+- `n` must be a nonnegative machine integer. Another number gives the message `Cyclotomic::intnm`; a symbol is left alone.
+- See also `EulerPhi`, `MoebiusMu`, `Factor`, `Divisors`.

@@ -91,7 +91,7 @@ analogue.
 
 ## References
 
-**See also:** [HammingDistance](../../lists-and-iteration/HammingDistance/)
+**See also:** [HammingDistance](../../lists-and-iteration/HammingDistance/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/list/distance.c`](https://github.com/stblake/mathilda/blob/main/src/list/distance.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

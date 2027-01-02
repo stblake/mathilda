@@ -155,16 +155,6 @@ In[23]:= SeedRandom[1]; ImageData[RandomImage[1, {1, 2}]]
 Out[23]= {{0.811612}, {0.747105}}
 ```
 
-## Algorithm
-
-imageio.c -- Import and Export for raster image files.
-
-Until this landed, every image in the system had to be typed out as an array of numbers, which makes the whole subsystem a demonstration rather than a tool: a filter is judged on photographs, and a synthetic checkerboard cannot show what a bilateral filter does that a Gaussian does not.
-
-WHY A VENDORED DECODER. JPEG decoding is a baseline-Huffman-plus-IDCT project of its own and PNG needs an inflate, so the choice is between vendoring or making libpng and libjpeg hard build requirements. Two dependency-free public-domain headers cost less than either, and -- unlike a system library -- they cannot be missing at a user's site, which for an `Import` is the whole point. The headers are included HERE AND NOWHERE ELSE so that this is the only object file carrying third-party code.
-
-WHAT A SAMPLE MEANS. A decoded 8-bit sample is scaled by 1/255 into the unit interval, because that is what the rest of the subsystem means by a brightness (see `image_load`) and the type a filter answers with is always "Real". So `Import` produces a "Real" image, not a "Byte" one: an image whose stored range depended on the file's bit depth would make every downstream kernel's scale depend on it too.
-
 ## Implementation notes
 
 **Algorithm.** `builtin_random_image` fills a buffer with uniform noise. The max value
@@ -203,7 +193,7 @@ unsupported colour space declines rather than defaulting to grey.
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [Image3D](../../image-processing/Image3D/), [RandomVariate](../../machine-learning/RandomVariate/), [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/), [Export](../../file-io/Export/)
+**See also:** [Pi](../../mathematical-constants/Pi/), [Image3D](../../image-processing/Image3D/), [RandomVariate](../../machine-learning/RandomVariate/), [Protected](../../expression-information/Protected/), [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/), [Export](../../file-io/Export/)
 
 - Source: [`src/imageio.c`](https://github.com/stblake/mathilda/blob/main/src/imageio.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

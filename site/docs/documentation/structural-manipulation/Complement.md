@@ -111,7 +111,7 @@ is **no** `Compile[]` lowering (`CompileDiagnostics` reports `Compiled -> False`
 
 ## References
 
-**See also:** [Union](../../structural-manipulation/Union/), [Intersection](../../structural-manipulation/Intersection/), [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [Union](../../structural-manipulation/Union/), [Intersection](../../structural-manipulation/Intersection/), [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [List](../../lists-and-iteration/List/), [True](../../control-flow/True/)
 
 - Source: [`src/list/setops.c`](https://github.com/stblake/mathilda/blob/main/src/list/setops.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

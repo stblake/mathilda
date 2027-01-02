@@ -1,34 +1,39 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= {vals, funs} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u[x, y], {x, y} \[Element] Rectangle[{0, 0}, {Pi, Pi}], 2];  (* two eigenpairs of the Dirichlet square *)
+In[1]:= {vals, funs} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u[x, y], Element[{x, y}, Rectangle[{0, 0}, {Pi, Pi}]], 2];
+In[2]:= vals  (* Eigenvalues of a square membrane with a fixed edge *)
+In[3]:= funs[[1]] /. {x -> 1.5, y -> 1.5}  (* The first eigenfunction at a point *)
+In[4]:= 2/Pi Sin[1.5]^2  (* The exact value there *)
+In[5]:= NIntegrate[funs[[1]]^2, Element[{x, y}, Rectangle[{0, 0}, {Pi, Pi}]]]  (* Each function has norm 1 *)
+In[6]:= Chop[NIntegrate[funs[[1]] funs[[2]], Element[{x, y}, Rectangle[{0, 0}, {Pi, Pi}]]], 10^-6]  (* Different functions are orthogonal *)
 ```
 
 ```mathematica
-In[1]:= Round[vals, 0.001]  (* the eigenvalues 2 and 5 *)
+In[1]:= {v, f} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u, Element[{x, y}, Disk[]], 1]  (* With u alone the result contains functions *)
+In[2]:= {f[[1]][0, 0], f[[1]]["Domain"]}  (* The height in the center, and the domain *)
+In[3]:= First[NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, x == 0]}, u, Element[{x, y}, Rectangle[]], 2, Method -> {"FiniteElement", "Extrapolation" -> False}]]  (* One mesh instead of three *)
 ```
 
-```mathematica
-In[1]:= Round[funs[[1]] /. {x -> Pi/2, y -> Pi/2}, 0.001]  (* the ground state is (2/Pi) Sin[x] Sin[y], which is 2/Pi at the centre *)
-```
+### Options
 
-```mathematica
-In[1]:= Round[NIntegrate[funs[[1]]^2, {x, y} \[Element] Rectangle[{0, 0}, {Pi, Pi}]], 0.0001]  (* eigenfunctions have unit L2 norm *)
-```
+| Option | Default | Meaning |
+|---|---|---|
+| `DependentVariables` | `Automatic` | Accepted. The unknown is taken from the second argument. |
+| `Method` | `Automatic` | `Automatic` or `"FiniteElement"`, with the settings below. |
 
-```mathematica
-In[1]:= {v2, f2} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u, {x, y} \[Element] Disk[], 1];  (* the bare symbol u returns function objects *)
-```
+Quadratic finite elements are the only method. The settings of `Method -> {"FiniteElement", ...}` are:
 
-```mathematica
-In[1]:= {Round[v2, 0.001], Round[f2[[1]][0, 0], 0.001], f2[[1]]["Domain"]}  (* the disk ground state, its value at the centre, and its domain *)
-```
+| Setting | Meaning |
+|---|---|
+| `"MeshOptions" -> {"MaxCellMeasure" -> a}` | The largest area of a triangle. The default is the area of the region divided by 6000. |
+| `"MeshOptions" -> {"MaxBoundaryCellMeasure" -> h}` | The longest edge on the boundary. |
+| `"Extrapolation" -> False` | Uses a single mesh. By default the eigenvalues are extrapolated from three meshes, which is more accurate. |
 
 ### Notes
 
-- The result is `{{λ1, ..., λn}, {f1, ..., fn}}`. Each `fi` is an `InterpolatingFunction` over
-  the finite-element mesh, normalised to unit `L²` norm with a positive mean.
-- The options and boundary conditions are as for `NDEigenvalues`. The eigenvalues are
-  extrapolated, and the eigenfunctions come from the finest mesh.
-- `NIntegrate` over the same region integrates mesh functions element by element.
-- Attributes: `Protected`. See also: `NDEigenvalues`, `NDSolveValue`, `DirichletCondition`.
+- The result is `{{e1, ..., en}, {f1, ..., fn}}` with the `n` smallest eigenvalues. Each function is scaled to norm 1 with a positive mean.
+- Ask for `u[x, y]` to get expressions in `x` and `y`, or for `u` to get functions.
+- Functions that share an eigenvalue are one choice of many: any combination of them is also an eigenfunction.
+- Operators, conditions and regions are those of `NDEigenvalues`. Only machine precision is available.
+- See also `NDEigenvalues`, `NDSolveValue`, `DirichletCondition`, `Eigensystem`.

@@ -124,7 +124,7 @@ Out[11]= HomologyBasis[-1 - x^2 + y^2, {x, y}]
 
 ## References
 
-**See also:** [MonodromyGroup](../../algebraic-curves/MonodromyGroup/), [PeriodMatrix](../../algebraic-curves/PeriodMatrix/), [Precision](../../arithmetic/Precision/), [JInvariant](../../algebraic-curves/JInvariant/)
+**See also:** [MonodromyGroup](../../algebraic-curves/MonodromyGroup/), [PeriodMatrix](../../algebraic-curves/PeriodMatrix/), [Protected](../../expression-information/Protected/), [Precision](../../arithmetic/Precision/), [JInvariant](../../algebraic-curves/JInvariant/)
 
 - B. Deconinck, M. van Hoeij, Computing Riemann matrices of algebraic curves, Physica D 152-153 (2001) 28-46.
 - C. L. Tretkoff, M. D. Tretkoff, Combinatorial group theory, Riemann surfaces and differential equations, Contemp. Math. 33 (1984) 467-519.

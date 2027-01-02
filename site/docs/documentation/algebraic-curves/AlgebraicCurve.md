@@ -171,6 +171,8 @@ Property access `c["name", args...]` is routed from the evaluator's compound-hea
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [True](../../control-flow/True/)
+
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package 'algcurves', in Computational Approach to Riemann Surfaces, LNM 2013, Springer 2011, 67-123.
 - Source: [`src/alg_curves/ac_object.c`](https://github.com/stblake/mathilda/blob/main/src/alg_curves/ac_object.c)
 - Specification: [`docs/spec/builtins/algebraic-curves.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebraic-curves.md)

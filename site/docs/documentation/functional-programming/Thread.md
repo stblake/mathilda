@@ -147,7 +147,7 @@ of `expr`.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [All](../../expression-information/All/), [None](../../expression-information/None/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

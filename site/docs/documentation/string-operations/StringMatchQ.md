@@ -13,7 +13,7 @@ Gives True if the whole "string" matches patt, and False otherwise.
 
 Gives the list of results for each of the si. patt may be any string pattern, RegularExpression\["re"\], a literal string, or a list of alternatives. In a literal string \* matches any run of characters and @ one or more non-uppercase characters (\\\* and \\@ are literal). Options: IgnoreCase -\> True.
 
-## Examples (14)
+## Examples (15)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -33,7 +33,7 @@ In[4]:= StringMatchQ["aXb", x_ ~~ "X" ~~ x_]
 Out[4]= False
 ```
 
-### Applications (10)
+### Applications (11)
 
 The whole string must match; ___ is zero or more characters
 
@@ -94,15 +94,22 @@ Out[12]= {True, False}
 Character classes are Unicode-aware
 
 ```mathematica
-In[13]:= StringMatchQ["\:00fcber", LetterCharacter..]
+In[13]:= StringMatchQ["\:00fcber", LetterCharacter ..]
 Out[13]= True
 ```
 
 Operator form as a predicate
 
 ```mathematica
-In[14]:= Select[{"2024", "v2", "17"}, StringMatchQ[DigitCharacter..]]
+In[14]:= Select[{"2024", "v2", "17"}, StringMatchQ[DigitCharacter ..]]
 Out[14]= {"2024", "17"}
+```
+
+The option is accepted but corrects nothing
+
+```mathematica
+In[15]:= StringMatchQ["speling", "spelling", SpellingCorrection -> True]
+Out[15]= False
 ```
 
 ## Algorithm
@@ -129,31 +136,37 @@ giving a list of True/False.
 
 ## References
 
-**See also:** [RegularExpression](../../string-operations/RegularExpression/)
+**See also:** [RegularExpression](../../string-operations/RegularExpression/), [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/regex/stringmatchq.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringmatchq.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_audit_pattern_matching.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_pattern_matching.c)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
-- Tests: [`tests/test_groebner_logpart.c`](https://github.com/stblake/mathilda/blob/main/tests/test_groebner_logpart.c)
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `IgnoreCase` | `False` | `True` treats upper and lower case letters as equal; any other value does not |
+| `SpellingCorrection` | `False` | accepted with any value so that code which sets it still runs; no correction is made, and the match is exact either way |
+
+To allow for small spelling differences compare the strings with `EditDistance`, for example
+`EditDistance[s, "spelling"] <= 1`.
+
 ### Notes
 
-- `StringMatchQ` asks whether the *whole* string matches. The pattern is wrapped
-  `\A(?:...)\z`. Use `StringContainsQ` for a substring test.
-- In a literal-string pattern `*` stands for any run of characters and `@` for one
-  or more characters that are not uppercase letters. Write `"\\*"` / `"\\@"` for
-  the literal characters.
-- The full string-pattern language is accepted: `~~`, `|`, `..`, the character
-  classes, `Shortest`/`Longest`, `Except`, named patterns as backreferences,
-  `Condition`, and an arbitrary `PatternTest`, which runs as a callout into the
-  evaluator.
-- A list of patterns is a set of alternatives. A non-string subject leaves the
-  call unevaluated, while a non-string element of a subject list is passed
-  through unchanged.
-- Compiled patterns are cached. Mapping one pattern over 40k words dropped from
-  556 ms to about 40 ms in v0.456.
+- `StringMatchQ` asks whether the *whole* string matches. Use `StringContainsQ` for a substring.
+- In a literal-string pattern `*` stands for any run of characters and `@` for one or more
+  characters that are not uppercase letters. Write `"\\*"` and `"\\@"` for the characters
+  themselves.
+- The full string-pattern language is accepted: `~~`, `|`, `..`, the character classes,
+  `Shortest` and `Longest`, `Except`, named patterns, `Condition` and `PatternTest`.
+- A list of patterns is a set of alternatives.
+- A subject that is not a string or a list of strings gives `StringMatchQ::strse`, and the call
+  stays unevaluated.
+- Compiled patterns are cached, so mapping one pattern over many strings compiles it once.
 - See also: `StringContainsQ`, `StringStartsQ`, `StringFreeQ`, `MatchQ`.

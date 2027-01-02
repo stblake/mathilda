@@ -71,7 +71,7 @@ non-graph argument, or a `k` that is not a positive integer, returns unevaluated
 
 ## References
 
-**See also:** [FindClique](../../graphs/FindClique/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [All](../../expression-information/All/), [FindClique](../../graphs/FindClique/), [Protected](../../expression-information/Protected/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - E. Tomita, A. Tanaka and H. Takahashi, *The worst-case time complexity for generating all maximal cliques and computational experiments*, Theoret. Comput. Sci. **363** (2006) 28-42.
 - P. San Segundo, D. Rodríguez-Losada and A. Jiménez, *An exact bit-parallel algorithm for the maximum clique problem*, Comput. Oper. Res. **38** (2011) 571-581.

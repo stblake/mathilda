@@ -107,7 +107,7 @@ Out[11]= failed
 
 ## References
 
-**See also:** [UpSetDelayed](../../assignment-and-rules/UpSetDelayed/), [HoldFirst](../../other-advanced/HoldFirst/), [HoldAll](../../expression-information/HoldAll/), [Blank](../../pattern-matching/Blank/)
+**See also:** [UpSetDelayed](../../assignment-and-rules/UpSetDelayed/), [HoldFirst](../../expression-information/HoldFirst/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Blank](../../pattern-matching/Blank/), [Integer](../../expression-information/Integer/), [Null](../../control-flow/Null/), [$Failed](../../control-flow/$Failed/)
 
 - D. Withoff, *Mathematica Internals* (Wolfram Research technical report, 1992), §3.1 (evaluation order: upvalues before downvalues).
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)

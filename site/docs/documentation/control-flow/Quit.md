@@ -91,7 +91,7 @@ sites only ever have to recognise one head.
 
 ## References
 
-**See also:** [Exit](../../control-flow/Exit/), [$Epilog](../../control-flow/$Epilog/), [Get](../../file-io/Get/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [Do](../../control-flow/Do/), [While](../../control-flow/While/), [FixedPoint](../../functional-programming/FixedPoint/)
+**See also:** [Exit](../../control-flow/Exit/), [$Epilog](../../control-flow/$Epilog/), [Get](../../file-io/Get/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [Do](../../control-flow/Do/), [While](../../control-flow/While/), [FixedPoint](../../functional-programming/FixedPoint/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/quit.c`](https://github.com/stblake/mathilda/blob/main/src/quit.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

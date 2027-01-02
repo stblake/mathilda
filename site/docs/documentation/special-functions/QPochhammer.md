@@ -104,7 +104,7 @@ to 100000 factors. `Compile[]` lowers at both scalar and rank-1 array shapes
 
 ## References
 
-**See also:** [Product](../../calculus/Product/), [Compile](../../control-flow/Compile/)
+**See also:** [Product](../../calculus/Product/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Compile](../../control-flow/Compile/)
 
 - DLMF §17.2 — q-series and the q-Pochhammer symbol (q-shifted factorial).
 - Source: [`src/special_functions/qpochhammer.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/qpochhammer.c)

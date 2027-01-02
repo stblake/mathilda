@@ -83,7 +83,7 @@ Out[9]= {Protected}
 
 ## References
 
-**See also:** [DialogProlog](../../control-flow/DialogProlog/), [Dialog](../../control-flow/Dialog/), [Throw](../../control-flow/Throw/), [Block](../../scoping-constructs/Block/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [DialogProlog](../../control-flow/DialogProlog/), [Dialog](../../control-flow/Dialog/), [Null](../../control-flow/Null/), [Throw](../../control-flow/Throw/), [Block](../../scoping-constructs/Block/), [Protected](../../expression-information/Protected/), [HoldAll](../../expression-information/HoldAll/)
 
 - Source: [`src/dialog.c`](https://github.com/stblake/mathilda/blob/main/src/dialog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

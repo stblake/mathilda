@@ -13,7 +13,7 @@ creates a single flattened matrix from a matrix of matrices, forming a block mat
 
 flattens out r pairs of levels of a rank-2r array, giving a rank-r array.
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -24,7 +24,7 @@ In[1]:= m = {{1, 2}, {3, 4}}; ArrayFlatten[{{0, 0, m}, {m, m, 0}}]
 Out[1]= {{0, 0, 0, 0, 1, 2}, {0, 0, 0, 0, 3, 4}, {1, 2, 1, 2, 0, 0}, {3, 4, 3, 4, 0, 0}}
 ```
 
-### Applications (3)
+### Applications (8)
 
 A 0 scalar fills a zero block
 
@@ -47,12 +47,46 @@ In[4]:= ArrayFlatten[{{m, m}, {m, m}}]
 Out[4]= {{1, 2, 1, 2}, {3, 4, 3, 4}, {1, 2, 1, 2}, {3, 4, 3, 4}}
 ```
 
+A block diagonal matrix
+
+```mathematica
+In[5]:= ArrayFlatten[{{IdentityMatrix[2], 0}, {0, 2 IdentityMatrix[2]}}]
+Out[5]= {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 2, 0}, {0, 0, 0, 2}}
+```
+
+Its determinant is the product of the determinants of the blocks, (-2)(-2)
+
+```mathematica
+In[6]:= Det[ArrayFlatten[{{{{1, 2}, {3, 4}}, 0}, {0, {{5, 6}, {7, 8}}}}]]
+Out[6]= 4
+```
+
+Blocks of different sizes that fit together
+
+```mathematica
+In[7]:= ArrayFlatten[{{{{1}}, {{2, 3}}}, {{{4}, {5}}, {{6, 7}, {8, 9}}}}]
+Out[7]= {{1, 2, 3}, {4, 6, 7}, {5, 8, 9}}
+```
+
+With 1, one level is flattened: the same as joining the rows
+
+```mathematica
+In[8]:= ArrayFlatten[{{1, 2}, {3, 4}, {5, 6}}, 1]
+Out[8]= {1, 2, 3, 4, 5, 6}
+```
+
+Unevaluated: blocks in one row must have the same height
+
+```mathematica
+In[9]:= ArrayFlatten[{{{{1, 2}}, {{1}, {2}}}}]
+Out[9]= ArrayFlatten[{{{{1, 2}}, {{1}, {2}}}}]
+```
+
 ## Implementation notes
 
 **Algorithm.** `builtin_array_flatten` turns a rank-`r` *grid of blocks* into one
 rank-`r` array — `ArrayFlatten[a]` is the `r = 2` block-matrix case, equal to
-`Flatten[a, {{1, 3}, {2, 4}}]` (both spellings implemented directly here, as the
-list-of-lists `Flatten` levelspec does not exist in this codebase).
+`Flatten[a, {{1, 3}, {2, 4}}]` (computed here directly, without calling `Flatten`).
 `af_collect_grid` walks `a` down `r` `List` levels, recording the grid dimension
 at each level and collecting a borrowed pointer to every block in row-major
 order; a ragged grid or a non-`List` node makes it decline (`NULL`,
@@ -88,6 +122,8 @@ pass over the blocks; `r` is capped at `AF_MAX_R`. A structural head over nested
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [Protected](../../expression-information/Protected/)
 
 - Source: [`src/list/array_flatten.c`](https://github.com/stblake/mathilda/blob/main/src/list/array_flatten.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

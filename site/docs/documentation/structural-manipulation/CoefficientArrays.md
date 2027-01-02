@@ -91,7 +91,7 @@ exceed its entry cap. `FromCoefficientRules` is the structural inverse of the
 
 ## References
 
-**See also:** [Variables](../../algebra/Variables/), [SparseArray](../../data-structures/SparseArray/), [Normal](../../data-structures/Normal/), [Part](../../data-structures/Part/), [Dot](../../linear-algebra/Dot/), [Map](../../data-structures/Map/), [Transpose](../../data-structures/Transpose/)
+**See also:** [Protected](../../expression-information/Protected/), [All](../../expression-information/All/), [Variables](../../algebra/Variables/), [SparseArray](../../data-structures/SparseArray/), [Normal](../../data-structures/Normal/), [Part](../../data-structures/Part/), [Dot](../../linear-algebra/Dot/), [Map](../../data-structures/Map/)
 
 - Source: [`src/poly/monomials.c`](https://github.com/stblake/mathilda/blob/main/src/poly/monomials.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

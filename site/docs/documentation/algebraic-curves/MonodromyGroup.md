@@ -136,7 +136,7 @@ Out[12]= MonodromyGroup[-1 - x^2 + y^2, {x, y}]
 
 ## References
 
-**See also:** [HomologyBasis](../../algebraic-curves/HomologyBasis/), [PeriodMatrix](../../algebraic-curves/PeriodMatrix/), [Precision](../../arithmetic/Precision/), [JInvariant](../../algebraic-curves/JInvariant/)
+**See also:** [HomologyBasis](../../algebraic-curves/HomologyBasis/), [PeriodMatrix](../../algebraic-curves/PeriodMatrix/), [Protected](../../expression-information/Protected/), [Precision](../../arithmetic/Precision/), [JInvariant](../../algebraic-curves/JInvariant/)
 
 - N. Bruin, J. Sijsling, A. Zotine, Numerical computation of endomorphism rings of Jacobians, ANTS XIII, Open Book Series 2 (2019); arXiv:1807.02605.
 - B. Deconinck, M. van Hoeij, Computing Riemann matrices of algebraic curves, Physica D 152-153 (2001) 28-46.

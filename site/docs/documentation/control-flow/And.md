@@ -108,14 +108,14 @@ Out[14]= {True, False}
 
 ## References
 
-**See also:** [Or](../../control-flow/Or/), [Flat](../../expression-information/Flat/), [HoldAll](../../expression-information/HoldAll/), [OneIdentity](../../expression-information/OneIdentity/), [Simplify](../../simplification/Simplify/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/)
+**See also:** [Or](../../control-flow/Or/), [False](../../control-flow/False/), [True](../../control-flow/True/), [Flat](../../expression-information/Flat/), [HoldAll](../../expression-information/HoldAll/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [Simplify](../../simplification/Simplify/)
 
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_assuming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assuming.c)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_chinese_remainder.c`](https://github.com/stblake/mathilda/blob/main/tests/test_chinese_remainder.c)
-- Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
 
 ## Notes & additional examples
 

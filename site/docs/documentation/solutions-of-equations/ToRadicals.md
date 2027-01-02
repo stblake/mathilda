@@ -189,7 +189,7 @@ Per `Root` node: (1) extract the polynomial body, accepting both the `Slot[1]` f
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [RootSum](../../solutions-of-equations/RootSum/), [Function](../../functional-programming/Function/), [Root](../../solutions-of-equations/Root/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/)
+**See also:** [Protected](../../expression-information/Protected/), [Sqrt](../../arithmetic/Sqrt/), [RootSum](../../solutions-of-equations/RootSum/), [Function](../../functional-programming/Function/), [Root](../../solutions-of-equations/Root/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [List](../../lists-and-iteration/List/)
 
 - G. Cardano, *Ars Magna*, 1545 (cubic); L. Ferrari (quartic resolvent, via Cardano).
 - Source: [`src/radicals.c`](https://github.com/stblake/mathilda/blob/main/src/radicals.c)

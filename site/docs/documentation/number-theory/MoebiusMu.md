@@ -131,7 +131,7 @@ confident wrong `-1`. `MoebiusMu[0]` is left unevaluated, and a wrong argument c
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [Do](../../control-flow/Do/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [Do](../../control-flow/Do/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — the Moebius function and Moebius inversion (Chapter 16).
 - Source: [`src/numbertheory/moebiusmu.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/moebiusmu.c)

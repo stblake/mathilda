@@ -59,7 +59,7 @@ accumulated run is emitted. Output is a list of run sublists.
 
 ## References
 
-**See also:** [Throw](../../control-flow/Throw/), [SameQ](../../comparisons/SameQ/), [Gather](../../data-structures/Gather/)
+**See also:** [Throw](../../control-flow/Throw/), [Protected](../../expression-information/Protected/), [SameQ](../../comparisons/SameQ/), [Gather](../../data-structures/Gather/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

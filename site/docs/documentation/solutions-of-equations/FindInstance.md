@@ -162,13 +162,14 @@ and emptiness is not proved, the call stays unevaluated. Cost is dominated by th
 
 ## References
 
-**See also:** [Reduce](../../solutions-of-equations/Reduce/), [Solve](../../solutions-of-equations/Solve/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [E](../../mathematical-constants/E/), [Tan](../../elementary-functions/Tan/), [Sec](../../elementary-functions/Sec/), [Cot](../../elementary-functions/Cot/), [Csc](../../elementary-functions/Csc/)
+**See also:** [Reduce](../../solutions-of-equations/Reduce/), [True](../../control-flow/True/), [Solve](../../solutions-of-equations/Solve/), [Complexes](../../expression-information/Complexes/), [Reals](../../expression-information/Reals/), [Integers](../../expression-information/Integers/), [Rationals](../../expression-information/Rationals/), [False](../../control-flow/False/)
 
 - Source: [`src/solve/reduce_companions.c`](https://github.com/stblake/mathilda/blob/main/src/solve/reduce_companions.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)
 - Tests: [`tests/test_audit_solutions_of_equations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_solutions_of_equations.c)
 - Tests: [`tests/test_reduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_reduce.c)
 - Tests: [`tests/test_solve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_solve.c)
+- Tests: [`tests/test_solve_inequations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_solve_inequations.c)
 
 ## Notes & additional examples
 

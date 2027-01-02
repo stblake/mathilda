@@ -63,7 +63,7 @@ Out[6]= (1 + 3 x + 3 x^2 + x^3)/x^2 == (1 + 2 y + y^2)/y
 
 ## References
 
-**See also:** [Expand](../../algebra/Expand/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/), [GreaterEqual](../../comparisons/GreaterEqual/)
+**See also:** [Protected](../../expression-information/Protected/), [Expand](../../algebra/Expand/), [List](../../lists-and-iteration/List/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/)
 
 - Source: [`src/expand.c`](https://github.com/stblake/mathilda/blob/main/src/expand.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

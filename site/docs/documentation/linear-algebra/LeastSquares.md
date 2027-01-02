@@ -264,7 +264,7 @@ call goes through eval_and_free so its argument tree is consumed and its return 
 
 ## References
 
-**See also:** [ConjugateTranspose](../../linear-algebra/ConjugateTranspose/), [PseudoInverse](../../linear-algebra/PseudoInverse/), [Dot](../../linear-algebra/Dot/), [Transpose](../../data-structures/Transpose/), [Rational](../../arithmetic/Rational/)
+**See also:** [ConjugateTranspose](../../linear-algebra/ConjugateTranspose/), [Protected](../../expression-information/Protected/), [PseudoInverse](../../linear-algebra/PseudoInverse/), [Dot](../../linear-algebra/Dot/), [Transpose](../../data-structures/Transpose/), [Rational](../../arithmetic/Rational/)
 
 - C. C. Paige, M. A. Saunders, "LSQR: An Algorithm for Sparse Linear Equations and Sparse Least Squares", ACM TOMS 8 (1982).
 - Gene H. Golub, Charles F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins University Press, 2013).

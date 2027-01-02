@@ -102,7 +102,7 @@ top-level `Sequence[...]` with no enclosing function is left intact. Attributes
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [BlankSequence](../../pattern-matching/BlankSequence/), [BlankNullSequence](../../pattern-matching/BlankNullSequence/), [SlotSequence](../../functional-programming/SlotSequence/), [SequenceHold](../../expression-information/SequenceHold/), [HoldAllComplete](../../expression-information/HoldAllComplete/)
+**See also:** [Flat](../../expression-information/Flat/), [Listable](../../expression-information/Listable/), [Orderless](../../expression-information/Orderless/), [BlankSequence](../../pattern-matching/BlankSequence/), [BlankNullSequence](../../pattern-matching/BlankNullSequence/), [SlotSequence](../../functional-programming/SlotSequence/), [SequenceHold](../../expression-information/SequenceHold/), [HoldAllComplete](../../expression-information/HoldAllComplete/)
 
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

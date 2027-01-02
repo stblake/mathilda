@@ -113,14 +113,14 @@ Memory: the builtin honours the ownership contract -- it never frees `res`, retu
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [N](../../arithmetic/N/), [Fibonacci](../../arithmetic/Fibonacci/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/), [N](../../arithmetic/N/), [Fibonacci](../../arithmetic/Fibonacci/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
+- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile.c)
-- Tests: [`tests/test_compile_coverage.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_coverage.c)
 
 ## Notes & additional examples
 

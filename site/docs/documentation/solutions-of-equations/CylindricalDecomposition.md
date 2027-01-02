@@ -81,7 +81,7 @@ decomposition cannot be produced exactly.
 
 ## References
 
-**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [List](../../other-advanced/List/), [Reduce](../../solutions-of-equations/Reduce/), [Modulus](../../other-advanced/Modulus/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [Solve](../../solutions-of-equations/Solve/)
+**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [List](../../lists-and-iteration/List/), [Reduce](../../solutions-of-equations/Reduce/), [False](../../control-flow/False/), [Reals](../../expression-information/Reals/), [Modulus](../../algebra/Modulus/), [Cubics](../../solutions-of-equations/Cubics/)
 
 - Collins, "Quantifier Elimination for Real Closed Fields by Cylindrical Algebraic Decomposition", LNCS 33 (1975).
 - Collins & Hong, "Partial Cylindrical Algebraic Decomposition for Quantifier Elimination", J. Symbolic Computation 12 (1991).

@@ -94,7 +94,7 @@ Out[11]= ToLowerCase[x]
 
 ## References
 
-**See also:** [ToUpperCase](../../string-operations/ToUpperCase/)
+**See also:** [ToUpperCase](../../string-operations/ToUpperCase/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - The Unicode Consortium, *The Unicode Standard, Version 16.0* (2024), §3.13 Default Case Algorithms, and the Unicode Character Database (UnicodeData.txt, SpecialCasing.txt).
 - Source: [`src/strings/stringcase.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringcase.c)

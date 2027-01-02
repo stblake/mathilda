@@ -24,23 +24,96 @@ FileBaseName drops all directory specifications. FileBaseName by default assumes
 
 </details>
 
-## Examples (2)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (2)
+### Applications (10)
+
+Directory and extension are removed
 
 ```mathematica
 In[1]:= FileBaseName["/tmp/data/report.txt"]
 Out[1]= "report"
+```
 
+Only the last extension is split off
+
+```mathematica
 In[2]:= FileBaseName["archive.tar.gz"]
 Out[2]= "archive.tar"
 ```
 
+Without an extension the whole name is kept
+
+```mathematica
+In[3]:= FileBaseName["README"]
+Out[3]= "README"
+```
+
+A leading dot does not start an extension
+
+```mathematica
+In[4]:= FileBaseName[".bashrc"]
+Out[4]= ".bashrc"
+```
+
+Nor does a dot at the very end
+
+```mathematica
+In[5]:= FileBaseName["notes."]
+Out[5]= "notes."
+```
+
+A name that ends in a separator has no file part
+
+```mathematica
+In[6]:= FileBaseName["/tmp/data/"]
+Out[6]= ""
+```
+
+File wrappers are accepted
+
+```mathematica
+In[7]:= FileBaseName[File["/tmp/data/report.txt"]]
+Out[7]= "report"
+```
+
+Use Map for a list of names
+
+```mathematica
+In[8]:= FileBaseName /@ {"ch1.tex", "ch2.tex", "index.html"}
+Out[8]= {"ch1", "ch2", "index"}
+```
+
+Make the name of an output file
+
+```mathematica
+In[9]:= FileNameJoin[{"out", FileBaseName["/tmp/data/report.txt"] <> ".pdf"}]
+Out[9]= "out/report.pdf"
+```
+
+Base name and extension make up the last component
+
+```mathematica
+In[10]:= With[{n = "figures/plot.v2.png"}, FileBaseName[n] <> "." <> FileExtension[n] === FileNameTake[n]]
+Out[10]= True
+```
+
 ## Implementation notes
 
-`builtin_filebasename` is pure string manipulation (no filesystem access). It takes the filename component (everything after the last `/`, via `filename_component`), then strips a trailing extension using `extension_offset` — the suffix after the last `.` that is neither the first nor last character of the component. The base name is the component up to (not including) that `.`; with no qualifying extension the whole component (including any trailing `.`) is kept. The result is `memcpy`'d into a fresh buffer and returned as an `EXPR_STRING`. Non-string input is unevaluated. `ATTR_PROTECTED`.
+**Algorithm.** `builtin_filebasename` takes the name from a string or `File["name"]`
+(`file_arg_name`) and never touches the file system. `filename_component` returns the text
+after the last `/`. `extension_offset` then walks back from the end of that component to the
+last `.`. The dot separates an extension only when it is neither the first nor the last
+character, so `.bashrc` and `notes.` have none. The result is the component up to, but not
+including, that dot, or the whole component when there is no extension.
+
+**Data structures.** One buffer of the length of the base name, copied into the returned string.
+
+**Complexity / limits.** Linear in the length of the name. The separator is `/` only. A
+leading `~` is not expanded, since only the text matters. An argument of another type leaves
+the call unevaluated. `Protected`, not `Listable`.
 
 - `Protected`.
 - Pure string operation — does not touch the filesystem.
@@ -53,7 +126,7 @@ Out[2]= "archive.tar"
 
 ## References
 
-**See also:** [FileExtension](../../file-io/FileExtension/)
+**See also:** [FileExtension](../../file-io/FileExtension/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
@@ -64,4 +137,8 @@ Out[2]= "archive.tar"
 
 ### Notes
 
-`FileBaseName` strips any directory components and the final extension, so a name with multiple dots keeps all but the last.
+`FileBaseName` works on the text of the name. The file need not exist. It does not thread
+over lists. An argument that is not a string or `File["name"]` leaves the call unevaluated.
+
+Related functions: `FileExtension` for the part removed, `DirectoryName` for the directory,
+`FileNameTake` for the last component with its extension.

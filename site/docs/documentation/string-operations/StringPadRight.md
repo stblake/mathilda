@@ -126,7 +126,7 @@ Lengths count characters (Unicode code points); the pad string is cycled a chara
 
 ## References
 
-**See also:** [StringPadLeft](../../string-operations/StringPadLeft/)
+**See also:** [StringPadLeft](../../string-operations/StringPadLeft/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringpad.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringpad.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

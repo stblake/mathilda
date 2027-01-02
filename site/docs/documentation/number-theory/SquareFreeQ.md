@@ -160,7 +160,7 @@ Modulus -> p (p prime) tests a univariate polynomial over GF(p) through gcd(f, f
 
 ## References
 
-**See also:** [Symbol](../../expression-information/Symbol/), [List](../../other-advanced/List/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/), [D](../../calculus/D/), [PolynomialGCD](../../algebra/PolynomialGCD/), [Rule](../../assignment-and-rules/Rule/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Symbol](../../expression-information/Symbol/), [List](../../lists-and-iteration/List/), [Automatic](../../expression-information/Automatic/), [Complex](../../arithmetic/Complex/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — squarefree numbers and their density `6/π²`.
 - Source: [`src/poly/squarefreeq.c`](https://github.com/stblake/mathilda/blob/main/src/poly/squarefreeq.c)

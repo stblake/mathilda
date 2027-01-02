@@ -164,7 +164,7 @@ dimension.
 
 ## References
 
-**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [Interpolation](../../functional-programming/Interpolation/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [Rational](../../arithmetic/Rational/), [NDSolve](../../numerical-calculus/NDSolve/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [InputForm](../../expression-information/InputForm/)
+**See also:** [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [Interpolation](../../functional-programming/Interpolation/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [List](../../lists-and-iteration/List/), [Integer](../../expression-information/Integer/), [Rational](../../arithmetic/Rational/), [NDSolve](../../numerical-calculus/NDSolve/)
 
 - C. de Boor, *A Practical Guide to Splines*, rev. ed. (Springer, 2001) — piecewise-polynomial interpolation on a grid.
 - Source: [`src/interp.c`](https://github.com/stblake/mathilda/blob/main/src/interp.c)

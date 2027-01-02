@@ -3,16 +3,12 @@ references:
   - "Manuel Bronstein, *Symbolic Integration I: Transcendental Functions*, 2nd ed. (Springer, 2005)."
 source: src/root.c
 ---
-**Algorithm.** `RootSum[Function[d], Function[body]]` denotes the sum of `body` over the roots of the squarefree polynomial `d`. It is a *held* symbolic head (`ATTR_HOLDALL`); `builtin_rootsum` does not expand the sum but tries one closed-form collapse via `rootsum_try_lagrange`. The recognised identity is the Hermite/Lagrange interpolation collapse
+**Algorithm.** `builtin_rootsum` brings both functions into slot form and tries three evaluations in turn; if none applies the call stays symbolic.
 
-```
-  Σ_i  a(α_i) / (d'(α_i) (x − α_i))  ==  a(x) / d(x)
-```
+- `rootsum_try_lagrange` recognises `a(r)/(d'(r) (x - r))` summed over the roots of a squarefree `d`, which is `a(x)/d(x)` by Lagrange interpolation. This is the form that appears when the logarithmic part of an integral is differentiated.
+- `rootsum_try_rational` handles any rational function of the root, for a squarefree polynomial of degree at most 12. It inverts the denominator modulo the polynomial, which leaves a polynomial in the root, and sums that with Newton's identities for the power sums of the roots.
+- `rootsum_try_numeric` applies when the polynomial or the function contains an inexact number: the roots come from `NRoots` at the precision of the input, and the values are added.
 
-valid for squarefree `d` with roots `α_i` and `deg(a) < deg(d)`. This is exactly the form produced by differentiating the log part of a rational integral (`D[RootSum[Function[d], Log[x−#]/d'(#)&], x]`).
+**Data structures.** Two pure functions. `root_make_rootsum`, called by the rational integrator (`src/intrat.c`), builds them in the form with `#1`. A small table remembers pairs for which the rational method does not apply, so that repeated evaluation is cheap.
 
-The collapse works in `Slot[1]` form: it scans the body for a literal `Plus[x, Times[-1, Slot[1]]]` factor to identify the external variable `x` (`find_x_minus_slot1`), computes `d'` as `D[d, Slot[1]]`, reconstructs `a(#) = body · (x−#) · d'(#)` and simplifies it with `Cancel[Together[...]]` (`simplify_rational`). If the simplified `a` still contains `x` the body did not fit the shape and it bails (`NULL`). Otherwise it substitutes `Slot[1] -> x` in both `a` and `d` (`subst_slot1`) and returns `Together[a(x)/d(x)]`.
-
-**Construction.** `root_make_rootsum` (called from the rational-integration log part, `src/intrat.c`) canonicalises the bound variable into the 1-arg `Function[...Slot[1]...]` form via `substitute_bvar_with_slot`, avoiding leaked context-qualified symbols. D over `RootSum` threads through the body in `src/deriv.c`.
-
-**Limits.** Only the single Lagrange shape is recognised; any other `RootSum` (including numeric expansion over actual roots) is left unevaluated.
+**Complexity / limits.** The roots are never computed in the exact methods. Derivatives are handled by `src/deriv.c`, which differentiates the body. Attribute: `Protected`.

@@ -192,7 +192,7 @@ Memory ------ The core algorithm allocates / clears its own mpz_t scratch. The c
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/rationalize.c`](https://github.com/stblake/mathilda/blob/main/src/rationalize.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

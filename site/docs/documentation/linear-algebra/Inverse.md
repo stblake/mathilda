@@ -37,7 +37,7 @@ An unknown method name emits Inverse::method and leaves the call unevaluated.  M
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (8)
+### Basic examples (10)
 
 ```mathematica
 In[1]:= Inverse[{{1.4,2},{3,-6.7}}]
@@ -63,11 +63,7 @@ Out[7]= True
 
 In[8]:= a = {{1,1,1},{6,9,7},{8,1,9}}; b = {{0,3,9},{7,9,7},{4,4,1}}; Inverse[a . b] == Inverse[b] . Inverse[a]
 Out[8]= True
-```
 
-### Options (2)
-
-```mathematica
 In[9]:= Inverse[{{1, 2}, {3, 4}}, Method -> "CofactorExpansion"]
 Out[9]= {{-2, 1}, {3/2, -1/2}}
 
@@ -216,7 +212,7 @@ Inexact (`Real`/MPFR) matrices are routed through the standard `common_scan_inex
 
 ## References
 
-**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [RowReduce](../../linear-algebra/RowReduce/), [NullSpace](../../linear-algebra/NullSpace/), [LinearSolve](../../linear-algebra/LinearSolve/), [MatrixRank](../../linear-algebra/MatrixRank/), [Det](../../linear-algebra/Det/), [Together](../../algebra/Together/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
+**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [RowReduce](../../linear-algebra/RowReduce/), [NullSpace](../../linear-algebra/NullSpace/), [LinearSolve](../../linear-algebra/LinearSolve/), [MatrixRank](../../linear-algebra/MatrixRank/), [Protected](../../expression-information/Protected/), [Det](../../linear-algebra/Det/), [Together](../../algebra/Together/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — Gauss-Jordan elimination and matrix inversion.
 - Erwin H. Bareiss, "Sylvester's Identity and Multistep Integer-Preserving Gaussian Elimination", Mathematics of Computation 22 (1968).

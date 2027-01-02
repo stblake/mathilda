@@ -118,7 +118,7 @@ packed/NDArray or `Compile[]` path. `Protected`.
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
+**See also:** [Protected](../../expression-information/Protected/), [Sort](../../data-structures/Sort/), [All](../../expression-information/All/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
 
 - D. Cox, J. Little and D. O'Shea, *Ideals, Varieties, and Algorithms*, 4th ed. (Springer, 2015), ch. 2 — monomial orderings.
 - Source: [`src/poly/monomials.c`](https://github.com/stblake/mathilda/blob/main/src/poly/monomials.c)

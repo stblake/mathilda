@@ -9,11 +9,11 @@
 
 gives {{position, value}, ...} for the peaks of list that survive Gaussian blurring (scale space). FindPeaks\[list, sigma, s, t\] blurs at scale sigma (default 2/3), keeps peaks of sharpness (minus the second difference) at least s and of value at least t. A plateau reports its midpoint; the ends count (reflected). For scipy.signal.find\_peaks and its selection options (Height, Threshold, Distance, Prominence, Width, PlateauSize) see SignalPeaks.
 
-## Examples (10)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (10)
+### Applications (11)
 
 A short signal with four local maxima, one of them a plateau
 
@@ -84,6 +84,13 @@ In[10]:= FindPeaks[NDArray[N[d]]]
 Out[10]= {{2, 2.0}, {4, 3.0}, {7, 7.0}, {21/2, 2.0}}
 ```
 
+The two options at their defaults; only these values describe what is computed
+
+```mathematica
+In[11]:= FindPeaks[d, 0, Padding -> "Reflected", InterpolationOrder -> 1]
+Out[11]= {{2, 2}, {4, 3}, {7, 7}, {21/2, 2}}
+```
+
 ## Implementation notes
 
 **Algorithm.** `builtin_find_peaks` (`fp_common`) parses `sigma` (default 2/3), `s` or `{s, sigma_s}` and `t` or `{t, sigma_t}` (`parse_fp_args`, `num_or_pair`), ingests the data with `sig_buf_ingest`, and runs the scale-space engine of `peaks.c`: `local_maxima` lists every local maximum of the data (a plateau as a run, ends reflected so the first and last samples can qualify). The data are then blurred up to the largest scale needed (`sigma`, and the measurement scales `sigma_s`, `sigma_t`) in `48 sigma_max + 16` uniform steps in `sigma`, landing exactly on the measurement scales. Each step convolves with Lindeberg's discrete Gaussian `T(n; dt) = Exp[-dt] BesselI[n, dt]` for the increment `dt = sigma_i^2 - sigma_{i-1}^2` (`dgauss`, the Bessel values by Miller's backward recurrence, normalised to sum 1), with reflected ends (`conv_reflect`); the semigroup property makes the composed steps equal one blur. While the scale is at most `sigma` each surviving peak hill-climbs (`climb`) to the local maximum of the blurred data; two peaks reaching the same maximum leave the one whose starting position is nearer. The sharpness, minus the second difference, is recorded at `sigma_s` (at scale 0 a plateau uses its outer neighbours) and the blurred value at `sigma_t`; survivors with sharpness `>= s` and value `>= t` are kept. Each survivor is reported by its plateau in the unblurred data: position `(lo + hi)/2 + 1` (an exact half-integer when needed) and the data's own element at `lo`, so exact input keeps exact values.
@@ -114,3 +121,10 @@ Out[10]= {{2, 2.0}, {4, 3.0}, {7, 7.0}, {21/2, 2.0}}
 - At `sigma = 0` everything is exact. At `sigma > 0` positions are tracked on the sample grid, so a sharpness cut close to its threshold is good to about 1%.
 - Plain, packed and `NDArray` inputs agree. The `{{position, value}, ...}` answer mixes exact positions with data values, so `FindPeaks` is exempt from `Compile[]`; the indicator form `PeakDetect` compiles.
 - See also: `PeakDetect`, `SignalPeaks`, `PeakProminences`, `PeakWidths`.
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Padding` | `"Reflected"` | The extension of the data past its ends. The data are always reflected about the first and last samples. Other values are accepted but have no effect. |
+| `InterpolationOrder` | `1` | Accepted for compatibility. Positions are always sample positions, or the midpoint of a plateau, so the value has no effect. |

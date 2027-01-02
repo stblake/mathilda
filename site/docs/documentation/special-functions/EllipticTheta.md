@@ -132,7 +132,7 @@ Attributes: Listable, NHoldFirst, NumericFunction, Protected.
 
 ## References
 
-**See also:** [EllipticThetaPrime](../../special-functions/EllipticThetaPrime/), [Cos](../../elementary-functions/Cos/), [NDArray](../../linear-algebra/NDArray/), [Pi](../../mathematical-constants/Pi/), [Real](../../other-advanced/Real/), [Derivative](../../calculus/Derivative/)
+**See also:** [EllipticThetaPrime](../../special-functions/EllipticThetaPrime/), [Cos](../../elementary-functions/Cos/), [NDArray](../../linear-algebra/NDArray/), [Pi](../../mathematical-constants/Pi/), [Real](../../expression-information/Real/), [Derivative](../../calculus/Derivative/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - NIST Digital Library of Mathematical Functions, §20.2 (Jacobi theta functions).
 - Source: [`src/special_functions/elliptic_theta.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/elliptic_theta.c)
@@ -140,6 +140,7 @@ Attributes: Listable, NHoldFirst, NumericFunction, Protected.
 - Tests: [`tests/test_alg_curves_riemann.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_riemann.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_elliptic_theta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic_theta.c)
+- Tests: [`tests/test_sum.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sum.c)
 
 ## Notes & additional examples
 

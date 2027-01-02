@@ -336,7 +336,7 @@ Out[16]= {14, 14}
 
 ## References
 
-**See also:** [TimeConstrained](../../time-and-date/TimeConstrained/), [ToNumberField](../../algebra/ToNumberField/)
+**See also:** [Protected](../../expression-information/Protected/), [TimeConstrained](../../time-and-date/TimeConstrained/), [ToNumberField](../../algebra/ToNumberField/)
 
 - M. van Hoeij, An algorithm for computing an integral basis in an algebraic function field, J. Symbolic Comput. 18(4) (1994) 353-363.
 - D. Duval, Rational Puiseux expansions, Compositio Math. 70(2) (1989) 119-154.

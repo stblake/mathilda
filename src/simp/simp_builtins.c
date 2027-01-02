@@ -3666,6 +3666,12 @@ static Expr* builtin_simplify_core(Expr* res) {
         opt_complexity->data.symbol.name == SYM_Automatic) {
         opt_complexity = NULL;
     }
+    /* Likewise Assumptions -> Automatic: the default, $Assumptions. */
+    if (opt_assumptions &&
+        opt_assumptions->type == EXPR_SYMBOL &&
+        opt_assumptions->data.symbol.name == SYM_Automatic) {
+        opt_assumptions = NULL;
+    }
 
     /* Compute the effective assumption expression.
      *   - With Assumptions->X, X overrides the $Assumptions default.

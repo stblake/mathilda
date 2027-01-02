@@ -113,7 +113,7 @@ is left unevaluated:
 
 ## References
 
-**See also:** [FromDigits](../../arithmetic/FromDigits/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [FromDigits](../../arithmetic/FromDigits/)
 
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

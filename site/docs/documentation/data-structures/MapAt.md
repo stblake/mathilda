@@ -96,14 +96,14 @@ array and overwrites only the targeted slot, then rebuilds with
 
 ## References
 
-**See also:** [Position](../../data-structures/Position/), [Span](../../structural-manipulation/Span/), [List](../../other-advanced/List/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/)
+**See also:** [Position](../../data-structures/Position/), [All](../../expression-information/All/), [Span](../../structural-manipulation/Span/), [List](../../lists-and-iteration/List/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_forms.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_forms.c)
 - Tests: [`tests/test_association.c`](https://github.com/stblake/mathilda/blob/main/tests/test_association.c)
 - Tests: [`tests/test_audit_functional_programming.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_functional_programming.c)
-- Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
+- Tests: [`tests/test_bronstein_witness.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_witness.c)
 
 ## Notes & additional examples
 

@@ -89,7 +89,7 @@ cutoff at `2^-(bits+32)`.
 
 ## References
 
-**See also:** [GoldenAngle](../../mathematical-constants/GoldenAngle/), [Glaisher](../../mathematical-constants/Glaisher/)
+**See also:** [Protected](../../expression-information/Protected/), [True](../../control-flow/True/), [GoldenAngle](../../mathematical-constants/GoldenAngle/), [Glaisher](../../mathematical-constants/Glaisher/)
 
 - D. H. Bailey, J. M. Borwein and R. E. Crandall, *On the Khintchine constant*, Math. Comp. **66** (1997) 417-431.
 - S. R. Finch, *Mathematical Constants* (Cambridge Univ. Press, 2003), §1.8.

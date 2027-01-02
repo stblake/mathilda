@@ -146,8 +146,15 @@ The Hermite polynomials satisfy  y'' - 2x y' + 2n y = 0  and are orthogonal on
                                    substituting into the polynomial (whose
                                    cancellation ruins accuracy for large n,
                                    e.g. HermiteH[100, N[5,16]]).
+  large order (|n| >= 10^4 non-integer, or an integer past the
+  recurrence's cap), some inexact argument
+                               ->  Overflow[] / Underflow[] when the envelope
+                                   (n/2)(log 2|n| - 1) is past MPFR's range,
+                                   else arb (hermite_large_order).
   non-integer / complex / negative order, some inexact argument
-                               ->  H_n(z) = 2^n Sqrt[Pi] (
+                               ->  arb's acb_hypgeom_hermite_h under a
+                                   precision ladder (with FLINT), else
+                                   H_n(z) = 2^n Sqrt[Pi] (
                                        1F1(-n/2; 1/2; z^2) / Gamma[(1-n)/2]
                                      - 2z 1F1((1-n)/2; 3/2; z^2) / Gamma[-n/2]),
                                    built as an expression over
@@ -178,7 +185,7 @@ Deferred (left symbolic): negative-integer order with an exact argument (no Erfc
 
 ## References
 
-**See also:** [HypergeometricU](../../special-functions/HypergeometricU/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Piecewise](../../control-flow/Piecewise/)
+**See also:** [HypergeometricU](../../special-functions/HypergeometricU/), [NumericFunction](../../expression-information/NumericFunction/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Piecewise](../../control-flow/Piecewise/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - DLMF §18 — classical orthogonal polynomials (§18.9 recurrence, §18.3 orthogonality); §13.2 for the Kummer-function form of H_ν.
 - Source: [`src/special_functions/hermite_h.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/hermite_h.c)

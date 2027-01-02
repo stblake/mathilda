@@ -84,7 +84,7 @@ Out[9]= {HoldAll, Protected}
 
 ## References
 
-**See also:** [Abort](../../control-flow/Abort/), [CheckAbort](../../control-flow/CheckAbort/), [Throw](../../control-flow/Throw/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Map](../../data-structures/Map/), [Table](../../lists-and-iteration/Table/), [Block](../../scoping-constructs/Block/), [Module](../../scoping-constructs/Module/)
+**See also:** [Abort](../../control-flow/Abort/), [CheckAbort](../../control-flow/CheckAbort/), [$Aborted](../../control-flow/$Aborted/), [Throw](../../control-flow/Throw/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Map](../../data-structures/Map/), [Table](../../lists-and-iteration/Table/), [Block](../../scoping-constructs/Block/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

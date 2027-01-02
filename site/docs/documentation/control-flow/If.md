@@ -66,7 +66,7 @@ Out[6]= prime
 
 ## References
 
-**See also:** [HoldRest](../../other-advanced/HoldRest/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [HoldRest](../../expression-information/HoldRest/), [Null](../../control-flow/Null/)
 
 - Source: [`src/cond.c`](https://github.com/stblake/mathilda/blob/main/src/cond.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

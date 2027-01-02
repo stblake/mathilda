@@ -173,7 +173,7 @@ The integer-b and connection regimes decline when cancellation amplifies roundin
 
 ## References
 
-**See also:** [Hypergeometric1F1](../../special-functions/Hypergeometric1F1/), [WhittakerM](../../special-functions/WhittakerM/), [WhittakerW](../../special-functions/WhittakerW/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [LerchPhi](../../special-functions/LerchPhi/), [FunctionExpand](../../special-functions/FunctionExpand/)
+**See also:** [Hypergeometric1F1](../../special-functions/Hypergeometric1F1/), [Infinity](../../mathematical-constants/Infinity/), [WhittakerM](../../special-functions/WhittakerM/), [WhittakerW](../../special-functions/WhittakerW/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [LerchPhi](../../special-functions/LerchPhi/), [FunctionExpand](../../special-functions/FunctionExpand/), [Listable](../../expression-information/Listable/)
 
 - DLMF §13.2 — the Kummer and Tricomi functions; §13.2.9 — U at integer b (the logarithmic case); §13.2.42 — the connection between U and 1F1.
 - DLMF §13.4.4 — the integral representation U = (1/Γ(a)) ∫₀^∞ e^(−zt) t^(a−1) (1+t)^(b−a−1) dt; §13.7 — the asymptotic expansion; §13.3.22 — the z-derivative.

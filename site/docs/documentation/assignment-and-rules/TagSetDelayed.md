@@ -113,7 +113,7 @@ Out[10]= failed
 
 ## References
 
-**See also:** [TagSet](../../assignment-and-rules/TagSet/), [TagUnset](../../assignment-and-rules/TagUnset/), [HoldPattern](../../pattern-matching/HoldPattern/), [HoldAll](../../expression-information/HoldAll/), [SubValues](../../expression-information/SubValues/), [Definition](../../expression-information/Definition/), [Set](../../assignment-and-rules/Set/), [SetDelayed](../../assignment-and-rules/SetDelayed/)
+**See also:** [TagSet](../../assignment-and-rules/TagSet/), [TagUnset](../../assignment-and-rules/TagUnset/), [HoldPattern](../../pattern-matching/HoldPattern/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [SubValues](../../expression-information/SubValues/), [Definition](../../expression-information/Definition/)
 
 - D. Withoff, *Mathematica Internals* (Wolfram Research technical report, 1992), §3.1 (evaluation order: upvalues before downvalues).
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)

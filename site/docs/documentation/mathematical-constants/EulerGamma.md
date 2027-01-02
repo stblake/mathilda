@@ -88,6 +88,8 @@ on demand by `N`.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [True](../../control-flow/True/)
+
 - S. R. Finch, *Mathematical Constants* (Cambridge Univ. Press, 2003), §1.5.
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)
 - Specification: [`docs/spec/builtins/mathematical-constants.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/mathematical-constants.md)

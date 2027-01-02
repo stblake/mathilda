@@ -261,12 +261,12 @@ Out[3]= 0.422981 + 3.14159*I
 ```
 
 The two are linked through their derivatives. Differentiating the sine integral
-produces the cardinal sine `Sinc[z] = Sin[z]/z` (with the removable singularity
-filled in as `Sinc[0] = 1`), while the cosine integral differentiates to `Cos[z]/z`:
+produces the cardinal sine `Sin[z]/z` (`Sinc[z]` is the same function with the
+removable singularity filled in, `Sinc[0] = 1`), while the cosine integral differentiates to `Cos[z]/z`:
 
 ```mathematica
 In[1]:= D[SinIntegral[x], x]
-Out[1]= Sinc[x]
+Out[1]= Sin[x]/x
 
 In[2]:= D[CosIntegral[x], x]
 Out[2]= Cos[x]/x

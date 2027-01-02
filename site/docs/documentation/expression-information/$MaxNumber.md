@@ -16,7 +16,7 @@ With USE\_MPFR builds, this is the largest finite value at machine precision und
 
 </details>
 
-## Examples (6)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -40,31 +40,62 @@ In[4]:= MachineNumberQ[$MaxNumber]
 Out[4]= False
 ```
 
-### Applications (2)
+### Applications (5)
 
-A Real; its literal value is build-dependent
+The largest number Mathilda can represent
 
 ```mathematica
-In[5]:= Head[$MaxNumber]
-Out[5]= Real
+In[5]:= $MaxNumber
+Out[5]= 2.09858*^323228496
 ```
 
-Never smaller than the machine maximum
+Far beyond the machine range
 
 ```mathematica
-In[6]:= $MaxNumber >= $MaxMachineNumber
+In[6]:= $MaxNumber > $MaxMachineNumber
 Out[6]= True
+```
+
+An approximate number
+
+```mathematica
+In[7]:= Head[$MaxNumber]
+Out[7]= Real
+```
+
+Its number of decimal digits before the point
+
+```mathematica
+In[8]:= Log[10, $MaxNumber]
+Out[8]= 3.23228*^8
+```
+
+Too large for a machine number, but far inside this range
+
+```mathematica
+In[9]:= N[10^400] < $MaxNumber
+Out[9]= True
 ```
 
 ## Implementation notes
 
-A Protected OwnValue registered in `system_constants_init` (`src/core.c`). In a `USE_MPFR` build it is the largest finite value at machine precision (`DBL_MANT_DIG` bits), computed by `mpfr_set_inf` then `mpfr_nextbelow` and stored via `expr_new_mpfr_move`; without MPFR it collapses to `expr_new_real(DBL_MAX)`.
+**What it is.** A read-only constant computed at startup by `system_constants_init` in
+`src/core.c`. With MPFR the code creates a 53-bit number, sets it to positive infinity with
+`mpfr_set_inf` and steps down once with `mpfr_nextbelow`. The result is the largest finite
+value at MPFR's current maximum exponent. It is stored with `expr_new_mpfr_move` as an
+arbitrary-precision number.
+
+**Without MPFR.** There is no wider type, so the constant is `DBL_MAX`, the same as
+`$MaxMachineNumber`.
+
+**Attributes.** `register_system_constant` adds the OwnValue and sets `Protected`. Because
+the exponent range is read from MPFR, the value can differ between builds.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [$MachinePrecision](../../expression-information/$MachinePrecision/), [$MachineEpsilon](../../expression-information/$MachineEpsilon/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxMachineNumber](../../expression-information/$MaxMachineNumber/), [$MinNumber](../../expression-information/$MinNumber/), [Precision](../../arithmetic/Precision/), [Gamma](../../special-functions/Gamma/), [NumericQ](../../expression-information/NumericQ/)
+**See also:** [$MachinePrecision](../../expression-information/$MachinePrecision/), [$MachineEpsilon](../../expression-information/$MachineEpsilon/), [$MinMachineNumber](../../expression-information/$MinMachineNumber/), [$MaxMachineNumber](../../expression-information/$MaxMachineNumber/), [$MinNumber](../../expression-information/$MinNumber/), [Protected](../../expression-information/Protected/), [Precision](../../arithmetic/Precision/), [MachinePrecision](../../mathematical-constants/MachinePrecision/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -73,12 +104,10 @@ A Protected OwnValue registered in `system_constants_init` (`src/core.c`). In a 
 
 ### Notes
 
-`$MaxNumber` is a read-only Protected OwnValue: the largest finite number Mathilda can
-represent. In a `USE_MPFR` build it is the largest finite value at machine precision
-(`DBL_MANT_DIG` bits) with MPFR's enormous exponent range — computed by `mpfr_set_inf`
-then `mpfr_nextbelow` — so it is astronomically larger than `$MaxMachineNumber`. Without
-MPFR there is no arbitrary-precision representation and it collapses onto `DBL_MAX`,
-equal to `$MaxMachineNumber`.
+`$MaxNumber` is the largest finite number that the arbitrary-precision type can hold at
+machine precision. Numbers between `$MaxMachineNumber` and `$MaxNumber` are
+arbitrary-precision numbers. A computation that passes even `$MaxNumber` gives `Overflow[]`
+with the message `General::ovfl`.
 
-Because the literal value therefore depends on whether MPFR was linked, the examples above
-are structural; `$MaxNumber >= $MaxMachineNumber` holds in either build.
+Exact integers are not limited by it; their size is bounded by memory. In a build without
+MPFR, `$MaxNumber` equals `$MaxMachineNumber`.

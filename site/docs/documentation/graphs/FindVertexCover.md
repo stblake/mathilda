@@ -97,7 +97,7 @@ Out[10]= 6
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [FindIndependentVertexSet](../../graphs/FindIndependentVertexSet/), [FindClique](../../graphs/FindClique/), [FindKClique](../../graphs/FindKClique/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [VertexList](../../graphs/VertexList/), [Protected](../../expression-information/Protected/), [FindIndependentVertexSet](../../graphs/FindIndependentVertexSet/), [FindClique](../../graphs/FindClique/), [FindKClique](../../graphs/FindKClique/), [TimeConstrained](../../time-and-date/TimeConstrained/), [$Aborted](../../control-flow/$Aborted/)
 
 - F. V. Fomin, F. Grandoni and D. Kratsch, *A measure and conquer approach for the analysis of exact algorithms*, J. ACM **56**(5) (2009) Art. 25.
 - Source: [`src/graph/galg_mis.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_mis.c)

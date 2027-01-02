@@ -86,7 +86,7 @@ Out[11]= "1cd2gh"
 
 ## References
 
-**See also:** [StringPosition](../../string-operations/StringPosition/)
+**See also:** [StringPosition](../../string-operations/StringPosition/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringreplacepart.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringreplacepart.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

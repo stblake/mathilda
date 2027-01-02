@@ -17,7 +17,7 @@ removes several attributes at a time.
 
 removes attributes from several symbols at a time.
 
-## Examples (16)
+## Examples (20)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -54,33 +54,80 @@ In[12]:= Attributes[g]
 Out[12]= {}
 ```
 
-### Applications (4)
+### Applications (8)
 
-Give g an attribute to remove
+A head with two attributes
 
 ```mathematica
-In[13]:= SetAttributes[g, Orderless]
+In[13]:= SetAttributes[g, {Orderless, Flat}]; g[3, g[1, 2]]
+Out[13]= g[1, 2, 3]
 ```
 
+Remove one of them
+
 ```mathematica
-In[14]:= Attributes[g]
-Out[14]= {Orderless}
+In[14]:= ClearAttributes[g, Orderless]; Attributes[g]
+Out[14]= {Flat}
 ```
 
-Now take it away
+Still flattened, no longer sorted
 
 ```mathematica
-In[15]:= ClearAttributes[g, Orderless]
+In[15]:= g[3, g[1, 2]]
+Out[15]= g[3, 1, 2]
 ```
 
+A list; removing an attribute that is not set does nothing
+
 ```mathematica
-In[16]:= Attributes[g]
+In[16]:= ClearAttributes[g, {Flat, Listable}]; Attributes[g]
 Out[16]= {}
+```
+
+Several symbols
+
+```mathematica
+In[17]:= SetAttributes[{p, q}, HoldAll]; ClearAttributes[{p, q}, HoldAll]; {p[1 + 1], q[2 + 2]}
+Out[17]= {p[2], q[4]}
+```
+
+HoldAll is one attribute, so HoldFirst alone stays
+
+```mathematica
+In[18]:= SetAttributes[h, HoldFirst]; ClearAttributes[h, HoldAll]; Attributes[h]
+Out[18]= {HoldFirst}
+```
+
+The same as Unprotect
+
+```mathematica
+In[19]:= k[x_] := x^2; Protect[k]; ClearAttributes[k, Protected]; k[x_] := x^3; k[2]
+Out[19]= 8
+```
+
+The symbol can be given by its name
+
+```mathematica
+In[20]:= SetAttributes["r", Listable]; ClearAttributes["r", Listable]; r[{1, 2}]
+Out[20]= r[{1, 2}]
 ```
 
 ## Implementation notes
 
-`builtin_clear_attributes` (`src/attr.c`) clears the bitflags named in its second argument from the target symbol(s) via `clear_attributes_for_symbol`. The first argument may be one symbol/string or a `List` of them; it returns `Null`. `ClearAttributes` carries `ATTR_HOLDFIRST` so the symbol is not evaluated first.
+**Algorithm.** `builtin_clear_attributes` uses the same driver as `SetAttributes`,
+`attr_set_or_clear`: all targets and all attribute names are checked before anything changes.
+`clear_attributes_for_symbol` looks the symbol up without creating it, refuses a `Locked` one
+with `Attributes::locked`, and calls `remove_single_attribute` for each name.
+
+`HoldAll` and `NHoldAll` are stored as two bits each but count as one attribute. Clearing
+`HoldAll` needs both bits to be present, and clearing `HoldFirst` from a symbol that has
+`HoldAll` changes nothing.
+
+**Data structures.** Bits in the attribute field of the symbol's `SymbolDef`. Each real change
+moves the rule epoch forward, which discards cached evaluations.
+
+**Complexity / limits.** Proportional to the number of symbols times the number of attributes.
+Unknown names give `ClearAttributes::attnf`. Attributes: `HoldFirst`, `Protected`.
 
 - `HoldFirst`, `Protected`.
 - `ClearAttributes` modifies `Attributes[s]`.
@@ -90,23 +137,20 @@ Out[16]= {}
 
 ## References
 
-**See also:** [HoldFirst](../../other-advanced/HoldFirst/)
+**See also:** [HoldFirst](../../expression-information/HoldFirst/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/attr.c`](https://github.com/stblake/mathilda/blob/main/src/attr.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
 - Tests: [`tests/test_core.c`](https://github.com/stblake/mathilda/blob/main/tests/test_core.c)
-- Tests: [`tests/test_eval_fused.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_fused.c)
+- Tests: [`tests/test_deriv.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv.c)
 
 ## Notes & additional examples
 
 ### Notes
 
-`ClearAttributes[sym, attr]` removes the named attribute bitflags from `sym`; the second
-argument may be a single attribute or a list of them, and the first may be one symbol or a
-list of symbols. It returns `Null`, so the two `Attributes[g]` queries above show the
-before and after.
-
-`ClearAttributes` holds its first argument (`HoldFirst`), so the symbol is cleared rather
-than its value. It is the inverse of `SetAttributes`.
+`ClearAttributes[s, attr]` removes attributes from `s` and returns `Null`. Values are not
+affected; `ClearAll[s]` removes values and attributes together. Removing an attribute does not
+undo its past effect: expressions that were already sorted or flattened stay as they are. The
+attributes of a `Locked` symbol cannot be removed, and that includes `Locked` itself.

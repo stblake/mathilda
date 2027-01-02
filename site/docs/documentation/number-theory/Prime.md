@@ -107,7 +107,7 @@ exceed that bound, the call is left unevaluated.
 
 ## References
 
-**See also:** [PrimePi](../../number-theory/PrimePi/), [NextPrime](../../number-theory/NextPrime/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [PrimePi](../../number-theory/PrimePi/), [NextPrime](../../number-theory/NextPrime/)
 
 - M. Cipolla, "La determinazione assintotica dell'n-esimo numero primo", Rend. Accad. Sci. Fis. Mat. Napoli 8 (1902), 132–166.
 - Source: [`src/numbertheory/prime.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/prime.c)

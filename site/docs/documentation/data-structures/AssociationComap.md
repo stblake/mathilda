@@ -9,7 +9,7 @@
 
 Gives \<|f1 -\> f1\[x\], f2 -\> f2\[x\], ...|\>.
 
-## Examples (3)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,7 +20,7 @@ In[1]:= AssociationComap[{Min, Max, Length}, {3, 1, 2}]
 Out[1]= <|Min -> 1, Max -> 3, Length -> 3|>
 ```
 
-### Applications (2)
+### Applications (10)
 
 ```mathematica
 In[2]:= AssociationComap[{f, g}, x]
@@ -32,6 +32,58 @@ Several summaries of one dataset, labelled by function
 ```mathematica
 In[3]:= AssociationComap[{Total, Max, Min}, {3, 1, 2}]
 Out[3]= <|Total -> 6, Max -> 3, Min -> 1|>
+```
+
+```mathematica
+In[4]:= AssociationComap[{Mean, Median, Variance}, {2, 3, 5, 7, 11}]
+Out[4]= <|Mean -> 28/5, Median -> 5, Variance -> 64/5|>
+```
+
+A small table of values, labelled by function
+
+```mathematica
+In[5]:= AssociationComap[{Sin, Cos, Tan}, Pi/3]
+Out[5]= <|Sin -> 1/2 Sqrt[3], Cos -> 1/2, Tan -> Sqrt[3]|>
+```
+
+The operator form
+
+```mathematica
+In[6]:= AssociationComap[{f, g}][x]
+Out[6]= <|f -> f[x], g -> g[x]|>
+```
+
+One record for each dataset
+
+```mathematica
+In[7]:= Map[AssociationComap[{Min, Max}], {{4, 8, 6}, {1, 9}}]
+Out[7]= {<|Min -> 4, Max -> 8|>, <|Min -> 1, Max -> 9|>}
+```
+
+A repeated function appears once
+
+```mathematica
+In[8]:= AssociationComap[{f, g, f}, x]
+Out[8]= <|f -> f[x], g -> g[x]|>
+```
+
+Pure functions are labelled by themselves
+
+```mathematica
+In[9]:= AssociationComap[{PrimeQ, OddQ, # > 10 &}, 13]
+Out[9]= <|PrimeQ -> True, OddQ -> True, (#1 > 10 &) -> True|>
+```
+
+The other way round: one function, several arguments
+
+```mathematica
+In[10]:= AssociationMap[f, {x, y}]
+Out[10]= <|x -> f[x], y -> f[y]|>
+```
+
+```mathematica
+In[11]:= AssociationComap[{}, x]
+Out[11]= <||>
 ```
 
 ## Implementation notes

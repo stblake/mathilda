@@ -130,6 +130,8 @@ boxed `List`. `ATTR_PROTECTED`.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [MachinePrecision](../../mathematical-constants/MachinePrecision/)
+
 - Source: [`src/vectors.c`](https://github.com/stblake/mathilda/blob/main/src/vectors.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)

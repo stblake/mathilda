@@ -83,7 +83,7 @@ reasoning is done at this layer; `LogicalExpand` and `Reduce` rewrite
 
 ## References
 
-**See also:** [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Reduce](../../solutions-of-equations/Reduce/)
+**See also:** [Protected](../../expression-information/Protected/), [True](../../control-flow/True/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Reduce](../../solutions-of-equations/Reduce/)
 
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

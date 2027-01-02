@@ -105,7 +105,7 @@ as in Mathematica.
 
 ## References
 
-**See also:** [EdgeWeight](../../graphs/EdgeWeight/), [IsomorphicGraphQ](../../graphs/IsomorphicGraphQ/)
+**See also:** [Protected](../../expression-information/Protected/), [EdgeWeight](../../graphs/EdgeWeight/), [IsomorphicGraphQ](../../graphs/IsomorphicGraphQ/)
 
 - B. D. McKay and A. Piperno, *Practical graph isomorphism, II*, J. Symbolic Comput. **60** (2014) 94-112.
 - B. Weisfeiler and A. Leman, *The reduction of a graph to canonical form and the algebra which appears therein*, Nauchno-Techn. Inform. Ser. 2, **9** (1968) 12-16.

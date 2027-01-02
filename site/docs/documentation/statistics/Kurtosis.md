@@ -92,7 +92,7 @@ auto-compilation.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [List](../../lists-and-iteration/List/)
 
 - M. G. Kendall, A. Stuart and J. K. Ord, *The Advanced Theory of Statistics*, Vol. 1 (Griffin, 1987), §3.31 (the standardized fourth moment).
 - Source: [`src/stats/kurtosis.c`](https://github.com/stblake/mathilda/blob/main/src/stats/kurtosis.c)

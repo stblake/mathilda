@@ -390,7 +390,7 @@ Crucially, `together_recursive` never expands `Power[Plus[...], n]` — `extract
 
 ## References
 
-**See also:** [Cancel](../../algebra/Cancel/), [Apart](../../algebra/Apart/), [PolynomialGCD](../../algebra/PolynomialGCD/), [PolynomialLCM](../../algebra/PolynomialLCM/), [Factor](../../algebra/Factor/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [FactorSquareFree](../../algebra/FactorSquareFree/)
+**See also:** [Cancel](../../algebra/Cancel/), [Apart](../../algebra/Apart/), [PolynomialGCD](../../algebra/PolynomialGCD/), [PolynomialLCM](../../algebra/PolynomialLCM/), [Factor](../../algebra/Factor/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [I](../../mathematical-constants/I/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on rational function arithmetic and common denominators.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on polynomial GCDs used in cancellation.

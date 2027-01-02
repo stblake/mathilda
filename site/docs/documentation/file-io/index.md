@@ -1,27 +1,45 @@
 # File I/O
 
-52 built-in function(s) in this category.
+86 built-in function(s) in this category.
 
+- [`$AddOnsDirectory`]($AddOnsDirectory.md) — $AddOnsDirectory  _(Experimental)_
+- [`$AllowInternet`]($AllowInternet.md) — $AllowInternet  _(Stable)_
 - [`$BaseDirectory`]($BaseDirectory.md) — $BaseDirectory  _(Stable)_
+- [`$BasePacletsDirectory`]($BasePacletsDirectory.md) — $BasePacletsDirectory  _(Experimental)_
+- [`$CacheBaseDirectory`]($CacheBaseDirectory.md) — $CacheBaseDirectory  _(Experimental)_
 - [`$HomeDirectory`]($HomeDirectory.md) — $HomeDirectory  _(Experimental)_
+- [`$InitialDirectory`]($InitialDirectory.md) — $InitialDirectory  _(Experimental)_
 - [`$Input`]($Input.md) — $Input  _(Experimental)_
 - [`$InputFileName`]($InputFileName.md) — $InputFileName  _(Stable)_
 - [`$InstallationDirectory`]($InstallationDirectory.md) — $InstallationDirectory  _(Experimental)_
+- [`$LaunchDirectory`]($LaunchDirectory.md) — $LaunchDirectory  _(Experimental)_
 - [`$Path`]($Path.md) — $Path is the list of directories (strings) that Get and Needs search, in  _(Stable)_
 - [`$PathnameSeparator`]($PathnameSeparator.md) — $PathnameSeparator  _(Stable)_
 - [`$PreferencesDirectory`]($PreferencesDirectory.md) — $PreferencesDirectory  _(Experimental)_
+- [`$RootDirectory`]($RootDirectory.md) — $RootDirectory  _(Stable)_
 - [`$TemporaryDirectory`]($TemporaryDirectory.md) — $TemporaryDirectory  _(Experimental)_
+- [`$TopDirectory`]($TopDirectory.md) — $TopDirectory  _(Experimental)_
+- [`$UserAddOnsDirectory`]($UserAddOnsDirectory.md) — $UserAddOnsDirectory  _(Experimental)_
 - [`$UserBaseDirectory`]($UserBaseDirectory.md) — $UserBaseDirectory  _(Experimental)_
+- [`$UserBasePacletsDirectory`]($UserBasePacletsDirectory.md) — $UserBasePacletsDirectory  _(Experimental)_
 - [`$UserDocumentsDirectory`]($UserDocumentsDirectory.md) — $UserDocumentsDirectory  _(Experimental)_
 - [`AbsoluteFileName`](AbsoluteFileName.md) — AbsoluteFileName["name"]  _(Stable)_
+- [`BinaryDeserialize`](BinaryDeserialize.md) — BinaryDeserialize[bytes]  _(Stable)_
+- [`BinarySerialize`](BinarySerialize.md) — BinarySerialize[expr]  _(Stable)_
+- [`Byte`](Byte.md) — Byte  _(Stable)_
+- [`Character`](Character.md) — Character  _(Stable)_
 - [`Close`](Close.md) — Close[stream]  _(Stable)_
 - [`DeleteFile`](DeleteFile.md) — DeleteFile["file"]  _(Stable)_
 - [`Directory`](Directory.md) — Directory[]  _(Stable)_
 - [`DirectoryName`](DirectoryName.md) — DirectoryName["name"]  _(Stable)_
 - [`DirectoryQ`](DirectoryQ.md) — DirectoryQ["name"]  _(Stable)_
 - [`DirectoryStack`](DirectoryStack.md) — DirectoryStack[]  _(Stable)_
+- [`DumpSave`](DumpSave.md) — DumpSave["file.mx", symbol]  _(Stable)_
+- [`EndOfFile`](EndOfFile.md) — EndOfFile  _(Stable)_
 - [`Environment`](Environment.md) — Environment["var"]  _(Stable)_
 - [`Export`](Export.md) — Export["file", obj] writes obj to a file, choosing the format from the file extension; Export["file", obj, "FMT"] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. The text formats "Text" (the default for .txt: a string as its characters, a list one element per line, anything else in input form), "Lines" (one element per line) and "String" (the bytes exactly) write what Import reads back in the same format.  _(Stable)_
+- [`Expression`](Expression.md) — Expression  _(Stable)_
+- [`File`](File.md) — File["name"]  _(Stable)_
 - [`FileBaseName`](FileBaseName.md) — FileBaseName["file"]  _(Stable)_
 - [`FileExistsQ`](FileExistsQ.md) — FileExistsQ["name"]  _(Stable)_
 - [`FileExtension`](FileExtension.md) — FileExtension["file"]  _(Stable)_
@@ -34,17 +52,30 @@
 - [`FileType`](FileType.md) — FileType["name"]  _(Stable)_
 - [`Get`](Get.md) — Get["filename"]  _(Stable)_
 - [`Import`](Import.md) — Import["file"] reads a raster image file (PNG, JPEG, BMP, GIF, TGA, PSD, HDR, PNM) and returns an Image. Import["file", "Image"] is the same. Samples are scaled by 1/255 into the unit interval, so the result is a "Real" image whatever the file's bit depth, and the file's channel count is preserved -- grey stays 1 channel, RGBA keeps its alpha. Gives $Failed for a missing or malformed file.  _(Stable)_
+- [`ImportString`](ImportString.md) — ImportString["data", "format"] imports data in the given format from a string, as Import does from a file: "Text", "String", "Lines", "Words", "Table", "Package" (evaluates the string), "Image", "MTX", "HDF5" and the other formats and elements of Import.  _(Stable)_
+- [`InitializationValue`](InitializationValue.md) — InitializationValue[$name]  _(Stable)_
+- [`InputStream`](InputStream.md) — InputStream["name", n]  _(Stable)_
 - [`LoadModule`](LoadModule.md) — LoadModule["relpath"]  _(Stable)_
+- [`NullRecords`](NullRecords.md) — NullRecords  _(Experimental)_
+- [`NullWords`](NullWords.md) — NullWords  _(Experimental)_
+- [`Number`](Number.md) — Number  _(Stable)_
 - [`OpenAppend`](OpenAppend.md) — OpenAppend["file"]  _(Stable)_
 - [`OpenRead`](OpenRead.md) — OpenRead["file"]  _(Stable)_
 - [`OpenWrite`](OpenWrite.md) — OpenWrite["file"]  _(Stable)_
+- [`OutputStream`](OutputStream.md) — OutputStream["name", n]  _(Stable)_
 - [`ParentDirectory`](ParentDirectory.md) — ParentDirectory[]  _(Stable)_
+- [`ProcessDirectory`](ProcessDirectory.md) — ProcessDirectory  _(Experimental)_
+- [`ProcessEnvironment`](ProcessEnvironment.md) — ProcessEnvironment  _(Experimental)_
 - [`Put`](Put.md) — Put[expr, "filename"] or expr >> "filename"  _(Stable)_
 - [`PutAppend`](PutAppend.md) — PutAppend[expr, "filename"] or expr >>> "filename"  _(Stable)_
 - [`Read`](Read.md) — Read[stream]  _(Stable)_
 - [`ReadList`](ReadList.md) — ReadList["file"]  _(Stable)_
 - [`ReadString`](ReadString.md) — ReadString["file"]  _(Stable)_
+- [`Record`](Record.md) — Record  _(Stable)_
+- [`RecordSeparators`](RecordSeparators.md) — RecordSeparators  _(Experimental)_
 - [`ResetDirectory`](ResetDirectory.md) — ResetDirectory[]  _(Stable)_
+- [`Run`](Run.md) — Run["command"]  _(Stable)_
+- [`RunProcess`](RunProcess.md) — RunProcess["prog"]  _(Stable)_
 - [`SetDirectory`](SetDirectory.md) — SetDirectory["dir"]  _(Stable)_
 - [`SetStreamPosition`](SetStreamPosition.md) — SetStreamPosition[stream, n]  _(Stable)_
 - [`Skip`](Skip.md) — Skip[stream, type]  _(Stable)_
@@ -52,5 +83,8 @@
 - [`Streams`](Streams.md) — Streams[]  _(Stable)_
 - [`StringToStream`](StringToStream.md) — StringToStream["string"]  _(Stable)_
 - [`ToFileName`](ToFileName.md) — ToFileName[{"dir1", "dir2", ...}, "name"]  _(Stable)_
+- [`TokenWords`](TokenWords.md) — TokenWords  _(Experimental)_
+- [`Word`](Word.md) — Word  _(Experimental)_
+- [`WordSeparators`](WordSeparators.md) — WordSeparators  _(Experimental)_
 - [`Write`](Write.md) — Write[stream, expr1, expr2, ...]  _(Stable)_
 - [`WriteString`](WriteString.md) — WriteString[stream, str1, str2, ...]  _(Stable)_

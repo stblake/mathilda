@@ -88,7 +88,7 @@ degenerate `dim == 0` path; it carries no runtime cost.
 
 ## References
 
-**See also:** [StandardDeviation](../../data-structures/StandardDeviation/)
+**See also:** [Protected](../../expression-information/Protected/), [StandardDeviation](../../data-structures/StandardDeviation/)
 
 - Source: [`src/ml/pca.c`](https://github.com/stblake/mathilda/blob/main/src/ml/pca.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)

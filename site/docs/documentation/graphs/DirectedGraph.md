@@ -83,7 +83,7 @@ unevaluated.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/)
+**See also:** [VertexList](../../graphs/VertexList/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graph/gops_transform.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_transform.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

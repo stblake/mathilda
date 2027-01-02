@@ -161,7 +161,7 @@ The ND entry points ndla_matrixexp / ndla_matrixlog / ndla_matrixfunction (decla
 
 ## References
 
-**See also:** [MatrixExp](../../linear-algebra/MatrixExp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Sqrt](../../arithmetic/Sqrt/)
+**See also:** [MatrixExp](../../linear-algebra/MatrixExp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Protected](../../expression-information/Protected/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/)
 
 - P. I. Davies and N. J. Higham, A Schur–Parlett algorithm for computing matrix functions, *SIAM J. Matrix Anal. Appl.* 25 (2003) 464–485.
 - N. J. Higham, *Functions of Matrices: Theory and Computation* (SIAM, 2008).

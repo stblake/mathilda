@@ -74,7 +74,7 @@ to the same comparator that `Sort` uses.
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/), [List](../../other-advanced/List/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Sort](../../data-structures/Sort/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

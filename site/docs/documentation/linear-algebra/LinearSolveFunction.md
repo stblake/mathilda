@@ -130,6 +130,8 @@ Out[13]= True
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/linalg/linsolvefn.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/linsolvefn.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 

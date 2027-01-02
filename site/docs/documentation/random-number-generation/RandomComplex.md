@@ -154,14 +154,14 @@ Out[17]= RandomComplex[x]
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/), [MachinePrecision](../../mathematical-constants/MachinePrecision/)
 
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)
 - Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
 - Tests: [`tests/test_cholesky.c`](https://github.com/stblake/mathilda/blob/main/tests/test_cholesky.c)
+- Tests: [`tests/test_compiledfunction.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compiledfunction.c)
 - Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
-- Tests: [`tests/test_erf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_erf.c)
 
 ## Notes & additional examples
 

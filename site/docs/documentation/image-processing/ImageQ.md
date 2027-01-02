@@ -166,7 +166,7 @@ unevaluated, for every non-image — it is a total predicate.
 
 ## References
 
-**See also:** [Head](../../structural-manipulation/Head/), [Image](../../image-processing/Image/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Head](../../structural-manipulation/Head/), [Image](../../image-processing/Image/)
 
 - Source: [`src/image.c`](https://github.com/stblake/mathilda/blob/main/src/image.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

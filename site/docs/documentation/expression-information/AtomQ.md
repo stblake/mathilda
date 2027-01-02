@@ -9,7 +9,7 @@
 
 gives True if expr is an atomic object (Integer, Real, BigInt, Rational, Complex, Symbol, or String), and False if expr is a compound expression of the form head\[...\].
 
-## Examples (16)
+## Examples (18)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -66,59 +66,86 @@ In[10]:= MachineNumberQ[1 + 2 I]
 Out[10]= False
 ```
 
-### Applications (6)
+### Applications (8)
 
-Integers are atoms
+Numbers, symbols and strings are atoms
 
 ```mathematica
-In[11]:= AtomQ[5]
-Out[11]= True
+In[11]:= AtomQ /@ {5, 2.5, x, "text"}
+Out[11]= {True, True, True, True}
 ```
 
-So is a bare symbol
+A rational number is an atom although its full form is Rational[1, 2]
 
 ```mathematica
-In[12]:= AtomQ[x]
+In[12]:= AtomQ[1/2]
 Out[12]= True
 ```
 
-A Rational is treated as atomic
+So is a complex number
 
 ```mathematica
-In[13]:= AtomQ[1/2]
+In[13]:= AtomQ[3 + 4 I]
 Out[13]= True
 ```
 
-And so is a Complex
+A sum has parts
 
 ```mathematica
-In[14]:= AtomQ[3 + 4 I]
-Out[14]= True
+In[14]:= AtomQ[1 + x]
+Out[14]= False
 ```
 
-A Plus has parts, so it is not an atom
+An empty list is an expression with head List
 
 ```mathematica
-In[15]:= AtomQ[1 + x]
+In[15]:= AtomQ[{}]
 Out[15]= False
 ```
 
-A list is a List expression, not an atom
+An association is an atom
 
 ```mathematica
-In[16]:= AtomQ[{1, 2, 3}]
-Out[16]= False
+In[16]:= AtomQ[<|a -> 1|>]
+Out[16]= True
+```
+
+The stopping test of a recursive walk
+
+```mathematica
+In[17]:= leaves[e_] := If[AtomQ[e], {e}, Join @@ (leaves /@ List @@ e)]; leaves[a + b^2 Sin[c]]
+Out[17]= {a, b, 2, c}
+```
+
+As a pattern test
+
+```mathematica
+In[18]:= Cases[{1, x, f[x], "s", x + y}, _?AtomQ]
+Out[18]= {1, x, "s"}
 ```
 
 ## Implementation notes
 
-`builtin_atomq` (`src/core.c`) returns `True` for any non-`EXPR_FUNCTION` node (integers, reals, bigints, symbols, strings) and for the two function heads Mathilda treats as atomic, `Rational` and `Complex`; every other `EXPR_FUNCTION` yields `False`.
+**Algorithm.** `builtin_atomq` looks only at the type of its evaluated argument. Anything
+that is not stored as a function node (integer, big integer, machine or MPFR real, symbol,
+string) gives `True`. Three kinds of node need a rule of their own:
+
+- A packed list is one node in memory but stands for a `List`, so it gives `False`. A
+  visible `NDArray[...]` object is an atom.
+- A well-formed association gives `True` (`assoc_is_wellformed`).
+- `Rational[p, q]` and `Complex[a, b]` give `True` only if `core_is_number_node` accepts
+  them: two integers, or two explicit real numbers.
+
+Every other function node gives `False`.
+
+**Complexity / limits.** Constant time; the arguments of the expression are not visited. A
+call with zero or several arguments stays unevaluated. Attribute: `Protected`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [NumberQ](../../expression-information/NumberQ/), [IntegerQ](../../expression-information/IntegerQ/), [StringQ](../../expression-information/StringQ/), [MachineNumberQ](../../expression-information/MachineNumberQ/), [Complex](../../arithmetic/Complex/), [ExactNumberQ](../../other-advanced/ExactNumberQ/)
+**See also:** [NumberQ](../../expression-information/NumberQ/), [IntegerQ](../../expression-information/IntegerQ/), [StringQ](../../expression-information/StringQ/), [MachineNumberQ](../../expression-information/MachineNumberQ/), [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Complex](../../arithmetic/Complex/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -131,9 +158,7 @@ Out[16]= False
 
 ### Notes
 
-`AtomQ[e]` is `True` exactly for the expressions with no subparts: integers, bigints,
-reals, symbols and strings, plus the two compound heads Mathilda treats as atomic,
-`Rational` and `Complex`. Every other `f[...]` is `False`.
-
-`AtomQ` is the complement of "has a head you can take `Part`s of". It never returns
-unevaluated — the answer is a structural property of the already-evaluated argument.
+`AtomQ[expr]` gives `True` if `expr` cannot be divided into subexpressions: a number of any
+kind, a symbol, a string or an association. Everything else of the form `f[...]`, lists
+included, gives `False`. The argument is evaluated first, so the answer is about its value.
+`AtomQ` always gives `True` or `False` for one argument.

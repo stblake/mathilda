@@ -88,7 +88,7 @@ Out[7]= {0, 0}
 
 ## References
 
-**See also:** [Off](../../control-flow/Off/), [Check](../../control-flow/Check/), [Message](../../control-flow/Message/), [HoldAll](../../expression-information/HoldAll/), [Quiet](../../control-flow/Quiet/)
+**See also:** [Off](../../control-flow/Off/), [Check](../../control-flow/Check/), [Message](../../control-flow/Message/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Null](../../control-flow/Null/), [Quiet](../../control-flow/Quiet/)
 
 - Source: [`src/message.c`](https://github.com/stblake/mathilda/blob/main/src/message.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

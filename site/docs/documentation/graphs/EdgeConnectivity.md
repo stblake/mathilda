@@ -97,7 +97,7 @@ left unevaluated, as is a negative or symbolic capacity.
 
 ## References
 
-**See also:** [EdgeWeight](../../graphs/EdgeWeight/)
+**See also:** [Protected](../../expression-information/Protected/), [EdgeWeight](../../graphs/EdgeWeight/)
 
 - H. Nagamochi and T. Ibaraki, *Computing edge-connectivity in multigraphs and capacitated graphs*, SIAM J. Discrete Math. **5** (1992) 54-66.
 - E. A. Dinic, *Algorithm for solution of a problem of maximum flow in a network with power estimation*, Soviet Math. Dokl. **11** (1970) 1277-1280.

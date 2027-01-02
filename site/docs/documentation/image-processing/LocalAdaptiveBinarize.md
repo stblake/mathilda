@@ -259,7 +259,7 @@ luminance first. The coefficient triple must be numeric.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Binarize](../../image-processing/Binarize/), [ImagePad](../../image-processing/ImagePad/)
+**See also:** [List](../../lists-and-iteration/List/), [Binarize](../../image-processing/Binarize/), [ImagePad](../../image-processing/ImagePad/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

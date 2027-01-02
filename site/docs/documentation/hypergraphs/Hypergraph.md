@@ -145,7 +145,7 @@ thread.
 
 ## References
 
-**See also:** [Graph](../../graphs/Graph/), [List](../../other-advanced/List/), [HypergraphToGraph](../../hypergraphs/HypergraphToGraph/), [EdgeList](../../graphs/EdgeList/), [InputForm](../../expression-information/InputForm/), [HyperedgeSizes](../../hypergraphs/HyperedgeSizes/), [HypergraphEdgeDelete](../../hypergraphs/HypergraphEdgeDelete/), [FullForm](../../expression-information/FullForm/)
+**See also:** [Graph](../../graphs/Graph/), [List](../../lists-and-iteration/List/), [HypergraphToGraph](../../hypergraphs/HypergraphToGraph/), [EdgeList](../../graphs/EdgeList/), [InputForm](../../expression-information/InputForm/), [HyperedgeSizes](../../hypergraphs/HyperedgeSizes/), [HypergraphEdgeDelete](../../hypergraphs/HypergraphEdgeDelete/), [FullForm](../../expression-information/FullForm/)
 
 - C. Berge, *Hypergraphs: Combinatorics of Finite Sets*, North-Holland Mathematical Library 45 (Elsevier, 1989).
 - Source: [`src/graph/hyp_util.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_util.c)

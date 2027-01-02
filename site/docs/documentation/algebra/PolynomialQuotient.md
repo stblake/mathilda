@@ -16,7 +16,7 @@ Option: Extension -\> alpha (default None) divides over Q(alpha) using the Q(alp
 
 </details>
 
-## Examples (10)
+## Examples (15)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -46,7 +46,7 @@ In[6]:= PolynomialQuotient[x^2 + 1, x - I, x, Extension -> I]
 Out[6]= I + x
 ```
 
-### Applications (4)
+### Applications (9)
 
 ```mathematica
 In[7]:= PolynomialQuotient[x^2 - 1, x - 1, x]
@@ -60,6 +60,41 @@ Out[9]= x
 
 In[10]:= PolynomialQuotient[x^4 - 2, x^2 - Sqrt[2], x, Extension -> Sqrt[2]]
 Out[10]= Sqrt[2] + x^2
+```
+
+Over the rationals the quotient has fractions
+
+```mathematica
+In[11]:= PolynomialQuotient[x^3 + 2 x + 1, 2 x + 1, x]
+Out[11]= 9/8 - 1/4 x + 1/2 x^2
+```
+
+The same division over the integers modulo 5
+
+```mathematica
+In[12]:= PolynomialQuotient[x^3 + 2 x + 1, 2 x + 1, x, Modulus -> 5]
+Out[12]= 3 + x + 3 x^2
+```
+
+Check: divisor times quotient plus the remainder 3
+
+```mathematica
+In[13]:= PolynomialMod[(2 x + 1) (3 + x + 3 x^2) + 3, 5]
+Out[13]= 1 + 2 x + x^3
+```
+
+A composite modulus works when the leading coefficient, here 3, is invertible
+
+```mathematica
+In[14]:= PolynomialQuotient[x^3 + 2 x + 1, 3 x + 1, x, Modulus -> 4]
+Out[14]= 1 + 3 x + 3 x^2
+```
+
+2 has no inverse modulo 4, so the call stays unevaluated
+
+```mathematica
+In[15]:= PolynomialQuotient[x^2 + 1, 2 x + 1, x, Modulus -> 4]
+Out[15]= PolynomialQuotient[1 + x^2, 1 + 2 x, x, Modulus -> 4]
 ```
 
 ## Implementation notes
@@ -77,6 +112,8 @@ extracted with `get_coeff_expanded` against the already-expanded divisor.
 **Data structures.** `Expr` polynomial trees in expanded form; quotient and remainder are
 returned through `out_Q`/`out_R` pointers.
 
+**Options.** `Modulus -> m` is read by `poly_modulus_option` and handled by `poly_divrem_modulus`: a word-size prime goes to FLINT's `nmod_poly` division (`flint_nmod_poly_divrem`); any other `m >= 2`, including one beyond 64 bits, goes to `poly_divrem_mod_classical`, which reduces both polynomials modulo `m`, requires the leading coefficient of the divisor to be coprime to `m`, divides, and reduces the result with `PolynomialMod`. Without options a dense univariate division over the rationals is done by `poly_dense_q_divrem`, and a dividend that is a rational function in `x` by `polydiv_rational_dividend`. A non-polynomial argument gives `PolynomialQuotient::poly`.
+
 - `Protected`.
 - Default path uses polynomial long division over the field of rational functions in the coefficients.
 - Option `Extension -> alpha` (default `None`) lifts $p, q$ into $\mathbb{Q}(\alpha)[x]$ and runs the Q($\alpha$)-aware long division (`qaupoly_divrem`). Recognised forms for $\alpha$: `Sqrt[c]`, `c^(1/n)`, and `I`. `Extension -> None` and `Extension -> Automatic` are accepted and currently behave as the default. The extension path requires univariate input (a single live polynomial variable other than the alpha generator); multivariate inputs fall through to the standard path.
@@ -87,7 +124,7 @@ returned through `out_Q`/`out_R` pointers.
 
 ## References
 
-**See also:** [PolynomialRemainder](../../algebra/PolynomialRemainder/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/)
+**See also:** [PolynomialRemainder](../../algebra/PolynomialRemainder/), [PolynomialQuotientRemainder](../../calculus/PolynomialQuotientRemainder/), [Protected](../../expression-information/Protected/), [None](../../expression-information/None/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 2 (division with remainder over a field).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 2.
@@ -100,12 +137,18 @@ returned through `out_Q`/`out_R` pointers.
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Modulus` | `0` | `0` divides over the field of the coefficients. An integer `m >= 2` divides over the integers modulo `m`; coefficients of the answer lie in `0 .. m-1`. The leading coefficient of the divisor must be invertible modulo `m`, which is automatic for a prime `m` unless it reduces to 0. Any other value leaves the call unevaluated. |
+| `Extension` | `None` | `None` takes the coefficients as they are. An algebraic number `a`, such as `Sqrt[2]`, divides over `Q(a)`. `Automatic` looks for one algebraic generator in the two polynomials. |
+
 ### Notes
 
 `PolynomialQuotient[p, q, x]` performs long division of `p` by `q` in the
 variable `x` and returns only the quotient, discarding the remainder. So
-`(x^2 + 1) / x` yields `x` (dropping the `1` remainder) and `x^2 - 1` divides
+`(x^2 + 1) / x` yields `x` (dropping the remainder 1) and `x^2 - 1` divides
 exactly by `x - 1` to give `1 + x`. Pair it with `PolynomialRemainder` to
-recover the full relation `p = q*quotient + remainder`. The `Extension -> alpha`
-option divides over `Q(alpha)`; the default `None`/`Automatic` divides over
-the rationals.
+recover the full relation `p = q*quotient + remainder`, or use
+`PolynomialQuotientRemainder` to get both from one division.

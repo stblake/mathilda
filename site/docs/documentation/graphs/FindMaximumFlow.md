@@ -165,7 +165,7 @@ leaves the call unevaluated.
 
 ## References
 
-**See also:** [FindMinimumCut](../../graphs/FindMinimumCut/), [FindEdgeCut](../../graphs/FindEdgeCut/), [EdgeConnectivity](../../graphs/EdgeConnectivity/), [SparseArray](../../data-structures/SparseArray/), [EdgeList](../../graphs/EdgeList/), [VertexList](../../graphs/VertexList/), [EdgeWeight](../../graphs/EdgeWeight/)
+**See also:** [FindMinimumCut](../../graphs/FindMinimumCut/), [FindEdgeCut](../../graphs/FindEdgeCut/), [EdgeConnectivity](../../graphs/EdgeConnectivity/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/), [SparseArray](../../data-structures/SparseArray/), [EdgeList](../../graphs/EdgeList/), [VertexList](../../graphs/VertexList/)
 
 - E. A. Dinic, *Algorithm for solution of a problem of maximum flow in a network with power estimation*, Soviet Math. Dokl. **11** (1970) 1277-1280.
 - Source: [`src/graph/galg_flow.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_flow.c)

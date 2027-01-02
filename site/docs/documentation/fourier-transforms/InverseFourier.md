@@ -93,7 +93,7 @@ element type is static.
 
 ## References
 
-**See also:** [Fourier](../../fourier-transforms/Fourier/), [FourierParameters](../../other-advanced/FourierParameters/)
+**See also:** [Fourier](../../fourier-transforms/Fourier/), [FourierParameters](../../fourier-transforms/FourierParameters/), [Protected](../../expression-information/Protected/)
 
 - M. Frigo and S. G. Johnson, *The Design and Implementation of FFTW3*, Proc. IEEE **93** (2005) 216-231.
 - J. W. Cooley and J. W. Tukey, *An algorithm for the machine calculation of complex Fourier series*, Math. Comp. **19** (1965) 297-301.

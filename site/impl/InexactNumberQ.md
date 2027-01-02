@@ -1,21 +1,18 @@
 ---
 source: src/core.c
 ---
-**Algorithm.** `builtin_inexactnumberq` delegates to `core_is_inexact_number`,
-which is the mirror of `core_is_exact_number`:
+**Algorithm.** `builtin_inexactnumberq` calls `core_is_inexact_number` on its evaluated
+argument:
 
-- a machine `EXPR_REAL` — `True`;
-- an arbitrary-precision `EXPR_MPFR` number (when built `USE_MPFR`) — `True`;
-- a `Complex[re, im]` — `True` when **either** part is inexact (the test recurses
-  into the two parts and ORs them);
-- anything else — `False`.
+- a machine real gives `True`;
+- an MPFR real gives `True`;
+- `Complex[re, im]` gives `True` if it is a genuine number (`core_is_number_node`) and at
+  least one of the parts is inexact;
+- anything else gives `False`.
 
-So an exact number (integer, rational, or an all-exact `Complex`) is `False`, and a
-`Complex` with even one floating-point part is `True`. Among numbers it is exactly
-the complement of `ExactNumberQ`.
+The objects `Overflow[]` and `Underflow[]`, which stand for approximate results outside the
+number range, are also accepted (`numeric_is_range_surrogate`).
 
-**Data structures.** None beyond the argument; the recursion descends only the two
-parts of a `Complex`.
-
-**Complexity / limits.** `O(1)`. A non-number (symbol or symbolic expression) is
-`False`. A call that is not single-argument declines and stays symbolic.
+**Complexity / limits.** Constant time: only the two parts of a complex number are visited,
+and a symbolic expression is rejected at its head. A call without exactly one argument stays
+unevaluated. Attribute: `Protected`.

@@ -107,7 +107,7 @@ Out[12]= {}
 
 ## References
 
-**See also:** [EdgeList](../../graphs/EdgeList/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [All](../../expression-information/All/), [Protected](../../expression-information/Protected/), [EdgeList](../../graphs/EdgeList/)
 
 - Source: [`src/graph/gops_cycles.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_cycles.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

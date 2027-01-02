@@ -83,7 +83,7 @@ disturbing the graph. No adjacency structure is consulted.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/)
+**See also:** [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/)
 
 - Source: [`src/graph/edgelist.c`](https://github.com/stblake/mathilda/blob/main/src/graph/edgelist.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

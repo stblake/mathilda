@@ -155,7 +155,7 @@ carries no NDArray/packed kernel and no `Compile[]` lowering.
 
 ## References
 
-**See also:** [SeriesData](../../power-series/SeriesData/), [Series](../../power-series/Series/), [O](../../power-series/O/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [SeriesData](../../power-series/SeriesData/), [Infinity](../../mathematical-constants/Infinity/), [Assumptions](../../expression-information/Assumptions/), [Series](../../power-series/Series/), [O](../../power-series/O/), [Protected](../../expression-information/Protected/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/)
 
 - Source: [`src/calculus/series.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/series.c)
 - Specification: [`docs/spec/builtins/power-series.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/power-series.md)

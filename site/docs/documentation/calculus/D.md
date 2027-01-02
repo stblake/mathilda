@@ -279,7 +279,7 @@ the closed-form symbolic-order path.
 
 ## References
 
-**See also:** [Rationalize](../../arithmetic/Rationalize/), [Dt](../../calculus/Dt/), [Times](../../arithmetic/Times/), [Dot](../../linear-algebra/Dot/), [NonCommutativeMultiply](../../arithmetic/NonCommutativeMultiply/), [Cross](../../linear-algebra/Cross/), [Plus](../../arithmetic/Plus/), [Power](../../arithmetic/Power/)
+**See also:** [Rationalize](../../arithmetic/Rationalize/), [Dt](../../calculus/Dt/), [Times](../../arithmetic/Times/), [Dot](../../linear-algebra/Dot/), [NonCommutativeMultiply](../../arithmetic/NonCommutativeMultiply/), [Cross](../../linear-algebra/Cross/), [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (Kluwer, 1992), ch. 2.
 - Source: [`src/calculus/deriv.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/deriv.c)

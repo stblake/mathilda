@@ -9,7 +9,7 @@
 
 Gives \<|f\[x\] -\> count, ...|\> tallying elements by f\[x\].
 
-## Examples (4)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,7 +20,7 @@ In[1]:= CountsBy[Range[10], EvenQ]
 Out[1]= <|False -> 5, True -> 5|>
 ```
 
-### Applications (3)
+### Applications (11)
 
 ```mathematica
 In[2]:= CountsBy[{1, 2, 3, 4, 5}, EvenQ]
@@ -31,6 +31,56 @@ Out[3]= <|-1 -> 2, 0 -> 1, 1 -> 2|>
 
 In[4]:= CountsBy[Range[10], Mod[#, 3] &]
 Out[4]= <|1 -> 4, 2 -> 3, 0 -> 3|>
+```
+
+Words by length
+
+```mathematica
+In[5]:= CountsBy[{"fig", "apple", "pear", "plum", "date"}, StringLength]
+Out[5]= <|3 -> 1, 5 -> 1, 4 -> 3|>
+```
+
+The values of an association are counted
+
+```mathematica
+In[6]:= CountsBy[<|a -> 1, b -> 2, c -> 3|>, OddQ]
+Out[6]= <|True -> 2, False -> 1|>
+```
+
+The operator form
+
+```mathematica
+In[7]:= CountsBy[EvenQ][{1, 2, 3}]
+Out[7]= <|False -> 2, True -> 1|>
+```
+
+A histogram with bins of width 1
+
+```mathematica
+In[8]:= KeySort[CountsBy[{3.1, 1.2, 3.7, 1.9, 2.2, 3.3}, Floor]]
+Out[8]= <|1 -> 2, 2 -> 1, 3 -> 3|>
+```
+
+Odd primes that leave 1 and 3 on division by 4
+
+```mathematica
+In[9]:= CountsBy[Prime[Range[2, 100]], Mod[#, 4] &]
+Out[9]= <|3 -> 52, 1 -> 47|>
+```
+
+Expressions by head
+
+```mathematica
+In[10]:= CountsBy[{x, x^2, y, x + y, y^3}, Head]
+Out[10]= <|Symbol -> 2, Power -> 2, Plus -> 1|>
+```
+
+```mathematica
+In[11]:= CountsBy[{1, 1, 2}, Identity] === Counts[{1, 1, 2}]
+Out[11]= True
+
+In[12]:= CountsBy[{}, f]
+Out[12]= <||>
 ```
 
 ## Implementation notes

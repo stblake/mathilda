@@ -108,7 +108,7 @@ and coefficient trees, so no packed/NDArray or `Compile[]` path. `Protected`.
 
 ## References
 
-**See also:** [MonomialList](../../structural-manipulation/MonomialList/), [FromCoefficientRules](../../structural-manipulation/FromCoefficientRules/)
+**See also:** [MonomialList](../../structural-manipulation/MonomialList/), [Protected](../../expression-information/Protected/), [All](../../expression-information/All/), [FromCoefficientRules](../../structural-manipulation/FromCoefficientRules/)
 
 - D. Cox, J. Little and D. O'Shea, *Ideals, Varieties, and Algorithms*, 4th ed. (Springer, 2015), ch. 2 — monomial orderings.
 - Source: [`src/poly/monomials.c`](https://github.com/stblake/mathilda/blob/main/src/poly/monomials.c)

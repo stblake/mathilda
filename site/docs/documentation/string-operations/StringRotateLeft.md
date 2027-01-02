@@ -104,7 +104,7 @@ n may be any integer (negative rotates the other way; |n| > length wraps). Posit
 
 ## References
 
-**See also:** [StringRotateRight](../../string-operations/StringRotateRight/)
+**See also:** [StringRotateRight](../../string-operations/StringRotateRight/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringrotate.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringrotate.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

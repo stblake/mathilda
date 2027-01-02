@@ -1,4 +1,10 @@
 ---
-source: src/repl_hooks.c
+source:
+  - src/repl_hooks.c
+  - src/repl.c
 ---
-A REPL session hook, not a builtin. Registered (docstring only) in `repl_hooks_init` (`src/repl_hooks.c`). `repl.c` calls `repl_apply_pre_print(out)` just before printing; if an OwnValue is set, `hook_call_eval` builds and evaluates `$PrePrint[expr]`. Crucially this is display-only: `Out[n]` is assigned the unmodified post-`$Post` result above, and only the rendered form reflects the `$PrePrint` value. Unset = identity.
+**What it is.** A session hook: a global symbol with a docstring and no value, registered by `repl_hooks_init`. It has no C handler and no attributes, so it is set and cleared like any variable.
+
+**What reads it.** Only the interactive loop in `repl.c`. When the result has been stored in `Out[n]`, the loop calls `repl_apply_pre_print` with the result that is about to be printed. The helper checks whether the symbol has an OwnValue; if not, the result is printed as it is. Otherwise `hook_call_eval` evaluates `$PrePrint[result]`, and only the printed text comes from that value.
+
+**Order.** `$PreRead`, parsing, `$Pre`, evaluation, `$Post`, the assignment of `Out[n]`, `$PrePrint`, printing. The pipe protocol used by notebooks and a script run with `-file` do not call the hook.

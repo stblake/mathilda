@@ -227,7 +227,7 @@ An explicit low-precision request (an MPFR leaf below 53 bits) gets an MPFR resu
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [N](../../arithmetic/N/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Real](../../expression-information/Real/), [N](../../arithmetic/N/), [D](../../calculus/D/)
 
 - DLMF §6.2.5, §6.6.2 — the exponential integral Ei(z) and its convergent series γ + Log(z) + Sum z^k/(k k!).
 - DLMF §6.9.1 — the continued fraction for E1; DLMF §6.12.2 — the asymptotic expansion Ei(z) ~ (e^z/z) Sum k!/z^k.

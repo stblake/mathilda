@@ -67,7 +67,7 @@ declined rather than performing a hidden conversion.
 
 ## References
 
-**See also:** [FullForm](../../expression-information/FullForm/)
+**See also:** [Protected](../../expression-information/Protected/), [FullForm](../../expression-information/FullForm/)
 
 - Source: [`src/image.c`](https://github.com/stblake/mathilda/blob/main/src/image.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

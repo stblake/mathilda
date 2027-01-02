@@ -82,7 +82,7 @@ evaluations when the match is late or absent.
 
 ## References
 
-**See also:** [FirstCase](../../functional-programming/FirstCase/), [HoldRest](../../other-advanced/HoldRest/)
+**See also:** [FirstCase](../../functional-programming/FirstCase/), [True](../../control-flow/True/), [HoldRest](../../expression-information/HoldRest/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

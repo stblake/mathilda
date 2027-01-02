@@ -161,6 +161,8 @@ disc stays unevaluated, as does the exact Gauss value at `z = 1`.
 
 ## References
 
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
+
 - DLMF §15 — the Gauss hypergeometric function 2F1.
 - M. Abramowitz and I. A. Stegun, Handbook of Mathematical Functions (1964), 15.3.3-15.3.12 — the linear transformations and the degenerate logarithmic cases.
 - R. C. Forrey, Computing the hypergeometric function, J. Comput. Phys. 137 (1997) 79-100.

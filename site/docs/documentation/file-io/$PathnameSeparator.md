@@ -62,7 +62,7 @@ Out[5]= {Protected}
 
 ## References
 
-**See also:** [FileNameJoin](../../file-io/FileNameJoin/)
+**See also:** [FileNameJoin](../../file-io/FileNameJoin/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

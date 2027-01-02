@@ -9,11 +9,11 @@
 
 gives 1 at the samples of the peaks FindPeaks\[list, sigma, s, t\] finds and 0 elsewhere.
 
-## Examples (9)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (9)
+### Applications (10)
 
 A short signal with four local maxima
 
@@ -77,6 +77,13 @@ In[9]:= pd = Compile[{{v, _Real, 1}}, Total[PeakDetect[v, 2.]]]; pd[N[d]]
 Out[9]= 1
 ```
 
+Reflection at the ends lets the first and last samples be peaks
+
+```mathematica
+In[10]:= PeakDetect[{5, 1, 2, 4}, 0, Padding -> "Reflected"]
+Out[10]= {1, 0, 0, 1}
+```
+
 ## Implementation notes
 
 **Algorithm.** `builtin_peak_detect` shares `fp_common` with `FindPeaks` and so runs the same scale-space engine of `peaks.c`: `local_maxima` lists every local maximum of the data (a plateau as a run, ends reflected so the first and last samples can qualify). The data are then blurred up to the largest scale needed (`sigma`, and the measurement scales `sigma_s`, `sigma_t`) in `48 sigma_max + 16` uniform steps in `sigma`, landing exactly on the measurement scales. Each step convolves with Lindeberg's discrete Gaussian `T(n; dt) = Exp[-dt] BesselI[n, dt]` for the increment `dt = sigma_i^2 - sigma_{i-1}^2` (`dgauss`, the Bessel values by Miller's backward recurrence, normalised to sum 1), with reflected ends (`conv_reflect`); the semigroup property makes the composed steps equal one blur. While the scale is at most `sigma` each surviving peak hill-climbs (`climb`) to the local maximum of the blurred data; two peaks reaching the same maximum leave the one whose starting position is nearer. The sharpness, minus the second difference, is recorded at `sigma_s` (at scale 0 a plateau uses its outer neighbours) and the blurred value at `sigma_t`; survivors with sharpness `>= s` and value `>= t` are kept. Instead of pairs it writes 1 at every sample of each surviving plateau and 0 elsewhere.
@@ -105,3 +112,9 @@ Out[9]= 1
 - The result is a 0/1 integer list of the length of `list`, convenient for `Pick` and for masking; `FindPeaks` gives the positions and values instead.
 - For scipy-style selection by height, prominence, distance or width use `SignalPeaks`; it is a different algorithm with no blurring.
 - Plain, packed and `NDArray` inputs agree, and `PeakDetect` compiles in `Compile[]` (an integer vector) with up to three scalar arguments.
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Padding` | `"Reflected"` | The extension of the data past its ends. The data are always reflected about the first and last samples. Other values are accepted but have no effect. |

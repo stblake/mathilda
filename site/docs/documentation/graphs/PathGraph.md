@@ -76,7 +76,7 @@ non-integer returns unevaluated); `PathGraph[0]` is the empty path.
 
 ## References
 
-**See also:** [Graph](../../graphs/Graph/), [CycleGraph](../../graphs/CycleGraph/)
+**See also:** [Protected](../../expression-information/Protected/), [Graph](../../graphs/Graph/), [CycleGraph](../../graphs/CycleGraph/)
 
 - Source: [`src/graph/generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/generators.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

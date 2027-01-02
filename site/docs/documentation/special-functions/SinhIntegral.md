@@ -170,7 +170,7 @@ When a machine-real result overflows a double (`SinhIntegral[10.^6]`), it comes 
 
 ## References
 
-**See also:** [SinIntegral](../../special-functions/SinIntegral/)
+**See also:** [SinIntegral](../../special-functions/SinIntegral/), [Infinity](../../mathematical-constants/Infinity/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §6.2 — the hyperbolic sine integral Shi.
 - S. L. Moshier, *Methods and Programs for Mathematical Functions* (Ellis Horwood, 1989) — the Cephes `shichi` structure of the real kernel.

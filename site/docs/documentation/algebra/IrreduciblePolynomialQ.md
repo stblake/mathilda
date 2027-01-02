@@ -220,7 +220,7 @@ Algorithm:
 
 ## References
 
-**See also:** [Complex](../../arithmetic/Complex/), [List](../../other-advanced/List/), [Pi](../../mathematical-constants/Pi/), [Rational](../../arithmetic/Rational/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Factor](../../algebra/Factor/), [Rule](../../assignment-and-rules/Rule/)
+**See also:** [True](../../control-flow/True/), [C](../../solutions-of-equations/C/), [False](../../control-flow/False/), [Complex](../../arithmetic/Complex/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/poly/irrpolyq.c`](https://github.com/stblake/mathilda/blob/main/src/poly/irrpolyq.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)

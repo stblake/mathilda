@@ -20,7 +20,7 @@ gives the generalized singular values of m with respect to a (machine-precision 
 <details>
 <summary>Notes</summary>
 
-Options: Tolerance (a value s is dropped when s \< tol \* s\_max; Automatic: max(rows, cols) \* $MachineEpsilon for machine numbers, exact zeros for exact input), Method (Automatic | "Arnoldi"), Cubics, Quartics (for exact input).  Machine numbers use LAPACK gesdd without vectors; arbitrary precision Householder bidiagonalisation and bidiagonal QR (complex: one-sided Jacobi) at the input precision; exact and symbolic input the Sqrt of the eigenvalues of the smaller Gram matrix.  An all-zero matrix keeps its zeros.  Messages: ::matrix, ::take, ::seqs, ::tol, ::emeth, ::gfargs.
+Options: Tolerance (a value s is dropped when s \< tol \* s\_max; Automatic: 100 $MachineEpsilon for machine numbers, as MatrixRank, exact zeros for exact input), Method (Automatic | "Arnoldi"), Cubics, Quartics (for exact input).  Machine numbers use LAPACK gesdd without vectors; arbitrary precision Householder bidiagonalisation and bidiagonal QR (complex: one-sided Jacobi) at the input precision; exact and symbolic input the Sqrt of the eigenvalues of the smaller Gram matrix.  An all-zero matrix keeps its zeros.  Messages: ::matrix, ::take, ::seqs, ::tol, ::emeth, ::gfargs.
 
 </details>
 
@@ -108,8 +108,10 @@ Out[10]= 2
   (`"Arnoldi"` accepted; dense input runs the direct method), `Cubics`,
   `Quartics` (passed to `Eigenvalues` for exact input).
 - Tolerance (reference semantics): a value `s` is dropped when
-  `s < tol * s_max`. `Automatic` is `max(rows, cols) * $MachineEpsilon` for
-  machine input, about `8 max(rows, cols) 2^-bits` at arbitrary precision, and
+  `s < tol * s_max`. `Automatic` is `100 $MachineEpsilon` for machine input
+  (the reference's cut, the one `MatrixRank` counts by, so the two agree:
+  `Length[SingularValueList[N[HilbertMatrix[12]]]]` is `10`; it was
+  `max(rows, cols) $MachineEpsilon` and `11`; issue #247), about `8 max(rows, cols) 2^-bits` at arbitrary precision, and
   exact zeros only for exact input. An all-zero matrix keeps its zeros
   (`{0, 0}`), as the reference does. With an explicit `k` every value is a
   candidate (`SingularValueList[{{1, 2}, {2, 4}}, 2]` is `{5, 0}`).
@@ -145,12 +147,13 @@ Out[10]= 2
 
 ## References
 
-**See also:** [SparseArray](../../data-structures/SparseArray/), [Eigensystem](../../linear-algebra/Eigensystem/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [NDArray](../../linear-algebra/NDArray/), [Sqrt](../../arithmetic/Sqrt/), [Together](../../algebra/Together/)
+**See also:** [SparseArray](../../data-structures/SparseArray/), [Eigensystem](../../linear-algebra/Eigensystem/), [Protected](../../expression-information/Protected/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Automatic](../../expression-information/Automatic/), [MatrixRank](../../linear-algebra/MatrixRank/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013), §8.6.
 - Source: [`src/linalg/singularvaluelist.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/singularvaluelist.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_matrank.c`](https://github.com/stblake/mathilda/blob/main/tests/test_matrank.c)
 - Tests: [`tests/test_singularvaluelist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_singularvaluelist.c)
 - Tests: [`tests/test_sparse_la_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sparse_la_eigen.c)
 

@@ -9,12 +9,12 @@
 
 gives the Struve function H\_nu(z), the particular solution of the inhomogeneous Bessel equation with forcing (z/2)^(nu+1).
 
-**`StruveH[nu, 0] = 0 for Re nu > -1. A half-odd-integer order nu = n + 1/2`**
+**`StruveH[nu, 0] = 0 for real nu > -1 and nu = -3/2, -5/2, ...; 2/Pi at`**
 
 <details>
 <summary>Notes</summary>
 
-H\_nu(z) = (z/2)^(nu+1) (2/(Sqrt\[Pi\] Gamma\[nu+3/2\])) 1F2(1; 3/2, nu+3/2; -z^2/4). reduces to elementary functions (sin, cos, powers); a negative integer order -n to (-1)^n StruveH\[n, z\] plus a Laurent polynomial (StruveH\[-1, z\] = 2/Pi - StruveH\[1, z\]). D\[StruveH\[nu, z\], z\] = ((z/2)^nu/(Sqrt\[Pi\] Gamma\[nu+3/2\]) + StruveH\[nu-1, z\] - StruveH\[nu+1, z\])/2. Numericizes to arbitrary precision via FLINT/arb (the regularized 1F2, rigorous, all nu and complex z), and at machine precision via a fast real double kernel (convergent series / Y\_nu+K\_nu asymptotic) that also serves the packed/NDArray and Compile\[\] paths. Listable.
+H\_nu(z) = (z/2)^(nu+1) (2/(Sqrt\[Pi\] Gamma\[nu+3/2\])) 1F2(1; 3/2, nu+3/2; -z^2/4). nu = -1; ComplexInfinity for other nu \< -1. A half-odd-integer order nu = n + 1/2 reduces to elementary functions (sin, cos, powers); a negative integer order -n to (-1)^n StruveH\[n, z\] plus a Laurent polynomial (StruveH\[-1, z\] = 2/Pi - StruveH\[1, z\]). D\[StruveH\[nu, z\], z\] = ((z/2)^nu/(Sqrt\[Pi\] Gamma\[nu+3/2\]) + StruveH\[nu-1, z\] - StruveH\[nu+1, z\])/2. Numericizes to arbitrary precision via FLINT/arb (the regularized 1F2, rigorous, all nu and complex z; Y\_nu + K\_nu asymptotic for large |z|), and at machine precision via a double kernel for real and complex z (series, double-double series, Y\_nu + K\_nu with K\_nu asymptotic or by its Laplace integral) that also serves the packed/NDArray and Compile\[\] paths. Listable.
 
 </details>
 
@@ -122,9 +122,12 @@ Mathilda -- the Struve function H_nu(z).
 Evaluation:
 
 ```text
-  StruveH[nu, 0] = 0            exact, for a real nu > -1
-  machine precision, real nu,z  the shared double kernel sf_machine_struve_h
-                                (bit-for-bit with NDArray / Compile[])
+  StruveH[nu, 0] = 0            for a real nu > -1 or nu = -3/2, -5/2, ...
+                                (exact for an exact 0); ComplexInfinity for
+                                the other nu < -1 (struve_at_zero_value)
+  machine precision, real nu    the shared double kernels sf_machine_struve_h
+                                (real z) / sf_struve_nd (complex z), bit for
+                                bit with NDArray / Compile[]
   anything else numeric         arb's regularized 1F2 (flint_num_struveh),
                                 demoted to machine numbers for machine input;
                                 the unregularized 1F2 template only without FLINT
@@ -153,7 +156,13 @@ Attributes: Listable, NumericFunction, Protected.
 
 **Complexity / limits.** The series costs O(|z|) terms, with a cap of 8000. The asymptotic regime stops at its least term, at most 400 terms. The two error curves cross near z ≈ 12–24 for small ν, and there the double result is only good to about 1e-9 absolute. There is no complex machine kernel, so a machine complex z stays unevaluated; an exact complex z under `N` works through arb. There is no `D` rule. One defect: at a non-positive half-integer ν (where Γ(ν+3/2) has a pole), the machine fallback template returns an unevaluated `0.0 HypergeometricPFQ[...]` instead of a number. The arb path gets these values right.
 
-- Exact value: `StruveH[nu, 0] = 0` for a real ν > −1.
+- Exact value: `StruveH[nu, 0] = 0` for a real ν > −1, and for
+  ν = −3/2, −5/2, … (the leading series term has `1/Γ(ν+3/2) = 0`;
+  `H_{−(n+½)} = (−1)ⁿ J_{n+½}`); `StruveH[-1, 0] = 2/Pi`; `ComplexInfinity` for
+  every other real ν < −1. An inexact zero gives an inexact result
+  (`StruveH[-5/2, 0.] = 0.`, which stayed unevaluated with `Power::infy`
+  messages; `StruveH[-3/2, 0]` gave `Indeterminate`; `StruveH[-2.3, 0.] =
+  ComplexInfinity`).
 - **Half-odd-integer order → elementary** (any exact or symbolic `z`), as the
   reference reduces it: `H_{−(n+½)}(z) = (−1)ⁿ J_{n+½}(z)` and
   `H_{n+½}(z) = Y_{n+½}(z) + (1/π) Σ_{j=0}^n Γ(j+½)(z/2)^(n−2j−½)/(n−j)!`
@@ -179,28 +188,45 @@ Attributes: Listable, NumericFunction, Protected.
 - **Arbitrary precision** (`N[StruveH[ν, z], p]` with an exact or MPFR argument):
   the rigorous FLINT/arb kernel `H_ν(z) = (z/2)^(ν+1) · ₁F̃₂(1; 3/2, ν+3/2; −z²/4)`
   (the *regularized* ₁F₂, so it is entire in ν — no pole to dodge — and valid for
-  all ν over the whole complex plane). The working precision carries a
-  cancellation allowance (~1.44·|z| bits) so a large |z| is resolved without
-  blind doubling; the ball ladder renders only correct digits. Example:
+  all ν over the whole complex plane). The working precision carries the
+  series' actual cancellation allowance, ~1.44·(|z| − |Im z|) bits (the terms
+  peak near e^|z|, H_ν is of size e^|Im z|), so a large |z| is resolved without
+  blind doubling; the ball ladder renders only correct digits. For a large |z|
+  anywhere off the positive real axis the argument is reflected into Re z ≥ 0
+  (DLMF 11.4.16, the cut taken from above) and `Y_ν` plus the asymptotic `K_ν`
+  answers, with the remainder bounded by `|t_l| / cos(arg(z)/2)^(2l+1)` (the
+  Laplace integral rotated onto the ray arg t = −arg(z)/2):
+  `StruveH[0., 1.*^7 I]` never finished and now takes 0.4 ms,
+  `N[StruveH[3/10, -10^5], 30]` 0.13 ms. The arb ladders run abort-protected
+  and poll the `TimeConstrained` deadline between rungs, so a timeout no longer
+  unwinds through arb (that leaked 44 MB over 12 timeouts). Example:
   `N[StruveH[1, 13/10], 50] = 0.32012314597642023952394039617728160520311127053816`
   (matches mpmath).
-- **Machine precision**: a fast real `double` kernel — the convergent ₁F₂-form
-  series for small/moderate |z|, the `Y_ν + K_ν` asymptotic (DLMF 11.6.1 +
-  10.17.4) for large |z| — shared bit-for-bit with the packed/NDArray kernel and
-  `Compile[]` (`StruveH[0, 1.5] = 0.736723`, matching the integral representation
-  (2/π)∫₀^(π/2) sin(z cos θ) dθ). Accurate to the double floor everywhere; in the
-  narrow transition band z ∈ [~17, ~24] (small ν) both elementary series are
-  intrinsically ill-conditioned and the result degrades to ~1e-9 absolute (as it
-  does for every double implementation, scipy included) — the arb path above
-  gives full precision there. A half-integer order makes both Hankel-type
-  series finite, so they are summed whole: `ν = −(n+½)` is exact to rounding at
-  every `z`, where `H_{−(n+½)}(z) = (−1)ⁿ J_{n+½}(z)` (DLMF 11.4.4) — the
-  convergent series drops the terms killed by the `Γ(ν+3/2)` poles and
-  `K_ν ≡ 0` (`StruveH[-3/2, 2.] = -0.491294 = −J_{3/2}(2)`; this returned
-  `0.0 HypergeometricPFQ[…]` previously). An argument the kernel declines —
-  a complex `z`, a real `z < 0` with a complex value — goes to the arb kernel at
-  53 bits and comes back as machine numbers
-  (`StruveH[-3/2, 2. + I] = -0.646752 - 0.172081 I`).
+- **Machine precision**: a `double` kernel shared bit for bit by the scalar
+  path, packed arrays / `NDArray` and `Compile[]` (scalar and rank-1, real and
+  complex), choosing by predicted error among the convergent ₁F₂-form series
+  (in double, and in double-double where the double series has cancelled by up
+  to 1e14 — z ≲ 30 at a small order, and the ν ≈ z band), `Y_ν + K_ν` with `Y_ν`
+  from the Bessel kernel and `K_ν` from its asymptotic series (DLMF 11.6.1,
+  only after l ≥ ν − ½ terms, where its remainder bound holds) or from its
+  Laplace integral (DLMF 11.5.2) by 24-point Gauss–Legendre panels. Within a
+  few ulp of mpmath on the same doubles wherever H is not near a zero; near a
+  zero (and where `H_ν = Y_ν`, at ν = −(n+½)) the error is that of the Bessel
+  kernel's `Y_ν`, a few eps of the envelope. The kernel used to accept a
+  predicted 1e-7 in the band z ≈ 8–50 (`StruveH[0., 20.]` was 4.7e6 ulp off,
+  `StruveH[10., 35.]` 2.6e7, `StruveH[50., 50.]` 7.9e3); over the 588-point
+  review grid the worst case went from 2.6e7 ulp to 106 ulp (a near-zero
+  `Y_ν`), and 122 points above 8 ulp to 18. A real `z < 0` at an integer order
+  uses `H_n(−x) = (−1)^(n+1) H_n(x)`; `Γ(ν + 3/2)` is corrected for the
+  rounding of `ν + 3/2` (that alone was 30 ulp at ν = −20.3).
+  **Complex z** (real order): reflection into Re z ≥ 0 and the same three
+  regimes in `(re, im)` doubles (the Laplace integral on the ray of z for
+  |arg z| ≤ π/3), with a first-order real-axis expansion for a z within 1e-8 of
+  the axis; `StruveH[0.3, 2. + 3. I] = 4.29287 + 1.2765 I`. A real `z < 0` at a
+  non-integer order gives the complex value from above
+  (`StruveH[-3/2, -2.] = 0. + 0.491294 I`). A complex element costs 4 µs (it was
+  35 µs through arb). Only where no regime is within 1e-14 (ν ≳ 170, a value
+  past the double range) does the arb kernel answer at 53 bits.
 - **Large real z** (audit StruveH#1): the `Y_ν + K_ν` sum now stops once its terms
   are below half an ulp (it ran into an `inf · 0` NaN past z ≈ 10^3 and declined,
   sending `StruveH[0, 1.*^8]` to a 1.4·10^8-bit series), the phase is taken from
@@ -216,6 +242,8 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [TimeConstrained](../../time-and-date/TimeConstrained/), [NDArray](../../linear-algebra/NDArray/)
+
 - DLMF §11.2.1 — the power series H_ν(z) = (z/2)^(ν+1) Σ (−1)^k (z/2)^(2k)/(Γ(k+3/2) Γ(k+ν+3/2)).
 - DLMF §11.6.1 — the large-argument asymptotic expansion of K_ν = H_ν − Y_ν; DLMF §10.17.4 — the Hankel asymptotic expansion of Y_ν.
 - Source: [`src/special_functions/struveh.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/struveh.c)
@@ -223,7 +251,7 @@ Attributes: Listable, NumericFunction, Protected.
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_facpoly.c`](https://github.com/stblake/mathilda/blob/main/tests/test_facpoly.c)
-- Tests: [`tests/test_integrate_ramanujan.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_ramanujan.c)
+- Tests: [`tests/test_hrep.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hrep.c)
 
 ## Notes & additional examples
 

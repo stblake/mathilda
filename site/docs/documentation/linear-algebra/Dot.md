@@ -127,15 +127,15 @@ the product of two 166 x 166 such matrices takes 0.07 s (was 18 s).
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [FullForm](../../expression-information/FullForm/), [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/), [Rational](../../arithmetic/Rational/), [LinearSolve](../../linear-algebra/LinearSolve/), [Inverse](../../linear-algebra/Inverse/)
+**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [FullForm](../../expression-information/FullForm/), [Times](../../arithmetic/Times/), [Plus](../../arithmetic/Plus/), [Rational](../../arithmetic/Rational/), [LinearSolve](../../linear-algebra/LinearSolve/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — matrix and vector products.
 - Source: [`src/linalg/dot.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/dot.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_eval_timestamps.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval_timestamps.c)
 - Tests: [`tests/test_latticereduce.c`](https://github.com/stblake/mathilda/blob/main/tests/test_latticereduce.c)
-- Tests: [`tests/test_linalg.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linalg.c)
 
 ## Notes & additional examples
 

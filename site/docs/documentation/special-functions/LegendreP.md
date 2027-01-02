@@ -217,7 +217,7 @@ kernel. The associated three-argument form is not lowered.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [LegendreQ](../../special-functions/LegendreQ/), [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/)
+**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [LegendreQ](../../special-functions/LegendreQ/), [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §14 — Legendre and related functions (§14.3 series, §14.7 integer degree, §14.10.3 the three-term recurrence).
 - Source: [`src/special_functions/legendre.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/legendre.c)

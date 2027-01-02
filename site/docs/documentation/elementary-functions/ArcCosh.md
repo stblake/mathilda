@@ -122,7 +122,7 @@ Out[15]= 1/(Sqrt[-1 + x] Sqrt[1 + x])
 
 ## References
 
-**See also:** [ArcSinh](../../elementary-functions/ArcSinh/), [ArcTanh](../../elementary-functions/ArcTanh/), [ArcCos](../../elementary-functions/ArcCos/)
+**See also:** [ArcSinh](../../elementary-functions/ArcSinh/), [ArcTanh](../../elementary-functions/ArcTanh/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [ArcCos](../../elementary-functions/ArcCos/)
 
 - W. Kahan, "Branch cuts for complex elementary functions, or much ado about nothing's sign bit", in *The State of the Art in Numerical Analysis* (Oxford, 1987).
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)

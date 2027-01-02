@@ -75,7 +75,7 @@ FindMaximum has HoldAll and effectively uses Block to localize the variables.  I
 
 </details>
 
-## Examples (12)
+## Examples (17)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -115,45 +115,87 @@ In[8]:= FindMinimum[Sum[(v[i]-i)^2, {i,1,3}], Table[v[i], {i,1,3}]]
 Out[8]= {0.0, {v[1] -> 1.0, v[2] -> 2.0, v[3] -> 3.0}}
 ```
 
-### Applications (4)
+### Applications (9)
+
+The maximum value and its position
 
 ```mathematica
-In[9]:= FindMaximum[Sin[x], {x, 1}]
-Out[9]= {1.0, {x -> 1.5708}}
+In[9]:= FindMaximum[x Exp[-x], {x, 0}]
+Out[9]= {0.367879, {x -> 1.0}}
+```
 
-In[10]:= FindMaximum[x (10 - x), {x, 0}]
-Out[10]= {25.0, {x -> 5.0}}
+Two variables
 
-In[11]:= FindMaximum[Sin[x] Sin[2 y], {{x, 1}, {y, 1}}]
-Out[11]= {1.0, {x -> 1.5708, y -> 0.785398}}
+```mathematica
+In[10]:= FindMaximum[Sin[x] Sin[2 y], {{x, 1}, {y, 1}}]
+Out[10]= {1.0, {x -> 1.5708, y -> 0.785398}}
+```
 
-In[12]:= FindMaximum[10 - (x - 3)^2 - (y + 1)^2, {{x, 0}, {y, 0}}, Method -> "LBFGSB"]
-Out[12]= {10.0, {x -> 3.0, y -> -1.0}}
+With a constraint
+
+```mathematica
+In[11]:= FindMaximum[{x y, x + 2 y == 8}, {x, y}]
+Out[11]= {8.0, {x -> 4.0, y -> 2.0}}
+```
+
+Start at 1 and stay between 0 and 3
+
+```mathematica
+In[12]:= FindMaximum[x (10 - x), {x, 1, 0, 3}]
+Out[12]= {21.0, {x -> 3.0}}
+```
+
+Choose the method
+
+```mathematica
+In[13]:= FindMaximum[Exp[-(x - 1)^2 - (y - 2)^2], {{x, 0}, {y, 1}}, Method -> "ConjugateGradient"]
+Out[13]= {1.0, {x -> 1.0, y -> 2.0}}
+```
+
+Twenty digits
+
+```mathematica
+In[14]:= FindMaximum[Sin[x], {x, 1}, WorkingPrecision -> 20]
+Out[14]= {1.0000000000000000000, {x -> 1.5707963267948966192}}
+```
+
+Lower accuracy is enough
+
+```mathematica
+In[15]:= FindMaximum[x Exp[-x], {x, 0}, AccuracyGoal -> 5, PrecisionGoal -> 5]
+Out[15]= {0.367879, {x -> 1.0}}
+```
+
+Relation to FindMinimum
+
+```mathematica
+In[16]:= First[FindMaximum[Sin[x], {x, 1}]] == -First[FindMinimum[-Sin[x], {x, 1}]]
+Out[16]= True
+```
+
+Maximum likelihood for 7 successes in 10 trials: p = 0.7
+
+```mathematica
+In[17]:= FindMaximum[Log[p^7 (1 - p)^3], {p, 0.5}]
+Out[17]= {-6.10864, {p -> 0.7}}
 ```
 
 ## Implementation notes
 
-**Algorithm.** `FindMaximum` (`HoldAll | Protected`) is a thin wrapper over
-`FindMinimum` (src/numerical_calculus/findmin.c, `builtin_findmaximum`): it negates the objective,
-runs the same local optimizer, and negates the first component of the resulting
-`{f_min, {x -> x_min, ...}}` pair to report `{f_max, {x -> x_max, ...}}`. All
-machinery — Brent in 1-D, BFGS quasi-Newton / conjugate-gradient / Newton in
-n-D, symbolic gradients/Hessian with a central-difference fallback, Armijo line
-search, box-projection and quadratic-penalty constraint handling, MPFR extended
-precision — is inherited unchanged from `FindMinimum`. See `FindMinimum` for the
-full description.
+**Algorithm.** `findmax_driver_named` negates the function, runs the `FindMinimum` driver on it, and changes the sign of the reported value. For `{f, cons}` only `f` is negated. Method choice is that of `FindMinimum`: Brent's method for one free variable, BFGS with a strong-Wolfe line search for several, Levenberg-Marquardt when the negated function is a sum of squares, Powell's method for two starts for each variable, and sequential quadratic programming or an augmented Lagrangian for general constraints.
 
-**Complexity / limits.** Same as `FindMinimum`: local search only. The negation
-is precision-aware (`mpfr_neg` for `EXPR_MPFR` results, plain real otherwise).
+**Data structures.** As for `FindMinimum`: arrays of doubles or MPFR numbers, and compiled programs for the function, its gradient and the constraints.
+
+**Complexity / limits.** As for `FindMinimum`. The search is local. Messages carry the name `FindMaximum`. The attributes are `HoldAll` and `Protected`.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [FindRoot](../../calculus/FindRoot/), [NMinimize](../../numerical-calculus/NMinimize/), [And](../../control-flow/And/), [D](../../calculus/D/), [Abs](../../arithmetic/Abs/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [FindMinimum](../../numerical-calculus/FindMinimum/), [Block](../../scoping-constructs/Block/), [FindRoot](../../calculus/FindRoot/), [NMinimize](../../numerical-calculus/NMinimize/), [And](../../control-flow/And/), [MachinePrecision](../../mathematical-constants/MachinePrecision/), [D](../../calculus/D/), [Abs](../../arithmetic/Abs/)
 
 - J. Nocedal, S. J. Wright, *Numerical Optimization*, 2nd ed. (Springer, 2006).
-- Source: [`src/numerical_calculus/findmin.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/findmin.c)
+- Source: [`src/numerical_calculus/findmin_driver.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/findmin_driver.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
 - Tests: [`tests/test_findmin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_findmin.c)
@@ -162,15 +204,45 @@ is precision-aware (`mpfr_neg` for `EXPR_MPFR` results, plain real otherwise).
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `AccuracyGoal` | `Automatic` | Digits of absolute accuracy. `Automatic` is half the working precision, `Infinity` turns the test off. |
+| `Compiled` | `Automatic` | `True` and `Automatic` compile the function when possible. `False` always uses the interpreter. |
+| `EvaluationMonitor` | `None` | An expression, given with `:>`, evaluated at each evaluation of the function. |
+| `Gradient` | `Automatic` | `Automatic`: derivatives from `D`, or difference quotients where that fails. Or the list of derivatives itself. |
+| `MaxIterations` | `Automatic` | A positive integer, `Infinity`, or `Automatic` (500). |
+| `Method` | `Automatic` | See below. |
+| `PerformanceGoal` | `$PerformanceGoal` | `"Speed"`, `"Quality"` or `Automatic`. Accepted. It does not change the search. |
+| `PrecisionGoal` | `Automatic` | Digits of relative accuracy. `Automatic` is half the working precision, `Infinity` turns the test off. |
+| `StepMonitor` | `None` | An expression, given with `:>`, evaluated after each step. |
+| `WorkingPrecision` | `MachinePrecision` | The number of digits used in the computation. |
+
+Values of `Method`. Settings go in a list, such as `{"Newton", "StepControl" -> "TrustRegion"}`.
+
+| Method | Algorithm and use |
+|---|---|
+| `Automatic` | `"Brent"` for one variable without constraints, `"LevenbergMarquardt"` for a sum of squares, `"PrincipalAxis"` if every variable has two starting values, `"QuasiNewton"` otherwise. Linear constraints use `"SLSQP"`. |
+| `"Brent"` | Golden-section search with parabolic interpolation. One variable, no derivatives. |
+| `"QuasiNewton"` | BFGS: builds an approximate second derivative from gradients. The general choice. `"StepMemory" -> m` keeps only `m` steps. |
+| `"LBFGSB"`, `"LBFGS"`, `"LimitedMemoryBFGS"` | BFGS with a memory of 10 steps and bounds. For many variables. |
+| `"Newton"` | Newton's method with exact second derivatives. Few variables, fast near the optimum. Settings `"Hessian"` and `"StepControl"` (`"LineSearch"` or `"TrustRegion"`). |
+| `"ConjugateGradient"` | Polak-Ribiere conjugate gradients. Many variables, little memory. |
+| `"Gradient"`, `"SteepestDescent"` | Steps along the gradient. Simple and slow. |
+| `"LevenbergMarquardt"`, `"GaussNewton"` | For a sum of squares only. Other functions use `"QuasiNewton"`, with a message. |
+| `"TNC"`, `"TruncatedNewton"` | Newton steps solved approximately by conjugate gradients, with bounds. Many variables. |
+| `"NewtonCG"`, `"TrustNCG"`, `"TrustKrylov"` | The same idea without bounds, with a line search or a trust region. Only products with the second derivative are needed. |
+| `"Dogleg"`, `"TrustExact"` | Trust-region methods with the full matrix of second derivatives. `"TrustExact"` copes with saddle points. |
+| `"PrincipalAxis"`, `"Powell"` | Line searches along changing directions, without derivatives. No general constraints. |
+| `"NelderMead"` | A moving simplex, without derivatives. For functions that are not smooth. No general constraints. |
+| `"SLSQP"`, `"SequentialQuadraticProgramming"`, `"InteriorPoint"` | Sequential quadratic programming. For smooth problems with general constraints. |
+| `"COBYLA"` | Linear models in a trust region, without derivatives. Accepts all constraints. |
+| `"COBYQA"` | Quadratic models in a trust region, without derivatives. Accepts all constraints, and is more accurate than `"COBYLA"`. |
+
 ### Notes
 
-`FindMaximum[f, {x, x0}]` returns `{fmax, {x -> xmax, ...}}`. Internally it
-maximises by minimising `-f`, so the same Brent (1D) and BFGS quasi-Newton
-(n-D) machinery as `FindMinimum` applies. The first example recovers the
-peak of `Sin` at `x = π/2`; the multivariate case locates a saddle-free
-maximum of the product `Sin[x] Sin[2 y]` at `(π/2, π/4)`.
-
-Every `FindMinimum` method is available, including `Method -> "LBFGSB"`
-(limited-memory BFGS with bound constraints; aliases `"LBFGS"`,
-`"LimitedMemoryBFGS"`), shown in the last example locating the peak of a
-concave paraboloid at `(3, -1)`.
+- The result is `{fmax, {x -> x0, ...}}`. Only a local maximum is found, and which one depends on the start. Use `NMaximize` to search globally and `Maximize` for an exact answer.
+- The variable forms are those of `FindMinimum`. Plain names start at 1.
+- A function without a maximum gives `FindMaximum::cvmit` and a meaningless large point.
+- See also `FindMinimum`, `FindArgMax`, `FindMaxValue`, `NMaximize`, `Maximize`.

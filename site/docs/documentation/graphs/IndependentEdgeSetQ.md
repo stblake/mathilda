@@ -79,7 +79,7 @@ membership probe on the graph memo. A non-graph or non-list argument gives
 
 ## References
 
-**See also:** [EdgeCoverQ](../../graphs/EdgeCoverQ/)
+**See also:** [EdgeCoverQ](../../graphs/EdgeCoverQ/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/galg_mis.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_mis.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

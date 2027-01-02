@@ -107,7 +107,7 @@ current working directory; `$Path` is not searched. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [$Path](../../file-io/$Path/)
+**See also:** [Integer](../../expression-information/Integer/), [Protected](../../expression-information/Protected/), [$Path](../../file-io/$Path/), [$Failed](../../control-flow/$Failed/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

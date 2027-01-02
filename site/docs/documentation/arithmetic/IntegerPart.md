@@ -18,11 +18,11 @@ IntegerPart is Listable. Exact (Integer / BigInt / Rational) inputs return exact
 
 </details>
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (9)
 
 ```mathematica
 In[1]:= IntegerPart[2.7]
@@ -36,6 +36,41 @@ Out[3]= 3
 
 In[4]:= IntegerPart[{2.7, -2.7, 7/2, -7/2}]
 Out[4]= {2, -2, 3, -3}
+```
+
+Exact numeric expressions are evaluated as accurately as needed
+
+```mathematica
+In[5]:= IntegerPart[Pi^10]
+Out[5]= 93648
+```
+
+The first 31 digits of Sqrt[2] as an integer
+
+```mathematica
+In[6]:= IntegerPart[10^30 Sqrt[2]]
+Out[6]= 1414213562373095048801688724209
+```
+
+The real and imaginary parts separately
+
+```mathematica
+In[7]:= IntegerPart[3.7 - 2.2 I]
+Out[7]= 3 - 2*I
+```
+
+The four ways to round a negative number
+
+```mathematica
+In[8]:= {Floor[-2.7], IntegerPart[-2.7], Round[-2.7], Ceiling[-2.7]}
+Out[8]= {-3, -2, -3, -2}
+```
+
+Symbolic: nothing is known about x
+
+```mathematica
+In[9]:= IntegerPart[x]
+Out[9]= IntegerPart[x]
 ```
 
 ## Implementation notes

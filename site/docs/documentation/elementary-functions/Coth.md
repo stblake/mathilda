@@ -147,7 +147,7 @@ MPFR arguments use `mpfr_coth` or `mpfr_complex_coth`. A machine argument calls 
 
 ## References
 
-**See also:** [Sech](../../elementary-functions/Sech/), [Csch](../../elementary-functions/Csch/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Tanh](../../elementary-functions/Tanh/)
+**See also:** [Sech](../../elementary-functions/Sech/), [Csch](../../elementary-functions/Csch/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [Tanh](../../elementary-functions/Tanh/)
 
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

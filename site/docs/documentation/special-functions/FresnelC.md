@@ -179,7 +179,7 @@ The phase `πx²/2` is reduced exactly: `x²` is split as a Dekker double-double
 
 ## References
 
-**See also:** [FresnelS](../../special-functions/FresnelS/), [NDArray](../../linear-algebra/NDArray/), [Piecewise](../../control-flow/Piecewise/)
+**See also:** [FresnelS](../../special-functions/FresnelS/), [NDArray](../../linear-algebra/NDArray/), [Piecewise](../../control-flow/Piecewise/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §7.2(iii) — the Fresnel integral C(z) = Int_0^z cos(π t^2/2) dt.
 - DLMF §7.3.22, §7.5.3–4 — Fresnel integrals through erf, and through the auxiliary functions f, g.

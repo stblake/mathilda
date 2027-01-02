@@ -70,7 +70,7 @@ Out[5]= {HoldFirst, Protected, SequenceHold}
 
 ## References
 
-**See also:** [HoldFirst](../../other-advanced/HoldFirst/), [SequenceHold](../../expression-information/SequenceHold/), [AbsoluteTiming](../../time-and-date/AbsoluteTiming/), [Print](../../expression-information/Print/), [Echo](../../expression-information/Echo/)
+**See also:** [HoldFirst](../../expression-information/HoldFirst/), [Protected](../../expression-information/Protected/), [SequenceHold](../../expression-information/SequenceHold/), [AbsoluteTiming](../../time-and-date/AbsoluteTiming/), [Print](../../expression-information/Print/), [Echo](../../expression-information/Echo/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)

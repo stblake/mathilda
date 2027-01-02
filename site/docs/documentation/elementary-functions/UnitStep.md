@@ -144,7 +144,7 @@ following `Sign[-0.] = 0`). A non-real or sign-undecidable argument stays symbol
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/), [Real](../../other-advanced/Real/), [Pi](../../mathematical-constants/Pi/), [Positive](../../expression-information/Positive/), [Complex](../../arithmetic/Complex/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/), [Real](../../expression-information/Real/), [Pi](../../mathematical-constants/Pi/), [Positive](../../expression-information/Positive/), [Complex](../../arithmetic/Complex/)
 
 - Source: [`src/piecewise.c`](https://github.com/stblake/mathilda/blob/main/src/piecewise.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

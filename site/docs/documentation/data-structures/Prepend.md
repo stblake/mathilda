@@ -9,7 +9,7 @@
 
 adds elem to the beginning of expr. On a LinkedList it gives a new LinkedList; PrependTo changes one in place.
 
-## Examples (6)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -26,7 +26,7 @@ In[3]:= Prepend[<|"a" -> 1, "b" -> 2|>, "b" -> 9]
 Out[3]= <|"b" -> 9, "a" -> 1|>
 ```
 
-### Applications (3)
+### Applications (11)
 
 ```mathematica
 In[4]:= Prepend[{2, 3, 4}, 1]
@@ -47,12 +47,75 @@ In[6]:= Prepend[<|a -> 1, b -> 2|>, c -> 3]
 Out[6]= <|c -> 3, a -> 1, b -> 2|>
 ```
 
+```mathematica
+In[7]:= Prepend[{}, x]
+Out[7]= {x}
+```
+
+A new first row
+
+```mathematica
+In[8]:= Prepend[{{3, 4}, {5, 6}}, {1, 2}]
+Out[8]= {{1, 2}, {3, 4}, {5, 6}}
+```
+
+The result is evaluated, so a sum is put in order
+
+```mathematica
+In[9]:= Prepend[a + b, c]
+Out[9]= a + b + c
+```
+
+An existing key moves to the front with its new value
+
+```mathematica
+In[10]:= Prepend[<|a -> 1, b -> 2|>, b -> 5]
+Out[10]= <|b -> 5, a -> 1|>
+```
+
+The operator form
+
+```mathematica
+In[11]:= Prepend[0][{1, 2}]
+Out[11]= {0, 1, 2}
+```
+
+The variable does not change; PrependTo would change it
+
+```mathematica
+In[12]:= list = {2, 3}; Prepend[list, 1]; list
+Out[12]= {2, 3}
+```
+
+Partial sums that start at 0
+
+```mathematica
+In[13]:= Prepend[Accumulate[{1, 2, 3, 4}], 0]
+Out[13]= {0, 1, 3, 6, 10}
+```
+
+Builds the list in reverse
+
+```mathematica
+In[14]:= Fold[Prepend, {}, {a, b, c}]
+Out[14]= {c, b, a}
+```
+
 ## Implementation notes
 
-**Algorithm.** `builtin_prepend` builds a new function node with the same head whose first
-element is a copy of the new element followed by copies of all original arguments. Two-argument
-form only; returns `NULL` if the first argument is an atom. (`PrependTo` is the mutating
-variant that writes the result back to a symbol's OwnValue.)
+**Algorithm.** `builtin_prepend` makes a new expression with the same head, the new element first and all old arguments after it. The result is evaluated, so a head such as `Plus` sorts its arguments again.
+
+Other kinds of first argument have their own paths:
+
+- An association: `assoc_add_rules` puts the rule, or the list of rules, at the front. An old entry with the same key is removed.
+- A packed array or `NDArray`: `ndstruct_append` allocates one larger buffer and copies the element and the old data into it, if the element fits the type of the array. Otherwise the array is turned into a list first, so an exact integer in front of real numbers stays exact.
+- An atom: the message `Prepend::normal`, and the call stays unevaluated.
+
+A list whose elements are all numbers is offered for packing at the end (`append_offer_pack`).
+
+**Data structures.** A new array of argument pointers; the elements are shared by reference count.
+
+**Complexity / limits.** Linear in the length of the expression. Building a list by repeated `Prepend` is therefore quadratic; `Table`, `Sow` and `Reap`, or `Reverse` at the end are faster. `PrependTo` also stores the result in a variable. Attribute: `Protected`.
 
 - As in the reference, an existing entry with the same key is **moved**: it is
   removed from its old position and the new value is placed at the end

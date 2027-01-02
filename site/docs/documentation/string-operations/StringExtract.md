@@ -103,7 +103,7 @@ Registered by regex_init() (regex_init.c) alongside its StringSplit dependency. 
 
 ## References
 
-**See also:** [StringSplit](../../string-operations/StringSplit/)
+**See also:** [StringSplit](../../string-operations/StringSplit/), [All](../../expression-information/All/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringextract.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringextract.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

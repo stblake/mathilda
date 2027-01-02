@@ -1,6 +1,6 @@
 # Elementary Functions
 
-42 built-in function(s) in this category.
+46 built-in function(s) in this category.
 
 - [`ArcCos`](ArcCos.md) — ArcCos[z]  _(Stable)_
 - [`ArcCosh`](ArcCosh.md) — ArcCosh[z]  _(Stable)_
@@ -24,8 +24,12 @@
 - [`Csch`](Csch.md) — Csch[z]  _(Stable)_
 - [`Exp`](Exp.md) — Exp[z]  _(Stable)_
 - [`ExpToTrig`](ExpToTrig.md) — ExpToTrig[expr]  _(Stable)_
+- [`Gudermannian`](Gudermannian.md) — Gudermannian[z]  _(Stable)_
+- [`Haversine`](Haversine.md) — Haversine[z]  _(Stable)_
 - [`HeavisideLambda`](HeavisideLambda.md) — HeavisideLambda[x]  _(Stable)_
 - [`HeavisidePi`](HeavisidePi.md) — HeavisidePi[x]  _(Stable)_
+- [`InverseGudermannian`](InverseGudermannian.md) — InverseGudermannian[z]  _(Stable)_
+- [`InverseHaversine`](InverseHaversine.md) — InverseHaversine[z]  _(Stable)_
 - [`Log`](Log.md) — Log[z]  _(Stable)_
 - [`Log10`](Log10.md) — Log10[z]  _(Stable)_
 - [`Log2`](Log2.md) — Log2[z]  _(Stable)_

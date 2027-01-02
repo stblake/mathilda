@@ -305,6 +305,49 @@ For expensive target orders the front end can route through the **Gröbner walk*
     (one nears 2^128), so each is reduced at once (no user input reached
     that range: the multimodular primes are below 2^62 and `Modulus` stopped at
     2^31).
+- **Pair updates and sparse rows** (v0.7485): F4's Gebauer–Möller update
+  builds each candidate pair from leading monomials unpacked once per
+  element, ORs the two masks for the lcm's, tests the chain criterion against
+  the surviving candidates only, and does not form a candidate whose leading
+  monomials are coprime unless that element's leading monomial divides
+  another active one (it could neither kill another candidate nor share an
+  lcm). A very sparse F4 matrix (reducer rows averaging under 1/64 of the
+  columns: brent, sat, colour) reduces each S-row through a min-heap of the
+  columns it touches instead of scanning its span; a row that fills in goes
+  back to the dense scan (`MATHILDA_GB_SPARSE_RED=off` keeps the scan). F5
+  hands its signature basis to the final interreduction in its own monomial
+  table (`gb_f4_reduce_table`) instead of writing it out as `nmod_mpoly` and
+  re-interning it, keeps its syzygy masks and leading-monomial masks in
+  contiguous arrays, and moves the syzygy that killed a candidate to the
+  front. The exact engine's update (`gf_update`) uses the same
+  survivors-only chain test, and stops at a nonzero constant. The bases are
+  unchanged. Since v0.7488: above 24 variables F4's update runs every test
+  on the leading monomials' supports (`f4_update_sparse`;
+  `MATHILDA_GB_SPARSE_UPDATE_NV` moves the threshold), the exact engine
+  keeps its pairs in a heap (popping was a scan of every pair), does not
+  form coprime candidates either, and filters its reducer search by masks.
+  Since v0.7489: mod 2 a round goes to the bit rows of G3.6 only when its
+  reducer rows average at least 1/256 of the columns; a sparser matrix
+  (sr-n, AES: about 60 entries over 92,000 columns) runs the sparse rows,
+  where a bit row would cost ncols/64 words per update.
+- **GF(p) output in machine words** (v0.7544): a basis under `Modulus` that
+  goes straight to the canonical output (no elimination variables, no
+  parameters, plain symbols) leaves the engine as one `GBWordBasis`
+  (exponent rows and word coefficients, three allocations for the whole
+  basis) instead of one `GBPoly` per element with an `mpq_t` per term, and
+  the `Expr` is built from it directly; when the basis has at least p terms
+  (p ≤ 2^20) every coefficient value is one shared `Integer` node. The
+  output is the same expression (`MATHILDA_GB_WORD_OUT=off` keeps the
+  `GBPoly` path for A/B).
+- **F5's S-pair candidates** (v0.7545): a candidate whose first element has
+  a smaller index loses the signature comparison by position, so only the
+  other multiple is formed; the syzygy criterion tests the raw exponent
+  vector against the table's packed entries, and the candidate is packed and
+  hashed only when it survives (99 % die there); its divisibility mask comes
+  from a lookup table (one per variable, no branch per threshold). Over Q,
+  the rational reconstruction of a lifted element runs from its last term
+  back, where the largest coefficients are, so an element not yet
+  reconstructible fails at once. The bases are unchanged.
 - **Output** (v0.6968): when `Plus`, `Times` and `Power` carry no user rules
   and every variable is a plain symbol, the basis is built in canonical form
   (the evaluator's own orderless sort) and stamped as evaluated, instead of
@@ -543,7 +586,7 @@ For expensive target orders the front end can route through the **Gröbner walk*
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Eliminate](../../solutions-of-equations/Eliminate/), [Solve](../../solutions-of-equations/Solve/), [NSolve](../../numerical-calculus/NSolve/), [Modulus](../../other-advanced/Modulus/), [Expand](../../algebra/Expand/)
+**See also:** [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/), [Eliminate](../../solutions-of-equations/Eliminate/), [Solve](../../solutions-of-equations/Solve/), [NSolve](../../numerical-calculus/NSolve/), [Modulus](../../algebra/Modulus/)
 
 - Cox, Little & O'Shea, "Ideals, Varieties, and Algorithms" (Springer) — Buchberger's algorithm, monomial orders, and elimination.
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 21 (Gröbner bases).

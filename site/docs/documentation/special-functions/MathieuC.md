@@ -103,7 +103,7 @@ Out[9]= (-a + 2 q Cos[2 x]) MathieuC[a, q, x]
 
 ## References
 
-**See also:** [MathieuCPrime](../../special-functions/MathieuCPrime/), [MathieuCharacteristicA](../../special-functions/MathieuCharacteristicA/), [Cos](../../elementary-functions/Cos/), [N](../../arithmetic/N/), [$MaxNumber](../../expression-information/$MaxNumber/), [Check](../../control-flow/Check/), [Quiet](../../control-flow/Quiet/), [MathieuCharacteristicExponent](../../special-functions/MathieuCharacteristicExponent/)
+**See also:** [MathieuCPrime](../../special-functions/MathieuCPrime/), [MathieuCharacteristicA](../../special-functions/MathieuCharacteristicA/), [Cos](../../elementary-functions/Cos/), [N](../../arithmetic/N/), [$MaxNumber](../../expression-information/$MaxNumber/), [MathieuCharacteristicExponent](../../special-functions/MathieuCharacteristicExponent/), [Check](../../control-flow/Check/), [Quiet](../../control-flow/Quiet/)
 
 - NIST Digital Library of Mathematical Functions, ch. 28 (Mathieu functions and Hill's equation).
 - Source: [`src/special_functions/mathieu.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/mathieu.c)
@@ -111,7 +111,7 @@ Out[9]= (-a + 2 q Cos[2 x]) MathieuC[a, q, x]
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_mathieu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathieu.c)
-- Tests: [`tests/test_special_zeros.c`](https://github.com/stblake/mathilda/blob/main/tests/test_special_zeros.c)
+- Tests: [`tests/test_plot_range_complex.c`](https://github.com/stblake/mathilda/blob/main/tests/test_plot_range_complex.c)
 
 ## Notes & additional examples
 

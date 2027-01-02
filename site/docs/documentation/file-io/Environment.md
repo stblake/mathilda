@@ -75,6 +75,8 @@ Out[6]= Environment[3]
 
 ## References
 
+**See also:** [$Failed](../../control-flow/$Failed/), [Protected](../../expression-information/Protected/)
+
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)

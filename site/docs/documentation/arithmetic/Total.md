@@ -102,7 +102,7 @@ Measured on arm64 Darwin at commit `2dea9cc05`.
 
 ## References
 
-**See also:** [Select](../../data-structures/Select/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/)
+**See also:** [Protected](../../expression-information/Protected/), [Select](../../data-structures/Select/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/)
 
 - Source: [`src/list/list_init.c`](https://github.com/stblake/mathilda/blob/main/src/list/list_init.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

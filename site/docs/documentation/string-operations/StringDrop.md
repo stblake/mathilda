@@ -102,7 +102,7 @@ Out[12]= "aef"
 
 ## References
 
-**See also:** [StringTake](../../string-operations/StringTake/)
+**See also:** [StringTake](../../string-operations/StringTake/), [None](../../expression-information/None/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringdrop.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringdrop.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

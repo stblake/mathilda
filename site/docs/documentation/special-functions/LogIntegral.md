@@ -9,24 +9,70 @@
 
 The logarithmic integral li(z), the principal value of Integral\_0^z dt/Log\[t\], equal to ExpIntegralEi\[Log\[z\]\], with a branch cut on (-Infinity, 1). LogIntegral\[0\] = 0 (also for 0.), LogIntegral\[1\] = -Infinity, LogIntegral\[Infinity\] = Infinity; LogIntegral\[ComplexInfinity\] stays unevaluated. Real and complex arguments evaluate at machine or arbitrary precision; packed arrays, NDArray and Compile share the machine kernel. D\[LogIntegral\[z\], z\] = 1/Log\[z\]. Listable, NumericFunction.
 
-## Examples (4)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (12)
 
 ```mathematica
-In[1]:= N[LogIntegral[2], 40]
-Out[1]= 1.045163780117492784844588889194613136523
+In[1]:= LogIntegral[2.]
+Out[1]= 1.04516
+```
 
-In[2]:= D[LogIntegral[z], z]
-Out[2]= 1/Log[z]
+The same function in another variable
 
-In[3]:= N[LogIntegral[10^6], 30]
-Out[3]= 78627.5491594621819198629107479
+```mathematica
+In[2]:= ExpIntegralEi[Log[2.]]
+Out[2]= 1.04516
+```
 
-In[4]:= N[LogIntegral[1000], 20]
-Out[4]= 177.60965799015222669
+```mathematica
+In[3]:= N[LogIntegral[2], 40]
+Out[3]= 1.045163780117492784844588889194613136523
+
+In[4]:= {LogIntegral[0], LogIntegral[1], LogIntegral[Infinity]}
+Out[4]= {0, -Infinity, Infinity}
+
+In[5]:= LogIntegral[{0.5, 2., 10.}]
+Out[5]= {-0.378671, 1.04516, 6.1656}
+```
+
+Complex arguments
+
+```mathematica
+In[6]:= LogIntegral[1. + I]
+Out[6]= 0.613912 + 2.05958*I
+```
+
+```mathematica
+In[7]:= D[LogIntegral[z], z]
+Out[7]= 1/Log[z]
+
+In[8]:= Integrate[1/Log[x], x]
+Out[8]= LogIntegral[x]
+
+In[9]:= {NIntegrate[1/Log[x], {x, 2, 10}], LogIntegral[10.] - LogIntegral[2.]}
+Out[9]= {5.12044, 5.12044}
+```
+
+Its only zero above 1, the Ramanujan-Soldner constant
+
+```mathematica
+In[10]:= FindRoot[LogIntegral[x], {x, 1.5}]
+Out[10]= {x -> 1.45137}
+```
+
+A count of primes, this function, and the cruder estimate x/Log[x]
+
+```mathematica
+In[11]:= {PrimePi[10^6], LogIntegral[10.^6], 10.^6/Log[10.^6]}
+Out[11]= {78498, 78627.5, 72382.4}
+```
+
+```mathematica
+In[12]:= N[LogIntegral[10^6], 30]
+Out[12]= 78627.5491594621819198629107479
 ```
 
 ## Options & behaviour
@@ -66,29 +112,17 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## Implementation notes
 
-**Algorithm.** `builtin_logintegral` evaluates `li(z)` through the identity
-`li(z) = Ei(Log z)`, reusing `ExpIntegralEi`'s numeric stack rather than
-duplicating it; the principal `Log` supplies the `±i Pi` jump that places the
-branch cut on `(-Infinity, +1)`. Exact special values: `0 -> 0`,
-`1 -> -Infinity`, `Infinity -> Infinity`, `ComplexInfinity`/`Indeterminate ->
-Indeterminate`. Exact non-special numbers (`li[2]`, `li[1/2]`) stay symbolic,
-matching the Wolfram Language; only an inexact argument (or explicit `N[...]`)
-evaluates, by building `ExpIntegralEi[Log[z]]` and evaluating it — a defensive
-check drops the result and stays symbolic if the composition did not reduce. The
-machine kernel `logintegral_machine_complex` is `Ei(clog z)`, declining at
-`z = 0` (Indeterminate) and `z = 1` (pole).
+**Algorithm.** `builtin_logintegral` evaluates `li(z)` through `li(z) = Ei(Log[z])`.
 
-**Data structures.** `Expr`; reuses the `ExpIntegralEi` kernels (`mpfr_eint` /
-the real and complex convergent series); `double complex` machine kernel. ND:
-unary kernel `NDKU_LogIntegral = { logintegral_machine_complex,
-ndk_LogIntegral_r, ... }` (the real kernel is `sf_machine_li`), registered
-`REG_U`, so `packed_aware`. Attributes: `Listable`, `NumericFunction`,
-`Protected`.
+1. Machine arguments go to compiled kernels: `sf_machine_li` for real numbers and `sf_machine_li_c` for complex ones. They decline at the pole `z = 1`.
+2. Any other inexact argument builds `ExpIntegralEi[Log[z]]` and evaluates it, so arbitrary precision comes from `ExpIntegralEi`. If that does not give a number the call stays symbolic.
+3. Exact values are `0 -> 0`, `1 -> -Infinity` and `Infinity -> Infinity`. `Indeterminate` gives `Indeterminate`. Other exact arguments stay symbolic.
 
-**Complexity / limits.** Cost is one `ExpIntegralEi` evaluation. The principal
-`Log` puts the cut on the negative real axis, so `li[-1.]` is complex
-(`Ei(i Pi)`). Exact rationals stay symbolic. `Compile[]` lowers at both scalar
-and rank-1 array shapes (`Compiled -> True`).
+For a negative real argument `Log` takes its principal value, and the result is complex. A call with the wrong number of arguments gives the message `LogIntegral::argx`.
+
+**Data structures.** Doubles in (re, im) pairs on the machine path. Packed lists, `NDArray`s and `Compile[]` use the same machine kernel.
+
+**Complexity / limits.** One exponential integral per value. `D` gives `1/Log[z]`, and `Integrate` returns this function for `1/Log[x]`. Attributes: `Listable`, `NumericFunction`, `Protected`.
 
 - Exact special values: `LogIntegral[0] = 0`, `LogIntegral[1] = -Infinity`,
   `LogIntegral[Infinity] = Infinity`, `LogIntegral[Indeterminate] =
@@ -128,9 +162,9 @@ and rank-1 array shapes (`Compiled -> True`).
 
 ## References
 
-**See also:** [ExpIntegralEi](../../special-functions/ExpIntegralEi/), [Log](../../elementary-functions/Log/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [N](../../arithmetic/N/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [ExpIntegralEi](../../special-functions/ExpIntegralEi/), [Log](../../elementary-functions/Log/), [NDArray](../../linear-algebra/NDArray/), [Real](../../expression-information/Real/), [N](../../arithmetic/N/)
 
-- DLMF §6.2 — the logarithmic integral li.
+- NIST DLMF, §6.2 (definition of the logarithmic integral).
 - Source: [`src/special_functions/logintegral.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/logintegral.c)
 - Specification: [`docs/spec/builtins/special-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/special-functions.md)
 - Tests: [`tests/test_analytic_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_analytic_review.c)
@@ -142,4 +176,9 @@ and rank-1 array shapes (`Compiled -> True`).
 
 ### Notes
 
-`LogIntegral[z]` is the logarithmic integral `li(z)`, the principal value of `Integral_0^z dt/Log[t]`, equal to `ExpIntegralEi[Log[z]]`, with a branch cut on `(-Infinity, 1)`. Its derivative is `1/Log[z]`. `li(x)` is the leading term of the prime-counting approximation `PrimePi[x] ~ li(x)`; for example `li(10^6)` is about `78627.5`, close to `PrimePi[10^6] = 78498`. Real and complex inputs evaluate numerically at machine or arbitrary (MPFR) precision. `LogIntegral[1] = -Infinity`. Listable.
+`LogIntegral[z]` is the logarithmic integral `li(z)`, the principal value of `Integrate[1/Log[t], {t, 0, z}]`, equal to `ExpIntegralEi[Log[z]]`. The integral from 2, often written `Li(x)`, is `LogIntegral[x] - LogIntegral[2]`.
+
+- It has a logarithmic singularity at 1, where the value is `-Infinity`. In the complex plane the branch cut runs along the real axis from `-Infinity` to 1; on `0 < x < 1` the real principal value is returned.
+- Exact arguments other than 0, 1 and `Infinity` stay symbolic. Use `N[..., n]` for `n` digits.
+- By the prime number theorem `PrimePi[x]` is asymptotic to `LogIntegral[x]`.
+- See also: `ExpIntegralEi`, `PrimePi`, `RiemannR`.

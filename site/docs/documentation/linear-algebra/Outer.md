@@ -81,14 +81,14 @@ Out[8]= {{{{1, a, X}, {1, a, Y}}, {{1, b, X}, {1, b, Y}}}, {{{2, a, X}, {2, a, Y
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Orderless](../../expression-information/Orderless/), [Flat](../../expression-information/Flat/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Orderless](../../expression-information/Orderless/), [Flat](../../expression-information/Flat/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
 - Tests: [`tests/test_dense_struct_fixes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dense_struct_fixes.c)
-- Tests: [`tests/test_deriv_array.c`](https://github.com/stblake/mathilda/blob/main/tests/test_deriv_array.c)
 
 ## Notes & additional examples
 

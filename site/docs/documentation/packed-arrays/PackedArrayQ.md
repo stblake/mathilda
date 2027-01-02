@@ -78,14 +78,14 @@ packed-`List` presentation) and allocates only the returned `True`/`False` symbo
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [NDArrayQ](../../other-advanced/NDArrayQ/), [AtomQ](../../expression-information/AtomQ/), [ListQ](../../expression-information/ListQ/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [True](../../control-flow/True/), [List](../../lists-and-iteration/List/), [False](../../control-flow/False/), [Integer](../../expression-information/Integer/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/), [NDArrayQ](../../packed-arrays/NDArrayQ/), [AtomQ](../../expression-information/AtomQ/)
 
 - Source: [`src/ndarray.c`](https://github.com/stblake/mathilda/blob/main/src/ndarray.c)
 - Specification: [`docs/spec/builtins/packed-arrays.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/packed-arrays.md)
 - Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
 - Tests: [`tests/test_audit_packed_arrays.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_packed_arrays.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_betaregularized.c`](https://github.com/stblake/mathilda/blob/main/tests/test_betaregularized.c)
-- Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
 
 ## Notes & additional examples
 

@@ -278,7 +278,7 @@ The incomplete form does the exact rewrites first: `Gamma[a, 0] = Gamma[a]` and 
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [PolyGamma](../../special-functions/PolyGamma/), [N](../../arithmetic/N/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Simplify](../../simplification/Simplify/), [FullSimplify](../../simplification/FullSimplify/), [Infinity](../../mathematical-constants/Infinity/), [NDArray](../../linear-algebra/NDArray/), [PolyGamma](../../special-functions/PolyGamma/)
 
 - DLMF §5.2, §5.5 — the Euler gamma function and the reflection formula.
 - DLMF §5.11 — Stirling's series for ln Gamma.

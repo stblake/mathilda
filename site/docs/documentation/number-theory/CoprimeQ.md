@@ -127,7 +127,7 @@ remainder norm decreases. Sign is ignored (GCD uses magnitudes); `CoprimeQ[]` is
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Listable](../../expression-information/Listable/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — coprimality and the density `6/π²` of coprime pairs.
 - Source: [`src/numbertheory/coprimeq.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/coprimeq.c)

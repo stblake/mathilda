@@ -60,7 +60,7 @@ Out[5]= {Protected}
 
 ## References
 
-**See also:** [Print](../../expression-information/Print/)
+**See also:** [Print](../../expression-information/Print/), [Null](../../control-flow/Null/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

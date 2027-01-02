@@ -97,7 +97,7 @@ expansion is genuinely combinatorial.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Expand](../../algebra/Expand/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Plus](../../arithmetic/Plus/), [Protected](../../expression-information/Protected/), [Expand](../../algebra/Expand/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

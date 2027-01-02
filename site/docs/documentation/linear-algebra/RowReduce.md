@@ -153,7 +153,7 @@ Algorithm choice for the four supported matrix families:
 
 ## References
 
-**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [NullSpace](../../linear-algebra/NullSpace/), [LinearSolve](../../linear-algebra/LinearSolve/), [Inverse](../../linear-algebra/Inverse/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Degree](../../mathematical-constants/Degree/), [MatrixRank](../../linear-algebra/MatrixRank/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [PseudoInverse](../../linear-algebra/PseudoInverse/), [NullSpace](../../linear-algebra/NullSpace/), [LinearSolve](../../linear-algebra/LinearSolve/), [Inverse](../../linear-algebra/Inverse/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Degree](../../mathematical-constants/Degree/), [MatrixRank](../../linear-algebra/MatrixRank/), [Protected](../../expression-information/Protected/)
 
 - E. H. Bareiss, "Sylvester's Identity and Multistep Integer-Preserving Gaussian Elimination", Math. Comp. 22 (1968).
 - Source: [`src/linalg/linsolve.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/linsolve.c)

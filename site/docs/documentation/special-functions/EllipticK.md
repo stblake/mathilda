@@ -432,7 +432,7 @@ a dedicated kernel rather than Taylor-via-`D`, because `d/dm K` at `m = 0` is
 
 ## References
 
-**See also:** [EllipticF](../../special-functions/EllipticF/), [EllipticE](../../special-functions/EllipticE/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [N](../../arithmetic/N/), [ArcSin](../../elementary-functions/ArcSin/), [NIntegrate](../../numerical-calculus/NIntegrate/), [$MaxExtraPrecision](../../arithmetic/$MaxExtraPrecision/)
+**See also:** [EllipticF](../../special-functions/EllipticF/), [EllipticE](../../special-functions/EllipticE/), [EllipticPi](../../special-functions/EllipticPi/), [E](../../mathematical-constants/E/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/)
 
 - M. Abramowitz and I. A. Stegun, *Handbook of Mathematical Functions* (Dover, 1964), §17.3.34 — the `P(t) − log(t) Q(t)` form of `K`.
 - S. L. Moshier, *Cephes Math Library* (1984–2000), `ellpk` — the polynomial-with-logarithm structure (coefficients re-fitted for Mathilda).

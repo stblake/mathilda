@@ -196,7 +196,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/)
 
 - DLMF §8.19 — the generalized exponential integral (8.19.8 power series, 8.19.12 recurrence, 8.19.17 continued fraction).
 - W. H. Press et al., *Numerical Recipes*, §6.3 (expint) — the series / continued-fraction split for E_n.

@@ -95,7 +95,7 @@ sub-failure the whole list is discarded. Always undirected.
 
 ## References
 
-**See also:** [SeedRandom](../../random-number-generation/SeedRandom/), [CycleGraph](../../graphs/CycleGraph/), [Graph](../../graphs/Graph/), [RandomSample](../../random-number-generation/RandomSample/)
+**See also:** [Protected](../../expression-information/Protected/), [SeedRandom](../../random-number-generation/SeedRandom/), [CycleGraph](../../graphs/CycleGraph/), [Graph](../../graphs/Graph/), [RandomSample](../../random-number-generation/RandomSample/)
 
 - P. Erdős and A. Rényi, *On random graphs I*, Publ. Math. Debrecen **6** (1959) 290-297.
 - Source: [`src/graph/generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/generators.c)

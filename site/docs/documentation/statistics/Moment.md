@@ -153,7 +153,7 @@ in auto-compilation.
 
 ## References
 
-**See also:** [CentralMoment](../../statistics/CentralMoment/), [NDArray](../../linear-algebra/NDArray/), [Rational](../../arithmetic/Rational/), [List](../../other-advanced/List/), [Variance](../../data-structures/Variance/)
+**See also:** [Protected](../../expression-information/Protected/), [CentralMoment](../../statistics/CentralMoment/), [NDArray](../../linear-algebra/NDArray/), [Rational](../../arithmetic/Rational/), [List](../../lists-and-iteration/List/), [Variance](../../data-structures/Variance/)
 
 - M. G. Kendall, A. Stuart and J. K. Ord, *The Advanced Theory of Statistics*, Vol. 1 (Griffin, 1987), ch. 3 (moments).
 - Source: [`src/stats/moment.c`](https://github.com/stblake/mathilda/blob/main/src/stats/moment.c)

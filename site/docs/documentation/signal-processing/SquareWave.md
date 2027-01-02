@@ -83,7 +83,7 @@ Out[8]= {1, -1}
 
 ## References
 
-**See also:** [SawtoothWave](../../signal-processing/SawtoothWave/), [TriangleWave](../../signal-processing/TriangleWave/)
+**See also:** [SawtoothWave](../../signal-processing/SawtoothWave/), [TriangleWave](../../signal-processing/TriangleWave/), [Listable](../../expression-information/Listable/)
 
 - A. V. Oppenheim, A. S. Willsky and S. H. Nawab, *Signals and Systems*, 2nd ed. (Prentice Hall, 1997), ch. 3.
 - P. Virtanen et al., *SciPy 1.0: fundamental algorithms for scientific computing in Python*, Nature Methods **17** (2020) 261-272.

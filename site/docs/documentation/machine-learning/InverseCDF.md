@@ -103,7 +103,7 @@ The result is evaluated, so exact `q` gives exact values (`InverseErfc[1]` is `0
 
 ## References
 
-**See also:** [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/)
+**See also:** [Protected](../../expression-information/Protected/), [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/)
 
 - Source: [`src/ml/dist.c`](https://github.com/stblake/mathilda/blob/main/src/ml/dist.c)
 - Specification: [`docs/spec/builtins/machine-learning.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/machine-learning.md)

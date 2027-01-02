@@ -255,6 +255,9 @@ int main(void) {
      * positional assumption still applies alongside it. */
     check_eq("Simplify[Sqrt[x^2], x > 0]", "x");
     check_eq("Simplify[Sqrt[x^2], x > 0, TimeConstraint -> 5]", "x");
+    /* An explicit Assumptions -> Automatic is the default, $Assumptions. */
+    check_eq("Assuming[x > 0, Simplify[Sqrt[x^2], Assumptions -> Automatic]]", "x");
+    check_eq("Simplify[Sqrt[x^2], x > 0, Assumptions -> Automatic]", "x");
     check_eq("Simplify[Sqrt[x^2], Assumptions -> x > 0, TimeConstraint -> 2]", "x");
     /* A tiny budget bails gracefully: terminates fast, returns a real form
      * (never $Aborted, never a crash). The exact form is timing-dependent, so

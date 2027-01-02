@@ -94,7 +94,7 @@ exhausted — never a wrong "no".
 
 ## References
 
-**See also:** [FindHamiltonianCycle](../../graphs/FindHamiltonianCycle/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [Protected](../../expression-information/Protected/), [FindHamiltonianCycle](../../graphs/FindHamiltonianCycle/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - Source: [`src/graph/galg_hamilton.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_hamilton.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

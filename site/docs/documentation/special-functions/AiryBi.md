@@ -140,9 +140,11 @@ Evaluation is layered so each kind of argument takes the most accurate and cheap
 ```text
   exact special values   ->  AiryBi[0] = 1/(3^(1/6) Gamma[2/3]),
                              AiryBi[+Infinity] = Infinity, AiryBi[-Infinity] = 0
-  machine real           ->  unified complex-MPFR core at 53 bits, real part
-  arbitrary real         ->  unified complex-MPFR core at mpfr_get_prec bits
-  complex (any precision) ->  unified complex-MPFR core, Complex[..] result
+  machine real/complex   ->  the raw-double kernel (sf_machine_bessel.c, shared
+                             with ND and Compile[]); where it declines (past
+                             the double range, x < -1.4e10) arb at 53 bits
+  arbitrary real/complex ->  arb (flint_num_airy_*: phase-guarded ladder)
+  arb declined / no FLINT ->  the unified complex-MPFR core below
   everything else        ->  stays symbolic (return NULL)
 ```
 
@@ -203,7 +205,7 @@ Attributes (both heads): Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [AiryAi](../../special-functions/AiryAi/), [N](../../arithmetic/N/), [AiryBiPrime](../../other-advanced/AiryBiPrime/)
+**See also:** [AiryAi](../../special-functions/AiryAi/), [N](../../arithmetic/N/), [AiryBiPrime](../../special-functions/AiryBiPrime/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §9.2, §9.7 — Airy functions: dominant asymptotic series Bi(z) ~ exp(zeta)/(sqrt(pi) z^{1/4}) Sum u_k/zeta^k, and the Bi–Ai connection Bi(z) = e^{iπ/6} Ai(z e^{2πi/3}) + e^{-iπ/6} Ai(z e^{-2πi/3}).
 - DLMF §9.6.3 — Bi(z) = sqrt(z/3) (I_{-1/3}(zeta) + I_{1/3}(zeta)), used by the complex machine kernel.

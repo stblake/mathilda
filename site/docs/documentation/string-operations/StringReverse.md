@@ -70,6 +70,8 @@ Out[8]= {"ba", "dc"}
 
 ## References
 
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
+
 - Source: [`src/strings/stringreverse.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringreverse.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)

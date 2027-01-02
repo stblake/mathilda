@@ -115,7 +115,7 @@ W symmetric with positive-definite imaginary part.
 
 ## References
 
-**See also:** [SiegelReduce](../../algebraic-curves/SiegelReduce/), [EllipticTheta](../../special-functions/EllipticTheta/)
+**See also:** [SiegelReduce](../../algebraic-curves/SiegelReduce/), [Protected](../../expression-information/Protected/), [EllipticTheta](../../special-functions/EllipticTheta/)
 
 - N. D. Elkies, J. Kieffer, Fast evaluation of Riemann theta functions in any dimension, arXiv:2505.22382 (2025).
 - B. Deconinck, M. Heil, A. Bobenko, M. van Hoeij, M. Schmies, Computing Riemann theta functions, Math. Comp. 73 (2004) 1417-1442.

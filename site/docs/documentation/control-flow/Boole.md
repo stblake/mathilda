@@ -24,7 +24,7 @@ Boole is also known as the Iverson bracket, indicator function, and characterist
 
 </details>
 
-## Examples (9)
+## Examples (16)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -44,34 +44,101 @@ In[4]:= Total[Boole[# > 0 & /@ {-1, 2, -3, 4, 5}]]
 Out[4]= 3
 ```
 
-### Applications (5)
+### Applications (12)
 
 ```mathematica
-In[5]:= Boole[3 > 2]
-Out[5]= 1
+In[5]:= {Boole[True], Boole[False]}
+Out[5]= {1, 0}
+```
 
-In[6]:= Boole[{True, False, True}]
-Out[6]= {1, 0, 1}
+The argument is evaluated first
 
-In[7]:= Table[Boole[PrimeQ[n]], {n, 1, 12}]
-Out[7]= {0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0}
+```mathematica
+In[6]:= Boole[3 > 2]
+Out[6]= 1
+```
 
-In[8]:= Sum[Boole[GCD[k, 10] == 1], {k, 1, 10}]
-Out[8]= 4
+It stays as it is while the condition is undecided
 
-In[9]:= Sum[Boole[Mod[k, 3] == 0] k^2, {k, 1, 10}]
-Out[9]= 126
+```mathematica
+In[7]:= Boole[x > 0]
+Out[7]= Boole[x > 0]
+```
+
+```mathematica
+In[8]:= Boole[x > 0] /. x -> 5
+Out[8]= 1
+```
+
+It threads over lists
+
+```mathematica
+In[9]:= Boole[{True, False, True}]
+Out[9]= {1, 0, 1}
+```
+
+```mathematica
+In[10]:= Table[Boole[PrimeQ[n]], {n, 1, 12}]
+Out[10]= {0, 1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0}
+```
+
+Counting the primes up to 100
+
+```mathematica
+In[11]:= Total[Boole[PrimeQ[Range[100]]]]
+Out[11]= 25
+```
+
+The numbers up to 10 that are coprime to 10
+
+```mathematica
+In[12]:= Sum[Boole[GCD[k, 10] == 1], {k, 1, 10}]
+Out[12]= 4
+```
+
+A sum over the multiples of 3 only
+
+```mathematica
+In[13]:= Sum[Boole[Mod[k, 3] == 0] k^2, {k, 1, 10}]
+Out[13]= 126
+```
+
+The length of the region where the condition holds
+
+```mathematica
+In[14]:= Integrate[Boole[x^2 < 2], {x, -5, 5}]
+Out[14]= 2 Sqrt[2]
+```
+
+The identity matrix
+
+```mathematica
+In[15]:= Table[Boole[i == j], {i, 3}, {j, 3}]
+Out[15]= {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}
+```
+
+Only True and False are converted, so this stays
+
+```mathematica
+In[16]:= Boole[1]
+Out[16]= Boole[1]
 ```
 
 ## Implementation notes
 
-`builtin_boole` is a one-argument map from boolean symbols to integers: it returns `1` for the interned `True`, `0` for `False`, and `NULL` (stays unevaluated) for anything else. It is registered `ATTR_LISTABLE | ATTR_PROTECTED`, so the evaluator threads it over `List` arguments automatically and the handler only needs the scalar case.
+**Algorithm.** `builtin_boole` takes one argument and looks at the symbol it has evaluated to: the interned symbol `True` gives the integer 1, `False` gives 0. Any other expression gives `NULL`, so the call stays unevaluated and can be decided later, when a replacement or an assignment settles the condition. The head is `Listable`, so the evaluator threads it over lists before the handler runs. A visible Boolean `NDArray` is an atom and is not threaded; the handler maps its buffer directly to an int64 array of ones and zeros.
+
+`Integrate` and `Sum` recognise `Boole` factors on their own; that code is not part of this function.
+
+**Data structures.** None for a scalar. An array result is one new buffer of the same shape.
+
+**Complexity / limits.** O(1) for a scalar and linear for an array. Attributes: `Listable`, `Protected`.
 
 **Attributes:** `Listable`, `Protected`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [NDArray](../../linear-algebra/NDArray/), [Integer](../../expression-information/Integer/)
 
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
@@ -84,9 +151,6 @@ Out[9]= 126
 
 ### Notes
 
-`Boole[expr]` is the Iverson bracket: it yields `1` when `expr` is `True` and
-`0` when it is `False`, and stays unevaluated otherwise. Being `Listable`, it
-threads element-wise over lists. Combined with `Sum` it turns logical predicates
-into counting and conditional-summation devices: `Sum[Boole[GCD[k, 10] == 1], {k, 1, 10}]`
-counts the integers up to 10 coprime to 10 (Euler's totient phi(10) = 4), and
-weighting the bracket by `k^2` sums squares restricted to a residue class.
+- `Boole[expr]` is the Iverson bracket: `1` for `True` and `0` for `False`. Anything else stays unevaluated.
+- Inside `Sum` and `Integrate` it restricts the range to the points where a condition holds. With `Total` it counts.
+- Attributes: `Listable`, `Protected`.

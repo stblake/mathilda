@@ -13,7 +13,7 @@ Sorts by f in descending order. Over an association, sorts by f of each value, d
 
 Sorts by f using the reversed ordering function p.
 
-## Examples (4)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -27,42 +27,93 @@ In[2]:= ReverseSort[<|"a" -> 3, "b" -> 1, "c" -> 2|>]
 Out[2]= <|"a" -> 3, "c" -> 2, "b" -> 1|>
 ```
 
-### Applications (2)
+### Applications (12)
 
-Descending by absolute value
+The longest string first
 
 ```mathematica
-In[3]:= ReverseSortBy[{1, -5, 3, -2}, Abs]
-Out[3]= {-5, 3, -2, 1}
+In[3]:= ReverseSortBy[{"fig", "banana", "kiwi"}, StringLength]
+Out[3]= {"banana", "kiwi", "fig"}
 ```
 
-Order the pairs by their last entry, descending
+```mathematica
+In[4]:= ReverseSortBy[{{1, x}, {3, y}, {2, z}}, First]
+Out[4]= {{3, y}, {2, z}, {1, x}}
+```
+
+The most frequent letter first
 
 ```mathematica
-In[4]:= ReverseSortBy[{{1, 2}, {3, 1}, {2, 5}}, Last]
-Out[4]= {{2, 5}, {1, 2}, {3, 1}}
+In[5]:= ReverseSortBy[Tally[Characters["banana"]], Last]
+Out[5]= {{"a", 3}, {"n", 2}, {"b", 1}}
+```
+
+With a list of functions the second decides when the first gives equal values
+
+```mathematica
+In[6]:= ReverseSortBy[{{1, 2}, {2, 1}, {1, 3}}, {First, Last}]
+Out[6]= {{2, 1}, {1, 3}, {1, 2}}
+```
+
+Equal keys: the elements themselves are compared, in reverse order too
+
+```mathematica
+In[7]:= ReverseSortBy[{2, -2, 1, -1}, Abs]
+Out[7]= {2, -2, 1, -1}
+```
+
+An association is sorted by its values and keeps its keys
+
+```mathematica
+In[8]:= ReverseSortBy[<|"a" -> 2, "b" -> 5, "c" -> 3|>, Identity]
+Out[8]= <|"b" -> 5, "c" -> 3, "a" -> 2|>
+```
+
+An ordering function for the keys, reversed
+
+```mathematica
+In[9]:= {ReverseSortBy[{1, 3, 2}, Identity, Less], ReverseSortBy[{1, 3, 2}, Identity, Greater]}
+Out[9]= {{3, 2, 1}, {1, 2, 3}}
+```
+
+The operator form
+
+```mathematica
+In[10]:= ReverseSortBy[Last][{{a, 1}, {b, 3}}]
+Out[10]= {{b, 3}, {a, 1}}
+```
+
+The three numbers up to 20 with the most divisors
+
+```mathematica
+In[11]:= Take[ReverseSortBy[Range[20], DivisorSigma[0, #] &], 3]
+Out[11]= {20, 18, 12}
+```
+
+Any head will do
+
+```mathematica
+In[12]:= ReverseSortBy[h[3, 1, 2], Identity]
+Out[12]= h[3, 2, 1]
+```
+
+```mathematica
+In[13]:= ReverseSortBy[{}, f]
+Out[13]= {}
+
+In[14]:= Attributes[ReverseSortBy]
+Out[14]= {Protected}
 ```
 
 ## Implementation notes
 
-**Algorithm.** `builtin_reverse_sort_by` is `Reverse` of `SortBy`: it re-heads its
-arguments onto `SortBy` (`sort_call_as`), calls `builtin_sort_by`, and flips the
-top level with the shared `reverse_top_level` helper. The three-argument form
-`ReverseSortBy[coll, f, p]` is treated as `SortBy[coll, f, p[#2, #1] &]`
-(`sort_by_with_p` with the ordering reversed), which differs from
-`Reverse[SortBy[coll, f, p]]` on ties — again the Mathematica-15 convention.
+**Algorithm.** `builtin_reverse_sort_by` reduces the work to `SortBy`. For two arguments it builds the corresponding `SortBy` call (`sort_call_as`), runs `builtin_sort_by`, and reverses the elements of the result with `reverse_top_level`. Ties are broken by the canonical order of the elements themselves, so after the reversal equal keys appear in reverse canonical order.
 
-As with `ReverseSort`, the `NDArray` arm of `reverse_top_level` is a correctness
-fix: a packed buffer is reversed by a row-sized `memcpy` swap rather than silently
-passing through as `SortBy`'s ascending result. Over an association the sort is by
-`f` of each value.
+The form with an ordering function p is not a reversal of the finished list. `sort_by_with_p` puts the elements in canonical order first and then merge-sorts them with the test `p[key2, key1]`, that is, with the two arguments of p exchanged. An association is sorted by `f` of each value, and the keys go with their values. With one argument the operator form stays unevaluated until it is applied.
 
-**Data structures.** A synthesised `SortBy[...]` call (copies of the arguments)
-and an in-place reversal of the sorted result's argument array (or a row-block
-`memcpy` swap for a packed buffer).
+**Data structures.** The keys are computed once per element and stored next to the elements. A packed array is reversed directly in its buffer, one row at a time.
 
-**Complexity / limits.** `O(n)` key evaluations plus the `O(n log n)` underlying
-`SortBy` and an `O(n)` reversal.
+**Complexity / limits.** n evaluations of `f`, O(n log n) comparisons, and a linear reversal. Attributes: `Protected`.
 
 **Attributes:** `Protected`.
 
@@ -81,8 +132,8 @@ and an in-place reversal of the sorted result's argument array (or a row-block
 
 ### Notes
 
-`ReverseSortBy[list, f]` sorts by `f` in descending order — the `By` companion to
-`ReverseSort`, and the descending counterpart of `SortBy`. The key function `f` is
-applied to each element (or each value, for an association) and the elements are
-ordered by the canonical order of those keys, largest first. A three-argument
-`ReverseSortBy[list, f, p]` ranks the keys with the reversed ordering function `p`.
+- `ReverseSortBy[list, f]` sorts by the values `f[element]` from the last to the first in canonical order. It is the same as `Reverse[SortBy[list, f]]`.
+- `ReverseSortBy[list, f, p]` orders the keys with the function `p`, reversed.
+- Keys are compared in canonical order, not by size. For exact numbers and machine numbers the two agree, but `Sqrt[2]` and `3` are ordered as expressions. Use `N[f[#]] &` in such a case.
+- An atom as the first argument issues `ReverseSortBy::normal`.
+- Attributes: `Protected`.

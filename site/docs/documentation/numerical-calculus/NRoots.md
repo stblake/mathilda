@@ -176,7 +176,7 @@ all diagnostics route through `mth_message`. `NRoots` is `Protected`, not
 
 ## References
 
-**See also:** [Or](../../control-flow/Or/), [Expand](../../algebra/Expand/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
+**See also:** [Or](../../control-flow/Or/), [False](../../control-flow/False/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [Expand](../../algebra/Expand/), [I](../../mathematical-constants/I/), [TimeConstrained](../../time-and-date/TimeConstrained/), [MemoryConstrained](../../control-flow/MemoryConstrained/)
 
 - D. A. Bini, *Numerical computation of polynomial zeros by means of Aberth's method*, Numer. Algorithms **13** (1996) 179–200.
 - O. Aberth, *Iteration methods for finding all zeros of a polynomial simultaneously*, Math. Comp. **27** (1973) 339–344.

@@ -116,14 +116,14 @@ A machine result that only overflows a double is not `Overflow[]`. Each head's m
 
 ## References
 
-**See also:** [Underflow](../../arithmetic/Underflow/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
+**See also:** [Underflow](../../arithmetic/Underflow/), [Protected](../../expression-information/Protected/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [False](../../control-flow/False/), [True](../../control-flow/True/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
+- Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
+- Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_audit_arithmetic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_arithmetic.c)
 - Tests: [`tests/test_audit_number_theory.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_number_theory.c)
-- Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
-- Tests: [`tests/test_besseli.c`](https://github.com/stblake/mathilda/blob/main/tests/test_besseli.c)
 
 ## Notes & additional examples
 

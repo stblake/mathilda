@@ -1,8 +1,16 @@
 ---
 source: src/linalg/det.c
 ---
-**Algorithm.** `builtin_det` validates that the argument is a non-empty square rank-2 tensor (via `get_tensor_dims`; otherwise it emits `Det::matsq` and returns `NULL`), flattens it row-major into an `Expr**`, and computes the determinant by full **Laplace cofactor expansion** along the first row, recursively (`laplace_det`). Each cofactor term is built as `Times[±1, element, minor]` and accumulated with `Plus`, every product/sum being reduced through `eval_and_free`, so cancellation and symbolic simplification happen as the expansion unwinds. This keeps results exact and symbolic for integer, rational, and symbolic matrices.
+**Algorithm.** `builtin_det` picks the first method that fits the entries.
 
-**Data structures.** The matrix is a flat `Expr**` of `n*n` element pointers; recursion carries an explicit `int* cols` index set and a fixed `row` cursor, deleting one column per level rather than copying submatrices. `laplace_det` is exported via `linalg.h` and reused by `Cross`.
+- `Modulus -> p`: `linalg_mod_det` checks every entry modulo `p`, takes the exact determinant and reduces it.
+- Machine numbers: an `NDArray` or packed matrix goes to `ndla_det`, an LU factorisation; `nd_det_small_list` does the same in place for a small list.
+- Integers and rationals: `flint_mat_det`, FLINT's exact `fmpq_mat_det`.
+- Algebraic numbers such as `Sqrt[3]`, `I` or `Root` objects: `flint_qqbar_alg_mat_det`, Gaussian elimination over the number field they generate.
+- Arbitrary precision reals and complexes: `mpfr_det_dispatch`, an LU factorisation.
+- Polynomial entries: `linalg_det_mpoly`, FLINT multivariate arithmetic, giving the expanded determinant.
+- Anything else: `laplace_det`, cofactor expansion along the rows, followed by `Expand` unless an entry has a sum in a denominator.
 
-**Complexity / limits.** Cofactor expansion is `O(n!)`, so it is only practical for small `n`. There is no fraction-free Bareiss or LU fast path in this handler — the larger fraction-free Gauss-Jordan machinery lives in `inv.c`/`linsolve.c` for inversion and solving, not in `Det`.
+**Data structures.** The exact paths work on a flat row-major `Expr**` of `n*n` entries. `laplace_det` carries the list of remaining columns and, up to 32 columns, remembers each minor by the set of columns it keeps, so no minor is computed twice. `Cross` uses the same routine.
+
+**Complexity / limits.** `O(n^3)` field operations for every numeric case. The symbolic cases are exponential: with the memo a dense `n` by `n` matrix costs about `n 2^n` products, and a zero entry skips its whole minor.

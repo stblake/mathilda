@@ -291,7 +291,7 @@ expr_free(res) - the evaluator owns `res` and frees it on a non-NULL return (MEM
 
 ## References
 
-**See also:** [SparseArray](../../data-structures/SparseArray/), [Eigensystem](../../linear-algebra/Eigensystem/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigenvectors](../../linear-algebra/Eigenvectors/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [Root](../../solutions-of-equations/Root/), [Simplify](../../simplification/Simplify/)
+**See also:** [SparseArray](../../data-structures/SparseArray/), [Eigensystem](../../linear-algebra/Eigensystem/), [Protected](../../expression-information/Protected/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigenvectors](../../linear-algebra/Eigenvectors/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [True](../../control-flow/True/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013).
 - J. Demmel and K. Veselić, "Jacobi's Method is More Accurate than QR", SIAM J. Matrix Anal. Appl. 13 (1992).

@@ -129,7 +129,7 @@ unevaluated, and a wrong argument count emits `PrimeOmega::argt`.
 
 ## References
 
-**See also:** [LiouvilleLambda](../../number-theory/LiouvilleLambda/)
+**See also:** [LiouvilleLambda](../../number-theory/LiouvilleLambda/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — the prime-factor counting functions nu and Omega (Chapter 22).
 - Source: [`src/numbertheory/primeomega.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/primeomega.c)

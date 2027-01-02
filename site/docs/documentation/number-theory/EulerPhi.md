@@ -71,7 +71,7 @@ Out[6]= 30
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [FactorInteger](../../number-theory/FactorInteger/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [FactorInteger](../../number-theory/FactorInteger/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — the totient function and Euler's theorem.
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)

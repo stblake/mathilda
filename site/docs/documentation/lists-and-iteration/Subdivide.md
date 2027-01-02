@@ -186,7 +186,7 @@ or symbolic endpoint keeps the exact/general path. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [Range](../../lists-and-iteration/Range/), [Real](../../other-advanced/Real/)
+**See also:** [Protected](../../expression-information/Protected/), [Range](../../lists-and-iteration/Range/), [Real](../../expression-information/Real/)
 
 - Source: [`src/list/subdivide.c`](https://github.com/stblake/mathilda/blob/main/src/list/subdivide.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

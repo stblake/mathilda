@@ -134,6 +134,8 @@ rule order.  A list of subjects threads.
 
 ## References
 
+**See also:** [IgnoreCase](../../string-operations/IgnoreCase/), [Protected](../../expression-information/Protected/)
+
 - Source: [`src/strings/regex/stringreplace.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringreplace.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)

@@ -120,7 +120,7 @@ Out[11]= Hold[TagUnset[h, f[h]]]
 
 ## References
 
-**See also:** [TagSet](../../assignment-and-rules/TagSet/), [TagSetDelayed](../../assignment-and-rules/TagSetDelayed/), [HoldPattern](../../pattern-matching/HoldPattern/), [HoldAll](../../expression-information/HoldAll/), [SubValues](../../expression-information/SubValues/), [Definition](../../expression-information/Definition/), [Set](../../assignment-and-rules/Set/), [SetDelayed](../../assignment-and-rules/SetDelayed/)
+**See also:** [TagSet](../../assignment-and-rules/TagSet/), [TagSetDelayed](../../assignment-and-rules/TagSetDelayed/), [HoldPattern](../../pattern-matching/HoldPattern/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [SubValues](../../expression-information/SubValues/), [Definition](../../expression-information/Definition/)
 
 - Source: [`src/eval.c`](https://github.com/stblake/mathilda/blob/main/src/eval.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

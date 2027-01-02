@@ -50,6 +50,11 @@ In[1]:= Series[Sqrt[1 + x], {x, 0, 5}]
 Out[1]= 1 + 1/2 x - 1/8 x^2 + 1/16 x^3 - 5/128 x^4 + 7/256 x^5 + O[x]^6
 ```
 
+```mathematica
+In[9]:= {Sqrt[1/4], Sqrt[2.], Sqrt[{1, 4, 9}]}  (* exact, machine and list arguments *)
+In[10]:= {Sqrt[x^2], Simplify[Sqrt[x^2], x > 0]}  (* x^2 is not cancelled unless the sign of x is known *)
+```
+
 ### Notes
 
 `Sqrt[n]` is `Power[n, 1/2]`, so it inherits the perfect-square extraction logic:

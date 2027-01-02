@@ -121,7 +121,7 @@ luminance distribution and applied to every pixel.
 
 ## References
 
-**See also:** [Image3D](../../image-processing/Image3D/)
+**See also:** [Image3D](../../image-processing/Image3D/), [Protected](../../expression-information/Protected/)
 
 - R. C. Gonzalez and R. E. Woods, *Digital Image Processing*, 3rd ed. (Pearson, 2008), §3.3 (histogram equalization).
 - Source: [`src/imagecolor.c`](https://github.com/stblake/mathilda/blob/main/src/imagecolor.c)

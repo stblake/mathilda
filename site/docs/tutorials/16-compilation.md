@@ -342,7 +342,7 @@ In[32]:= vk[{0.0, 1.0, 2.0}]
 Out[32]= 3.0
 
 In[33]:= CompileDiagnostics[{{v, _Real, 1}}, Total[Sin[v]^2 + Cos[v]^2]]
-Out[33]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 15, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 15}
+Out[33]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 17, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 17}
 ```
 
 For a much deeper worked example of compiled indexed-array code — a finite-difference
@@ -366,7 +366,7 @@ In[35]:= mean[<|"x" -> 3.0, "y" -> 5.0|>]
 Out[35]= 4.0
 
 In[36]:= CompileDiagnostics[{{a, _Association}}, (Lookup[a, "x"] + Lookup[a, "y"])/2]
-Out[36]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 5, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 7}
+Out[36]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 5, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 6}
 ```
 
 The set-algebra and higher-order operations compile too — `KeyDrop`, `KeyTake`,
@@ -394,7 +394,7 @@ In[42]:= asum[AssociationThread[Range[5], N[Range[5]^2]]]
 Out[42]= 55.0
 
 In[43]:= CompileDiagnostics[{{a, _Association}}, Module[{s = 0.}, Do[s = s + Lookup[a, i], {i, 1, 5}]; s]]
-Out[43]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 14, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 16}
+Out[43]= {"Compiled" -> True, "ResultType" -> "Real", "Instructions" -> 10, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 16}
 ```
 
 Scaling that to a 10⁴-entry association, looked up 10⁷ times:

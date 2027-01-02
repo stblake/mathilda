@@ -173,7 +173,7 @@ Honest decline: a positive-dimensional system over the complexes stays unevaluat
 
 ```mathematica
 In[24]:= Reduce[x^2 + y^2 == 1, {x, y}]
-Out[24]= Reduce[x^2 + y^2 == 1, {x, y}]
+Out[24]= y == -Sqrt[1 - x^2] || y == Sqrt[1 - x^2]
 ```
 
 ## Algorithm
@@ -276,7 +276,7 @@ entire solution set exactly, and a literal `False` is a genuine proof of emptine
 
 ## References
 
-**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [Not](../../control-flow/Not/), [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Xnor](../../control-flow/Xnor/), [Equivalent](../../control-flow/Equivalent/), [Nand](../../control-flow/Nand/)
+**See also:** [Abs](../../arithmetic/Abs/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Arg](../../arithmetic/Arg/), [Conjugate](../../arithmetic/Conjugate/), [Surd](../../special-functions/Surd/), [False](../../control-flow/False/), [Log](../../elementary-functions/Log/)
 
 - Collins & Hong, "Partial Cylindrical Algebraic Decomposition for Quantifier Elimination", J. Symbolic Computation 12 (1991).
 - McCallum, "An Improved Projection Operation for Cylindrical Algebraic Decomposition", in Quantifier Elimination and Cylindrical Algebraic Decomposition (1998).

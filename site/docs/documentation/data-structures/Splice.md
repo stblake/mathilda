@@ -83,7 +83,7 @@ spec) is left unevaluated.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Association](../../data-structures/Association/), [SequenceHold](../../expression-information/SequenceHold/), [HoldAllComplete](../../expression-information/HoldAllComplete/)
+**See also:** [List](../../lists-and-iteration/List/), [Association](../../data-structures/Association/), [SequenceHold](../../expression-information/SequenceHold/), [HoldAllComplete](../../expression-information/HoldAllComplete/)
 
 - Source: [`src/assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/src/assoc_ops.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

@@ -167,7 +167,7 @@ fill is one multiply and one store per entry, whatever the ranks.
 
 ## References
 
-**See also:** [Times](../../arithmetic/Times/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
+**See also:** [Protected](../../expression-information/Protected/), [Times](../../arithmetic/Times/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/)
 
 - Source: [`src/linalg/kronecker.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/kronecker.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

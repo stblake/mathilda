@@ -88,7 +88,7 @@ code should test membership rather than match a printed form. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [InputStream](../../other-advanced/InputStream/), [OutputStream](../../other-advanced/OutputStream/), [Write](../../file-io/Write/), [WriteString](../../file-io/WriteString/), [Put](../../file-io/Put/), [Close](../../file-io/Close/)
+**See also:** [InputStream](../../file-io/InputStream/), [OutputStream](../../file-io/OutputStream/), [Protected](../../expression-information/Protected/), [Write](../../file-io/Write/), [WriteString](../../file-io/WriteString/), [Put](../../file-io/Put/), [Close](../../file-io/Close/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

@@ -7,26 +7,84 @@
 
 \_ or Blank\[\] represents any single expression. \_h or Blank\[h\] represents any single expression with head h.
 
-## Examples (3)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (11)
+
+Matches any single expression
 
 ```mathematica
-In[1]:= MatchQ[5, _]
-Out[1]= True
+In[1]:= {MatchQ[5, _], MatchQ[f[x, y], _]}
+Out[1]= {True, True}
+```
 
-In[2]:= MatchQ[g[a], _g]
-Out[2]= True
+With a head: only expressions with that head
 
-In[3]:= FullForm[x_]
-Out[3]= Pattern[x, Blank[]]
+```mathematica
+In[2]:= {MatchQ[5, _Integer], MatchQ[5., _Integer], MatchQ[g[a], _g]}
+Out[2]= {True, False, True}
+```
+
+Numbers have the heads Integer, Rational, Real and Complex
+
+```mathematica
+In[3]:= Cases[{1, 2.5, "a", x, 1/2, 2 + I}, _Rational | _Complex]
+Out[3]= {1/2, 2 + I}
+```
+
+How it is stored; the name adds Pattern
+
+```mathematica
+In[4]:= {FullForm[_], FullForm[_h], FullForm[x_], FullForm[x_h]}
+Out[4]= {Blank[], Blank[h], Pattern[x, Blank[]], Pattern[x, Blank[h]]}
+```
+
+One blank for each element that is not needed
+
+```mathematica
+In[5]:= Replace[{1, {2}, 3}, {_, x_, _} :> x]
+Out[5]= {2}
+```
+
+Blanks inside a structure
+
+```mathematica
+In[6]:= area[circle[r_]] := Pi r^2; area[square[a_]] := a^2; {area[circle[2]], area[square[3]], area[line[1]]}
+Out[6]= {4 Pi, 9, area[line[1]]}
+```
+
+One blank is exactly one element
+
+```mathematica
+In[7]:= MatchQ[{1, 2}, {_}]
+Out[7]= False
+```
+
+```mathematica
+In[8]:= Count[{{1, 2}, {3}, x, {4, 5}}, {_, _}]
+Out[8]= 2
+
+In[9]:= DeleteCases[{1, "a", 2, "b"}, _String]
+Out[9]= {1, 2}
+
+In[10]:= Position[{x, 5, {6, y}}, _Integer]
+Out[10]= {{2}, {3, 1}}
+
+In[11]:= Attributes[Blank]
+Out[11]= {Protected}
 ```
 
 ## Implementation notes
 
-`Blank` is a pattern object head, not an evaluator builtin: `_` parses to `Blank[]` and `_h` to `Blank[h]`, and `x_` to `Pattern[x, Blank[...]]`. The matcher recognises it in `src/match.c` via `is_blank`, which reports whether a pattern node is `Blank[]` (matches any single expression — `head_out = NULL`) or `Blank[h]` (constrains the head). When a head is present, `match_internal` checks it with `get_expr_head_borrowed` + `expr_eq`, with a special case mapping atomic expression types to their symbolic heads (`Integer`, `Real`, `Symbol`, `String`). A successful single match consumes exactly one argument and continues via `call_parent`. `Blank` and its sequence relatives are also among the pattern heads the matcher treats structurally (e.g. excluded from `OneIdentity`/literal-head handling).
+**What it is.** `Blank` is a pattern object without a C handler. The parser turns `_` into `Blank[]`, `_h` into `Blank[h]` and `x_h` into `Pattern[x, Blank[h]]`.
+
+**What reads it.** The matcher in `match.c`. `is_blank` recognises the object and extracts the head, and `blank_head_matches` compares that head with the head of the expression. Atoms have no stored head, so their type decides: machine and large integers have the head `Integer`, machine and arbitrary-precision reals the head `Real`, and strings and symbols their own. `Blank[]` accepts everything. A match uses up exactly one argument, and then the matcher continues with the rest of the pattern.
+
+A definition such as `f[x_Integer]` is more specific than `f[x_]` and is placed before it when rules are stored, whatever the order in which they were entered.
+
+**Limits.** The test takes constant time for a symbol as head. Attributes: `Protected`.
 
 **Attributes:** `Protected`.
 
@@ -43,4 +101,8 @@ Out[3]= Pattern[x, Blank[]]
 
 ### Notes
 
-`_` (`Blank[]`) matches any single expression; `_h` (`Blank[h]`) matches any single expression whose head is `h` (Out[2]). A named blank `x_` is `Pattern[x, Blank[]]` (Out[3]), binding the match to `x`.
+- `_` is `Blank[]` and `_h` is `Blank[h]`. `x_` gives the matched expression the name `x`.
+- `_h` compares the head only. It does not test a property: for that use `_?EvenQ` or a condition with `/;`.
+- `_h` needs `h` exactly: `_Real` does not match an integer, and no head stands for all kinds of numbers. Use `_?NumberQ` for that.
+- `__` matches one or more expressions and `___` any number.
+- Attributes: `Protected`.

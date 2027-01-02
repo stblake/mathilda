@@ -113,7 +113,7 @@ Out[11]= 10001
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/), [LeafCount](../../expression-information/LeafCount/), [ByteCount](../../expression-information/ByteCount/)
+**See also:** [Protected](../../expression-information/Protected/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/), [LeafCount](../../expression-information/LeafCount/), [ByteCount](../../expression-information/ByteCount/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

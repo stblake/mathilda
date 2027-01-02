@@ -197,7 +197,7 @@ makes `Exponent[expr, {f1, f2, ...}]` thread into a per-form list for free.
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [Times](../../arithmetic/Times/)
+**See also:** [I](../../mathematical-constants/I/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Times](../../arithmetic/Times/)
 
 - Source: [`src/poly/exponent.c`](https://github.com/stblake/mathilda/blob/main/src/poly/exponent.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

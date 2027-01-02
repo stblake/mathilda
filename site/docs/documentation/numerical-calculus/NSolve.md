@@ -7,7 +7,7 @@
 
 **`NSolve[expr, vars]`**
 
-gives numerical approximations to the solutions of the equation or system expr for the variables vars, as a list of replacement-rule lists. NSolve\[expr, vars, Reals\] restricts to real solutions; the default domain is the complexes. vars may be a single variable or a list; NSolve\[{e1, e2, ...}, vars\] is the conjunction e1 && e2 && .... A working precision may be given as a trailing positional argument or via WorkingPrecision. Results: {} no solutions, {{x-\>s,...},...} the solutions (univariate roots are repeated by multiplicity), {{}} the universal solution. A univariate polynomial equation is solved with NRoots; square zero-dimensional polynomial systems use a Groebner-basis multiplication-matrix eigenvalue method (Method -\> "Symbolic" uses lexicographic elimination); other equations fall back to Solve or FindRoot seeding. Integer, real, and complex coefficients are handled at machine and arbitrary precision. Constraints -- a != b, \<, \<=, \>, \>= and chains, Element/NotElement\[x, Reals|Integers|Complexes\], combined with And, Or, Not, Implies, Xor -- are decided on the solutions of the equations (a variable in an inequality is real; values within 2^(-p/2) of a boundary, relative to the solution scale, count as on it); one that cannot be decided numerically leaves NSolve unevaluated (NSolve::ncon).
+gives numerical approximations to the solutions of the equation or system expr for the variables vars, as a list of replacement-rule lists. NSolve\[expr, vars, Reals\] restricts to real solutions; the default domain is the complexes. vars may be a single variable or a list; NSolve\[{e1, e2, ...}, vars\] is the conjunction e1 && e2 && .... A working precision may be given as a trailing positional argument or via WorkingPrecision. Results: {} no solutions, {{x-\>s,...},...} the solutions (univariate roots are repeated by multiplicity), {{}} the universal solution. A univariate polynomial equation is solved with NRoots; square zero-dimensional polynomial systems use a Groebner-basis multiplication-matrix eigenvalue method (Method -\> "Symbolic" uses lexicographic elimination). Over Reals, a system of elementary functions (Exp, Log, powers, circular, hyperbolic and inverse functions, Abs) is solved by interval branch-and-prune with the Krawczyk operator: every root is proven unique in its box and the rest of the region excluded, so the answer is complete; a system with infinitely many real roots, or outside those functions, falls back to Solve. Other equations use Solve, then FindRoot seeding. Integer, real, and complex coefficients are handled at machine and arbitrary precision. Constraints -- a != b, \<, \<=, \>, \>= and chains, Element/NotElement\[x, Reals|Integers|Complexes\], combined with And, Or, Not, Implies, Xor -- are decided on the solutions of the equations (a variable in an inequality is real; values within 2^(-p/2) of a boundary, relative to the solution scale, count as on it); one that cannot be decided numerically leaves NSolve unevaluated (NSolve::ncon).
 
 <details>
 <summary>Notes</summary>
@@ -27,7 +27,7 @@ In[1]:= NSolve[x^5 - 2 x + 3 == 0, x, Reals]
 Out[1]= {{x -> -1.42361}}
 
 In[2]:= NSolve[{x^2 + y^2 == 1, x^3 - y^3 == 2}, {x, y}]
-Out[2]= {{x -> -1.09791 + 0.839887*I, y -> 1.09791 + 0.839887*I}, {x -> -1.09791 - 0.839887*I, y -> 1.09791 - 0.839887*I}, {x -> 1.22333 + 0.0729987*I, y -> 0.125423 - 0.712005*I}, {x -> 1.22333 - 0.0729987*I, y -> 0.125423 + 0.712005*I}, {x -> -0.125423 + 0.712005*I, y -> -1.22333 - 0.0729987*I}, {x -> -0.125423 - 0.712005*I, y -> -1.22333 + 0.0729987*I}}
+Out[2]= {{x -> 1.22333 - 0.0729987*I, y -> 0.125423 + 0.712005*I}, {x -> -1.09791 + 0.839887*I, y -> 1.09791 + 0.839887*I}, {x -> -0.125423 + 0.712005*I, y -> -1.22333 - 0.0729987*I}, {x -> -0.125423 - 0.712005*I, y -> -1.22333 + 0.0729987*I}, {x -> 1.22333 + 0.0729987*I, y -> 0.125423 - 0.712005*I}, {x -> -1.09791 - 0.839887*I, y -> 1.09791 - 0.839887*I}}
 
 In[3]:= NSolve[{x^2 + y^3 == 1, 2 x + 3 y == 4}, {x, y}, Reals]
 Out[3]= {{x -> 7.93641, y -> -3.95761}}
@@ -43,7 +43,7 @@ Out[5]= {{x -> -6.99909}, {x -> 2.22154}}
 
 ```mathematica
 In[6]:= NSolve[{x^2 + y^2 == 1, x^3 - y^3 == 2}, {x, y}, WorkingPrecision -> 25]
-Out[6]= {{x -> -1.097911672722823576416400 + 0.8398869216156592036228028*I, y -> 1.097911672722823576416400 + 0.8398869216156592036228028*I}, {x -> -1.097911672722823576416400 - 0.8398869216156592036228028*I, y -> 1.097911672722823576416400 - 0.8398869216156592036228028*I}, {x -> 1.223334898413103376689581 + 0.07299873839044256985546615*I, y -> 0.1254232256902798002731818 - 0.7120045248531476485549890*I}, {x -> 1.223334898413103376689581 - 0.07299873839044256985546615*I, y -> 0.1254232256902798002731818 + 0.7120045248531476485549890*I}, {x -> -0.1254232256902798002731818 + 0.7120045248531476485549890*I, y -> -1.223334898413103376689581 - 0.07299873839044256985546615*I}, {x -> -0.1254232256902798002731818 - 0.7120045248531476485549890*I, y -> -1.223334898413103376689581 + 0.07299873839044256985546615*I}}
+Out[6]= {{x -> 1.223334898413103376689581 - 0.07299873839044256985546615*I, y -> 0.1254232256902798002731818 + 0.7120045248531476485549890*I}, {x -> -1.097911672722823576416400 + 0.8398869216156592036228028*I, y -> 1.097911672722823576416400 + 0.8398869216156592036228028*I}, {x -> -0.1254232256902798002731818 + 0.7120045248531476485549890*I, y -> -1.223334898413103376689581 - 0.07299873839044256985546615*I}, {x -> -0.1254232256902798002731818 - 0.7120045248531476485549890*I, y -> -1.223334898413103376689581 + 0.07299873839044256985546615*I}, {x -> 1.223334898413103376689581 + 0.07299873839044256985546615*I, y -> 0.1254232256902798002731818 - 0.7120045248531476485549890*I}, {x -> -1.097911672722823576416400 - 0.8398869216156592036228028*I, y -> 1.097911672722823576416400 - 0.8398869216156592036228028*I}}
 ```
 
 ### Worked examples (1)
@@ -185,7 +185,7 @@ form, default 1234). `NSolve[expr, vars, Reals]` filters to real values; the
 
 ## References
 
-**See also:** [Implies](../../control-flow/Implies/), [Xor](../../control-flow/Xor/), [Equivalent](../../control-flow/Equivalent/), [Not](../../control-flow/Not/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Power](../../arithmetic/Power/)
+**See also:** [Protected](../../expression-information/Protected/), [Reals](../../expression-information/Reals/), [Exp](../../elementary-functions/Exp/), [Log](../../elementary-functions/Log/), [Sqrt](../../arithmetic/Sqrt/), [Sin](../../elementary-functions/Sin/), [Csc](../../elementary-functions/Csc/), [ArcSin](../../elementary-functions/ArcSin/)
 
 - H. M. Möller and H. J. Stetter, *Multivariate polynomial equations with multiple zeros solved by matrix eigenproblems*, Numer. Math. **70** (1995) 311–329.
 - D. A. Cox, J. Little and D. O'Shea, *Using Algebraic Geometry*, 2nd ed. (Springer, 2005), ch. 2 — the eigenvalue method for zero-dimensional ideals.

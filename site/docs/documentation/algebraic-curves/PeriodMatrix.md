@@ -131,7 +131,7 @@ Out[12]= PeriodMatrix[-1 - x^2 + y^2, {x, y}]
 
 ## References
 
-**See also:** [MonodromyGroup](../../algebraic-curves/MonodromyGroup/), [HomologyBasis](../../algebraic-curves/HomologyBasis/), [Precision](../../arithmetic/Precision/), [JInvariant](../../algebraic-curves/JInvariant/)
+**See also:** [MonodromyGroup](../../algebraic-curves/MonodromyGroup/), [HomologyBasis](../../algebraic-curves/HomologyBasis/), [Protected](../../expression-information/Protected/), [Precision](../../arithmetic/Precision/), [JInvariant](../../algebraic-curves/JInvariant/)
 
 - B. Deconinck, M. van Hoeij, Computing Riemann matrices of algebraic curves, Physica D 152-153 (2001) 28-46.
 - N. Bruin, J. Sijsling, A. Zotine, Numerical computation of endomorphism rings of Jacobians, ANTS XIII, Open Book Series 2 (2019); arXiv:1807.02605.

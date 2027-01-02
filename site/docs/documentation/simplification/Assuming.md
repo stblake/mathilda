@@ -76,7 +76,7 @@ OwnValue.
 
 ## References
 
-**See also:** [$Assumptions](../../simplification/$Assumptions/), [Simplify](../../simplification/Simplify/), [HoldRest](../../other-advanced/HoldRest/)
+**See also:** [$Assumptions](../../simplification/$Assumptions/), [Simplify](../../simplification/Simplify/), [HoldRest](../../expression-information/HoldRest/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/simp/simp_builtins.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_builtins.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)

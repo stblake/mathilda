@@ -9,24 +9,59 @@
 
 The formal sum of body\[\\[Alpha\]\] over the roots \\[Alpha\] of p\[\\[Alpha\]\] == 0.  Held symbolic form, used by the rational integrator's NaiveLogPart fallback when the logarithmic part cannot be expressed in closed-form real elementary functions. Differentiation threads through the body Function: D\[RootSum\[f1, Function\[t, body\]\], x\] == RootSum\[f1, Function\[t, D\[body, x\]\]\].
 
-## Examples (4)
+## Examples (7)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (7)
+
+The sum of the squares of the roots, found without the roots
 
 ```mathematica
-In[1]:= RootSum[Function[t, t^2 + t + 1], Function[t, t^3]]
-Out[1]= 2
+In[1]:= RootSum[#^3 + # + 1 &, #^2 &]
+Out[1]= -2
+```
 
-In[2]:= RootSum[#^2 + 1 &, # &]
-Out[2]= 0
+Any rational function of the root gives an exact result
 
-In[3]:= Integrate[1/(x^3 - x + 1), x]
-Out[3]= RootSum[1 - #1 + #1^3 &, Log[x - #1]/(-1 + 3 #1^2) &]
+```mathematica
+In[2]:= RootSum[#^3 - # - 1 &, 1/(z - #) &]
+Out[2]= (-1 + 3 z^2)/(-1 - z + z^3)
+```
 
-In[4]:= D[RootSum[Function[t, t^3 + t + 1], Function[t, Log[x - t]/t]], x]
-Out[4]= (-1 + 3 x - x^2)/(1 + x + x^3)
+Other functions are kept as a sum over the roots
+
+```mathematica
+In[3]:= RootSum[#^3 + # + 1 &, Exp[#] &]
+Out[3]= RootSum[#1^3 + #1 + 1 &, Exp[#1] &]
+```
+
+And can be evaluated numerically
+
+```mathematica
+In[4]:= N[RootSum[#^3 + # + 1 &, Exp[#] &]]
+Out[4]= 1.62487
+```
+
+Integrals of rational functions are written with RootSum when the roots have no simple form
+
+```mathematica
+In[5]:= int = Integrate[1/(x^3 - x + 1), x]
+Out[5]= RootSum[1 - #1 + #1^3 &, Log[x - #1]/(-1 + 3 #1^2) &]
+```
+
+Differentiating gives the integrand back
+
+```mathematica
+In[6]:= Together[D[int, x]]
+Out[6]= 1/(1 - x + x^3)
+```
+
+Differentiation acts on the function inside
+
+```mathematica
+In[7]:= D[RootSum[Function[t, t^3 + t + 1], Function[t, Log[x - t]/t]], x]
+Out[7]= (-1 + 3 x - x^2)/(1 + x + x^3)
 ```
 
 ## Algorithm
@@ -56,19 +91,15 @@ Splitting this module out of intrat.c keeps the held-symbolic machinery availabl
 
 ## Implementation notes
 
-**Algorithm.** `RootSum[Function[d], Function[body]]` denotes the sum of `body` over the roots of the squarefree polynomial `d`. It is a *held* symbolic head (`ATTR_HOLDALL`); `builtin_rootsum` does not expand the sum but tries one closed-form collapse via `rootsum_try_lagrange`. The recognised identity is the Hermite/Lagrange interpolation collapse
+**Algorithm.** `builtin_rootsum` brings both functions into slot form and tries three evaluations in turn; if none applies the call stays symbolic.
 
-```
-  Σ_i  a(α_i) / (d'(α_i) (x − α_i))  ==  a(x) / d(x)
-```
+- `rootsum_try_lagrange` recognises `a(r)/(d'(r) (x - r))` summed over the roots of a squarefree `d`, which is `a(x)/d(x)` by Lagrange interpolation. This is the form that appears when the logarithmic part of an integral is differentiated.
+- `rootsum_try_rational` handles any rational function of the root, for a squarefree polynomial of degree at most 12. It inverts the denominator modulo the polynomial, which leaves a polynomial in the root, and sums that with Newton's identities for the power sums of the roots.
+- `rootsum_try_numeric` applies when the polynomial or the function contains an inexact number: the roots come from `NRoots` at the precision of the input, and the values are added.
 
-valid for squarefree `d` with roots `α_i` and `deg(a) < deg(d)`. This is exactly the form produced by differentiating the log part of a rational integral (`D[RootSum[Function[d], Log[x−#]/d'(#)&], x]`).
+**Data structures.** Two pure functions. `root_make_rootsum`, called by the rational integrator (`src/intrat.c`), builds them in the form with `#1`. A small table remembers pairs for which the rational method does not apply, so that repeated evaluation is cheap.
 
-The collapse works in `Slot[1]` form: it scans the body for a literal `Plus[x, Times[-1, Slot[1]]]` factor to identify the external variable `x` (`find_x_minus_slot1`), computes `d'` as `D[d, Slot[1]]`, reconstructs `a(#) = body · (x−#) · d'(#)` and simplifies it with `Cancel[Together[...]]` (`simplify_rational`). If the simplified `a` still contains `x` the body did not fit the shape and it bails (`NULL`). Otherwise it substitutes `Slot[1] -> x` in both `a` and `d` (`subst_slot1`) and returns `Together[a(x)/d(x)]`.
-
-**Construction.** `root_make_rootsum` (called from the rational-integration log part, `src/intrat.c`) canonicalises the bound variable into the 1-arg `Function[...Slot[1]...]` form via `substitute_bvar_with_slot`, avoiding leaked context-qualified symbols. D over `RootSum` threads through the body in `src/deriv.c`.
-
-**Limits.** Only the single Lagrange shape is recognised; any other `RootSum` (including numeric expansion over actual roots) is left unevaluated.
+**Complexity / limits.** The roots are never computed in the exact methods. Derivatives are handled by `src/deriv.c`, which differentiates the body. Attribute: `Protected`.
 
 **Attributes:** `Protected`.
 
@@ -86,8 +117,11 @@ The collapse works in `Slot[1]` form: it scans the body for a literal `Plus[x, T
 
 ### Notes
 
-`RootSum[f, form]` denotes the formal sum of `form[a]` over the roots `a` of
-`f[a] == 0` and is kept as a held symbolic object. It is produced by the
-rational integrator's `NaiveLogPart` fallback when the logarithmic part of an
-integral cannot be written with real elementary functions; differentiation
-threads through the `form` function.
+`RootSum[f, form]` is the sum of `form[r]` over all roots `r` of the polynomial equation
+`f[r] == 0`, real and complex. Both arguments are pure functions, or symbols with such
+values.
+
+- A rational `form` is summed exactly, for a squarefree polynomial of degree up to 12.
+- Otherwise the sum stays symbolic. `N`, or any machine number in `f` or `form`, evaluates it numerically.
+- `D` differentiates the function inside.
+- For a polynomial of low degree the roots can be written out instead: `Total[form /@ (x /. Solve[f[x] == 0, x])]`.

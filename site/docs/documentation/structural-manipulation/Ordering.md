@@ -128,7 +128,7 @@ with `ResultType -> Array`, lowering to a delegated buffer argsort.
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/), [List](../../other-advanced/List/), [Association](../../data-structures/Association/)
+**See also:** [All](../../expression-information/All/), [Protected](../../expression-information/Protected/), [Sort](../../data-structures/Sort/), [True](../../control-flow/True/), [False](../../control-flow/False/), [List](../../lists-and-iteration/List/), [Association](../../data-structures/Association/)
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

@@ -84,7 +84,7 @@ negative one, `h^n Pochhammer[x/h - n + 1, n]` otherwise. `n = 0` keeps the exac
 
 ## References
 
-**See also:** [Expand](../../algebra/Expand/), [D](../../calculus/D/), [N](../../arithmetic/N/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Expand](../../algebra/Expand/), [D](../../calculus/D/), [N](../../arithmetic/N/)
 
 - Source: [`src/numbertheory/numbertheory.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/numbertheory.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

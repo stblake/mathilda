@@ -16,6 +16,13 @@ In[1]:= IntervalIntersection[Interval[{1, 2}], Interval[{5, 6}]]  (* disjoint in
 In[1]:= IntervalIntersection[Interval[{0, 4}], Interval[{1, 2}, {3, 5}]]  (* a multi-segment interval keeps each overlapping piece *)
 ```
 
+```mathematica
+In[5]:= IntervalIntersection[Interval[{1, 2}], Interval[{2, 3}]]  (* intervals are closed, so touching ones share a single point *)
+In[6]:= IntervalIntersection[Interval[{-Infinity, 3}], Interval[{1, Infinity}]]  (* unbounded intervals are allowed *)
+In[7]:= IntervalIntersection[Interval[{0, Pi}], Interval[{3, 4}]]  (* exact endpoints stay exact *)
+In[8]:= IntervalIntersection[Interval[{9.7, 9.9}], Interval[{9.78, 9.83}], Interval[{9.8, 10.1}]]  (* combining three measurements of one quantity *)
+```
+
 ### Notes
 
 `IntervalIntersection[i1, i2, ...]` gives the interval of points common to all its

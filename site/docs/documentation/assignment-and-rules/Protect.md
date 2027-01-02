@@ -140,14 +140,14 @@ v0.301), and `Unprotect` always lifts it.
 
 ## References
 
-**See also:** [Unprotect](../../assignment-and-rules/Unprotect/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [SetAttributes](../../expression-information/SetAttributes/), [ClearAttributes](../../expression-information/ClearAttributes/), [List](../../other-advanced/List/), [Head](../../structural-manipulation/Head/), [First](../../data-structures/First/)
+**See also:** [Unprotect](../../assignment-and-rules/Unprotect/), [Protected](../../expression-information/Protected/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [SetAttributes](../../expression-information/SetAttributes/), [ClearAttributes](../../expression-information/ClearAttributes/), [List](../../lists-and-iteration/List/), [Head](../../structural-manipulation/Head/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)
 - Tests: [`tests/test_audit_assignment_and_rules.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_assignment_and_rules.c)
 - Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
-- Tests: [`tests/test_clearall_remove_protect.c`](https://github.com/stblake/mathilda/blob/main/tests/test_clearall_remove_protect.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 
 ## Notes & additional examples
 

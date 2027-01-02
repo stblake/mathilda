@@ -1,26 +1,14 @@
 ---
 source: src/meminfo.c
 ---
-**Algorithm.** `builtin_memoryinuse` (`src/meminfo.c`) returns the process's
-current **resident set size** in bytes, read by `meminfo_current`:
-`mach_task_basic_info`'s `resident_size` on macOS (already bytes), and the
-resident-pages field of `/proc/self/statm` scaled by `sysconf(_SC_PAGESIZE)` on
-Linux (not an assumed 4096, so a 16 KiB-page kernel is correct). This is
-deliberately **not** Mathematica's quantity — Wolfram counts only the current
-session's data, whereas RSS also includes the binary, the shared libraries (GMP,
-MPFR, LAPACK, Readline, Raylib), the stacks, and allocator slack. RSS was chosen
-because it is the number Activity Monitor and `top` report, which is what a
-notebook status bar wants to agree with.
+**Algorithm.** `builtin_memoryinuse` asks the operating system for the resident set size of the process through
+`meminfo_current`. On macOS this is the field `resident_size` of `mach_task_basic_info`. On Linux it is the number of resident pages in
+`/proc/self/statm` times the page size reported by `sysconf`. The result is an integer number of bytes.
 
-**Data structures.** None of its own — one OS query filling a `uint64_t`, returned
-as an `EXPR_INTEGER`. `MemoryInUse[]` takes no arguments; the one-argument
-subkernel form is rejected (`arg_count != 0` returns `NULL`) because there are no
-subkernels to ignore silently.
+The value covers the whole process: the program, shared libraries such as GMP, MPFR and LAPACK, the stacks, and memory that
+the allocator holds without using it. It is not a count of the session's data.
 
-**Complexity / limits.** `O(1)` (a syscall / small file read). On a platform that
-offers no way to ask, `meminfo_current` fails and the builtin returns `NULL`
-(stays unevaluated) rather than reporting `0` — a zero would read as "no memory
-in use", which is false and plausible in a status bar. **The value changes from
-run to run**, so examples assert only structure (`Head[MemoryInUse[]]` is
-`Integer`, `MemoryInUse[] > 0`), never a literal byte count. Attributes
-`Protected`.
+**Data structures.** None; one system query per call.
+
+**Complexity / limits.** Constant time. If the platform offers no way to ask, the call stays unevaluated instead of giving 0. Arguments are not accepted. The
+value changes from run to run. Attribute: `Protected`.

@@ -20,7 +20,7 @@ Method -\> "MemoizedExpansion" (row expansion memoised on the used column set; z
 
 </details>
 
-## Examples (7)
+## Examples (19)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -57,6 +57,78 @@ Out[6]= {-3, -5, -105, 81, 6765}
 ```mathematica
 In[7]:= m = RandomInteger[46, {18, 18}]; Permanent[m, Modulus -> 47] === Mod[Permanent[m], 47]
 Out[7]= True
+```
+
+### Applications (12)
+
+Like a determinant without the minus signs
+
+```mathematica
+In[8]:= Permanent[{{a, b}, {c, d}}]
+Out[8]= b c + a d
+```
+
+```mathematica
+In[9]:= Permanent[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}}]
+Out[9]= 463
+
+In[10]:= Permanent[{{1.5, 2}, {0.5, 1}}]
+Out[10]= 2.5
+
+In[11]:= Permanent[ConstantArray[1, {6, 6}]] == 6!
+Out[11]= True
+```
+
+Permutations of 6 objects without a fixed point
+
+```mathematica
+In[12]:= Permanent[Table[If[i == j, 0, 1], {i, 6}, {j, 6}]]
+Out[12]= 265
+```
+
+Ways to assign four people to jobs they can do
+
+```mathematica
+In[13]:= Permanent[{{1, 1, 0, 0}, {1, 1, 1, 0}, {0, 1, 1, 1}, {0, 0, 1, 1}}]
+Out[13]= 5
+```
+
+Band matrices of ones give Fibonacci numbers
+
+```mathematica
+In[14]:= Table[Permanent[Table[If[Abs[i - j] <= 1, 1, 0], {i, n}, {j, n}]], {n, 1, 8}]
+Out[14]= {1, 2, 3, 5, 8, 13, 21, 34}
+```
+
+```mathematica
+In[15]:= Permanent[{{1/2, 1/3}, {1/4, 1/5}}]
+Out[15]= 11/60
+```
+
+10 mod 7
+
+```mathematica
+In[16]:= Permanent[{{1, 2}, {3, 4}}, Modulus -> 7]
+Out[16]= 3
+```
+
+The method does not change an exact result
+
+```mathematica
+In[17]:= Table[Permanent[{{1, 2, 3}, {4, 5, 6}, {7, 8, 10}}, Method -> m], {m, {"Glynn", "Ryser", "MixedCoefficient", "MemoizedExpansion"}}]
+Out[17]= {463, 463, 463, 463}
+```
+
+```mathematica
+In[18]:= Permanent[{{x, 1}, {1, x}}, Method -> "MemoizedExpansion"]
+Out[18]= 1 + x^2
+```
+
+A sparse matrix may be large
+
+```mathematica
+In[19]:= Permanent[IdentityMatrix[100]]
+Out[19]= 1
 ```
 
 ## Algorithm
@@ -135,6 +207,21 @@ Memory (SPEC section 4): the call is borrowed; results are fresh.
 
 ## Implementation notes
 
+**Algorithm.** `builtin_permanent` reads the options in `perm_parse_opts`, and `perm_plan` selects one of four algorithms: expansion along rows with a table of column sets, the same computation from the bottom up (`"MixedCoefficient"`), Ryser's formula, and Glynn's formula. The last two visit their terms in Gray code order, so that each step updates the `n` row sums by one column. The automatic choice is the expansion for `n <= 3` and for symbolic matrices, and a Gray code method for dense numeric ones. For a matrix less than half full the bottom-up method runs first, with a limit on its work.
+
+The arithmetic is chosen by the entries:
+
+- machine numbers use doubles; a result that overflows is recomputed as an arbitrary-precision number;
+- arbitrary-precision numbers use guard bits;
+- exact rationals are scaled to integers and computed modulo several word-size primes, then combined by the Chinese remainder theorem;
+- symbolic polynomials use FLINT polynomials, and other entries the evaluator.
+
+With `Modulus -> m` the algorithm runs directly in residues when `m < 2^50`; otherwise the exact value is reduced.
+
+**Data structures.** Hash tables keyed by bit sets of columns; flat arrays of numbers for the Gray code loops.
+
+**Complexity / limits.** About `n 2^n` operations for a dense matrix, with Glynn's formula half of that. Beyond size 62 only the column-set methods apply, so a large matrix must be sparse. Attribute: `Protected`.
+
 - `Protected`. `Permanent::matsq` for anything that is not a non-empty square matrix, `Permanent::argx` for a wrong argument count, `Permanent::bdmtd` for an unknown `Method`, `Permanent::modp` for a bad `Modulus`, and `Permanent::optx` for an unknown option.
 - **The four methods.** Each is written once, against a small ring interface, and runs in every arithmetic family below.
   - `"MemoizedExpansion"` expands along the rows and memoises each partial permanent by the set of columns already used. A zero entry prunes its whole subtree, so a dense matrix costs n·2ⁿ and a sparse one only its reachable column sets. Column sets are multiword bitsets, so there is no size cap: a tridiagonal 80×80 is instant.
@@ -174,8 +261,35 @@ Memory (SPEC section 4): the call is borrowed; results are fresh.
 
 ## References
 
-**See also:** [Modulus](../../other-advanced/Modulus/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [Mod](../../arithmetic/Mod/), [PolynomialMod](../../algebra/PolynomialMod/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [Plus](../../arithmetic/Plus/)
+**See also:** [Automatic](../../expression-information/Automatic/), [Protected](../../expression-information/Protected/), [Method](../../expression-information/Method/), [Modulus](../../algebra/Modulus/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [Mod](../../arithmetic/Mod/), [PolynomialMod](../../algebra/PolynomialMod/)
 
-- Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
+- H. J. Ryser, *Combinatorial Mathematics* (1963).
+- D. G. Glynn, *The permanent of a square matrix*, European J. Combin. **31** (2010) 1887-1891.
+- L. G. Valiant, *The complexity of computing the permanent*, Theoret. Comput. Sci. **8** (1979) 189-201.
+- Source: [`src/linalg/permanent.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/permanent.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_permanent.c`](https://github.com/stblake/mathilda/blob/main/tests/test_permanent.c)
+
+## Notes & additional examples
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Method` | `Automatic` | the algorithm, see below |
+| `Modulus` | `0` | with an integer `m >= 2`, the result modulo `m`; `0` means no reduction |
+
+The values of `Method`:
+
+- `Automatic` uses `"MemoizedExpansion"` for symbolic entries and up to size 3. A dense numeric matrix uses `"Glynn"`, or `"Ryser"` for an even modulus. A matrix with fewer than half of its entries nonzero tries `"MixedCoefficient"` first and falls back when that grows too large.
+- `"MemoizedExpansion"` expands along the rows and remembers the value for each set of columns. Good for symbolic and sparse matrices; no subtractions.
+- `"MixedCoefficient"` builds up the products row by row, one value for each set of columns used. Good for sparse and band matrices.
+- `"Ryser"` is inclusion and exclusion over the sets of columns.
+- `"Glynn"` is a sum over vectors of signs, with half as many terms as `"Ryser"`. It divides by a power of 2, so `"Ryser"` takes its place for an even modulus.
+
+### Notes
+
+- The permanent is the sum over all permutations `p` of the products `m[[1, p(1)]] ... m[[n, p(n)]]`. Unlike `Det` it has no fast algorithm: the work about doubles with each row of a dense matrix.
+- The permanent of a 0-1 matrix counts the perfect matchings of a bipartite graph.
+- A matrix that is not square gives the message `Permanent::matsq`.
+- See also `Det`, `Minors`, `Permutations`.

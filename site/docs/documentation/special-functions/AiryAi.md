@@ -150,9 +150,11 @@ Evaluation is layered so each kind of argument takes the most accurate and cheap
 ```text
   exact special values   ->  AiryAi[0] = 1/(3^(2/3) Gamma[2/3]),
                              AiryAi[+-Infinity] = 0
-  machine real           ->  unified complex-MPFR core at 53 bits, real part
-  arbitrary real         ->  unified complex-MPFR core at mpfr_get_prec bits
-  complex (any precision) ->  unified complex-MPFR core, Complex[..] result
+  machine real/complex   ->  the raw-double kernel (sf_machine_bessel.c, shared
+                             with ND and Compile[]); where it declines (past
+                             the double range, x < -1.4e10) arb at 53 bits
+  arbitrary real/complex ->  arb (flint_num_airy_*: phase-guarded ladder)
+  arb declined / no FLINT ->  the unified complex-MPFR core below
   everything else        ->  stays symbolic (return NULL)
 ```
 
@@ -202,7 +204,7 @@ Attributes (both heads): Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [Erf](../../special-functions/Erf/), [N](../../arithmetic/N/), [AiryAiPrime](../../other-advanced/AiryAiPrime/)
+**See also:** [Erf](../../special-functions/Erf/), [N](../../arithmetic/N/), [TimeConstrained](../../time-and-date/TimeConstrained/), [AiryAiPrime](../../special-functions/AiryAiPrime/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §9.2, §9.7 — Airy functions: power series, asymptotic expansions, and the connection formula Ai(z) = -[w Ai(wz) + conj(w) Ai(conj(w) z)].
 - DLMF §9.6.1-9.6.3 — Ai(z) = (1/pi) sqrt(z/3) K_{1/3}(zeta), the Bessel representations used by the complex machine kernel.

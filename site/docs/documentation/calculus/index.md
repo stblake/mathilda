@@ -1,9 +1,13 @@
 # Calculus
 
-28 built-in function(s) in this category.
+39 built-in function(s) in this category.
 
+- [`$BertrandCascadeBudget`]($BertrandCascadeBudget.md) — $BertrandCascadeBudget is the CPU-time budget in seconds (default 10) of the Bertrand stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one square root. Past it, or on a decline, Trager runs as before. Infinity removes the budget. An explicit Method -> "Bertrand" is unbudgeted.  _(Experimental)_
 - [`$BronsteinCascadeBudget`]($BronsteinCascadeBudget.md) — $BronsteinCascadeBudget is the CPU-time budget in seconds (default 10) of the Bronstein stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Bronstein is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> "Bronstein" is unbudgeted.  _(Stable)_
+- [`$GuntherCascadeBudget`]($GuntherCascadeBudget.md) — $GuntherCascadeBudget is the CPU-time budget in seconds (default 2) of the GeneralisedGunther stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one radicand. Past it, or on a decline, Trager runs as before; a found answer is then presented under a budget of its own. Infinity removes the budget. An explicit Method -> "GeneralisedGunther" uses Integrate`$GeneralisedGuntherBudget.  _(Stable)_
 - [`$TragerCascadeBudget`]($TragerCascadeBudget.md) — $TragerCascadeBudget is the CPU-time budget in seconds (default 10) of the Trager stage of the Automatic Integrate cascade. Past it the cascade moves on to its later stages, and if none of them closes the integral, Trager is resumed with no budget before the special-function stages. Infinity removes the budget. An explicit Method -> "Trager" is unbudgeted.  _(Stable)_
+- [`ArgMax`](ArgMax.md) — ArgMax[f, x] / ArgMax[{f, cons}, {x, y, ...}]  _(Stable)_
+- [`ArgMin`](ArgMin.md) — ArgMin[f, x] / ArgMin[{f, cons}, {x, y, ...}]  _(Stable)_
 - [`Curl`](Curl.md) — Curl[{f1, f2}, {x1, x2}]  _(Stable)_
 - [`D`](D.md) — D[f, x] gives the partial derivative of f with respect to x.  _(Stable)_
 - [`DSolve`](DSolve.md) — DSolve[eqn, y, x] solves a differential equation for the function y with  _(Stable)_
@@ -21,12 +25,19 @@
 - [`InverseFourierSinTransform`](InverseFourierSinTransform.md) — InverseFourierSinTransform[F, w, t]  _(Stable)_
 - [`InverseFourierTransform`](InverseFourierTransform.md) — InverseFourierTransform[F, w, t]  _(Stable)_
 - [`InverseLaplaceTransform`](InverseLaplaceTransform.md) — InverseLaplaceTransform[F, s, t]  _(Stable)_
+- [`LaplaceTransform`](LaplaceTransform.md) — LaplaceTransform[f, t, s] gives the one-sided Laplace transform Integrate[f E^(-s t), {t, 0, Infinity}] of f as a function of s. Linear; threads over lists; an exponential factor E^(a t) shifts s -> s - a. LaplaceTransform[f, t, s, Assumptions -> a] uses the assumptions a.  _(Stable)_
 - [`Laplacian`](Laplacian.md) — Laplacian[f, {x1, ..., xn}]  _(Stable)_
 - [`Limit`](Limit.md) — Limit[f, x -> a]  _(Stable)_
+- [`MaxValue`](MaxValue.md) — MaxValue[f, x] / MaxValue[{f, cons}, vars]  _(Stable)_
 - [`Maximize`](Maximize.md) — Maximize[f, x]  _(Stable)_
+- [`MinValue`](MinValue.md) — MinValue[f, x] / MinValue[{f, cons}, vars]  _(Stable)_
 - [`Minimize`](Minimize.md) — Minimize[f, x]  _(Stable)_
 - [`PolynomialQuotientRemainder`](PolynomialQuotientRemainder.md) — PolynomialQuotientRemainder[p, q, x] returns {Quotient, Remainder}  _(Stable)_
 - [`Product`](Product.md) — Product[f, {i, imax}]  _(Stable)_
+- [`RSolve`](RSolve.md) — RSolve[eqn, a[n], n]  _(Stable)_
+- [`RSolveValue`](RSolveValue.md) — RSolveValue[eqn, a[n], n]  _(Stable)_
+- [`RatCanonPrototype`](RatCanonPrototype.md) — RatCanonPrototype[expr] (Phase-1 prototype) reduces a rational function over the differential/algebraic tower of expr via one FLINT reduction.  _(Stable)_
 - [`Residue`](Residue.md) — Residue[f, {z, z0}]  _(Stable)_
 - [`SubresultantPolynomialRemainders`](SubresultantPolynomialRemainders.md) — SubresultantPolynomialRemainders[a, b, x] gives the polynomial-remainder  _(Stable)_
-- [`Sum`](Sum.md) — Sum[f, {i, imax}] gives the sum of f for i from 1 to imax. Sum[f, {i, imin, imax}], Sum[f, {i, imin, imax, di}] and Sum[f, {i, {i1, i2, ...}}] use the standard iterator forms; multiple iterators give nested sums. Sum[f, i] gives the indefinite sum (antidifference). Symbolic and infinite sums are evaluated in closed form via Method -> "Polynomial" | "Geometric" | "Gosper" | "Zeilberger" (creative telescoping with Hyper, for definite hypergeometric sums to a symbolic bound).  _(Partial)_
+- [`Sum`](Sum.md) — Sum[f, {i, imax}] gives the sum of f for i from 1 to imax. Sum[f, {i, imin, imax}], Sum[f, {i, imin, imax, di}] and Sum[f, {i, {i1, i2, ...}}] use the standard iterator forms; multiple iterators give nested sums. Sum[f, i] gives the indefinite sum (antidifference). Symbolic and infinite sums are evaluated in closed form via Method -> "Polynomial" | "Geometric" | "Gosper" | "Zeilberger" (creative telescoping with Hyper, for definite hypergeometric sums to a symbolic bound).  _(Stable)_
+- [`SumConvergence`](SumConvergence.md) — SumConvergence[f, n] gives the condition on the parameters of f for Sum[f, {n, n0, Infinity}] to converge: True, False, or a condition such as Re[p] > 1 or Abs[x] <= 1 && x != 1; the input is returned unevaluated when convergence cannot be decided. SumConvergence[f, {n, a, Infinity}] also requires every term from a on to be defined; {n, -Infinity, Infinity} covers both tails; SumConvergence[f, {n1, n2, ...}] treats the multiple sum (absolute convergence). Options: Assumptions, Direction -> -1 (the sum to -Infinity), Method -> Automatic | "RatioTest" | "RootTest" | "RaabeTest" | "IntegralTest".  _(Stable)_

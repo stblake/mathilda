@@ -69,7 +69,7 @@ rule.
 
 ## References
 
-**See also:** [AppendTo](../../structural-manipulation/AppendTo/), [HoldFirst](../../other-advanced/HoldFirst/), [Block](../../scoping-constructs/Block/)
+**See also:** [AppendTo](../../structural-manipulation/AppendTo/), [HoldFirst](../../expression-information/HoldFirst/), [Block](../../scoping-constructs/Block/)
 
 - Source: [`src/assoc.c`](https://github.com/stblake/mathilda/blob/main/src/assoc.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

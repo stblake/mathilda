@@ -1,6 +1,6 @@
 # Signal Processing
 
-107 built-in function(s) in this category.
+108 built-in function(s) in this category.
 
 - [`AbsoluteCorrelationFunction`](AbsoluteCorrelationFunction.md) — AbsoluteCorrelationFunction[data, hspec] gives (1/n) Sum[x[t+h] x[t]], the autocorrelation of data without removing its mean, at the lags hspec.  _(Stable)_
 - [`AnalyticSignal`](AnalyticSignal.md) — AnalyticSignal[x] gives the analytic signal x + I HilbertTransform[x] of the real signal x, from its one-sided discrete spectrum (scipy.signal.hilbert, MATLAB hilbert). AnalyticSignal[x, n] uses an n-point transform (zero-padded or truncated). Abs gives the envelope. A matrix is time x channels. Machine precision.  _(Stable)_
@@ -82,6 +82,7 @@
 - [`SawtoothWave`](SawtoothWave.md) — SawtoothWave[x] gives a sawtooth wave rising from 0 to 1 over each unit period (x - Floor[x]). SawtoothWave[{min, max}, x] rises from min to max.  _(Stable)_
 - [`SecondOrderSections`](SecondOrderSections.md) — SecondOrderSections[m, SamplingPeriod -> tau] represents the cascade of the biquads in the rows {b0, b1, b2, a0, a1, a2} of m. RecurrenceFilter, ZeroPhaseFilter, FrequencyResponse, GroupDelay and TransferFunctionModel accept it.  _(Stable)_
 - [`ShortTimeFourier`](ShortTimeFourier.md) — ShortTimeFourier[list, n, d, w] gives a ShortTimeFourierData object holding the short-time Fourier transform of list: the Fourier transforms of its windowed partitions of length n with offset d (SpectrogramArray[list, n, d, w]), with the properties "Data", "PartitionSize", "PartitionOffset", "SmoothingWindow", ... (obj["Properties"]).  _(Stable)_
+- [`ShortTimeFourierData`](ShortTimeFourierData.md) — ShortTimeFourierData[...]  _(Stable)_
 - [`SignalPeaks`](SignalPeaks.md) — SignalPeaks[x] gives {{position, value}, ...} for the interior local maxima of x, a plateau at its middle sample (scipy.signal.find_peaks). Options Height, Threshold, Distance, Prominence, Width, PlateauSize (each a minimum or {min, max}), WindowLength (for prominences) and RelativeHeight (the level of a width, 0.5). PeakProminences and PeakWidths measure given peaks; FindPeaks is the scale-space peak finder.  _(Stable)_
 - [`SlepianSequences`](SlepianSequences.md) — SlepianSequences[n, nw, k] gives the k most concentrated length-n discrete prolate spheroidal (Slepian) sequences for the time-halfbandwidth product nw, as unit-energy rows (dpss); SlepianSequences[n, nw, k, "Ratios"] gives {tapers, concentration ratios}.  _(Stable)_
 - [`SpectralCoherence`](SpectralCoherence.md) — SpectralCoherence[x, y, opts] gives {f, C}, the magnitude-squared coherence |Pxy|^2/(Pxx Pyy) of x and y from Welch estimates (coherence, mscohere).  _(Stable)_

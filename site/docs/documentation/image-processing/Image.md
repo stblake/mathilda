@@ -310,13 +310,14 @@ numbers is left unevaluated, which is what makes validity decidable by `ImageQ`.
 
 ## References
 
-**See also:** [ImageSize](../../other-advanced/ImageSize/), [ImageQ](../../image-processing/ImageQ/), [ImageDimensions](../../image-processing/ImageDimensions/), [ImageData](../../image-processing/ImageData/), [ImageType](../../image-processing/ImageType/)
+**See also:** [ImageSize](../../graphics/ImageSize/), [Protected](../../expression-information/Protected/), [ImageQ](../../image-processing/ImageQ/), [ImageDimensions](../../image-processing/ImageDimensions/), [ImageData](../../image-processing/ImageData/), [ImageType](../../image-processing/ImageType/), [False](../../control-flow/False/), [True](../../control-flow/True/)
 
 - Source: [`src/image.c`](https://github.com/stblake/mathilda/blob/main/src/image.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_audit_image_processing.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_image_processing.c)
 - Tests: [`tests/test_image.c`](https://github.com/stblake/mathilda/blob/main/tests/test_image.c)
+- Tests: [`tests/test_import_url.c`](https://github.com/stblake/mathilda/blob/main/tests/test_import_url.c)
 
 ## Notes & additional examples
 

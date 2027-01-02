@@ -157,7 +157,7 @@ Deferred / best-effort, as the sibling special functions: tight Interval enclosu
 
 ## References
 
-**See also:** [SeriesCoefficient](../../power-series/SeriesCoefficient/), [FunctionExpand](../../special-functions/FunctionExpand/)
+**See also:** [SeriesCoefficient](../../power-series/SeriesCoefficient/), [FunctionExpand](../../special-functions/FunctionExpand/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §13.14 — Whittaker functions, M_{k,m}(z) = e^(−z/2) z^(m+1/2) M(m−k+1/2, 1+2m, z) (§13.14.2).
 - DLMF §13.4.27 (the derivative recurrence used for D).

@@ -59,14 +59,14 @@ The body is rewritten by `substitute_scoping`, the same recursive, shadow-aware 
 
 ## References
 
-**See also:** [Function](../../functional-programming/Function/), [Module](../../scoping-constructs/Module/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [Function](../../functional-programming/Function/), [Module](../../scoping-constructs/Module/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/modular.c`](https://github.com/stblake/mathilda/blob/main/src/modular.c)
 - Specification: [`docs/spec/builtins/scoping-constructs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/scoping-constructs.md)
 - Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
-- Tests: [`tests/test_alg_curves_tuitman.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_tuitman.c)
-- Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
+- Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
+- Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 
 ## Notes & additional examples
 

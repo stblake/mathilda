@@ -127,7 +127,7 @@ the two-argument form is implemented (no n-nearest, radius, rule or
 
 ## References
 
-**See also:** [MinimalBy](../../functional-programming/MinimalBy/)
+**See also:** [Protected](../../expression-information/Protected/), [MinimalBy](../../functional-programming/MinimalBy/)
 
 - Source: [`src/list/nearest.c`](https://github.com/stblake/mathilda/blob/main/src/list/nearest.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

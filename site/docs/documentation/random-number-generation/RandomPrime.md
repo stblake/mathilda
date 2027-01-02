@@ -36,13 +36,13 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= RandomPrime[100]
-Out[1]= 3
+Out[1]= 41
 
 In[2]:= RandomPrime[{10^9, 10^10}]
-Out[2]= 1064931193
+Out[2]= 9188312869
 
 In[3]:= RandomPrime[10, {4, 5}]
-Out[3]= {{7, 3, 7, 2, 5}, {7, 2, 7, 5, 5}, {5, 7, 3, 2, 2}, {7, 2, 3, 3, 5}}
+Out[3]= {{5, 2, 2, 7, 5}, {7, 2, 2, 3, 5}, {7, 2, 3, 2, 3}, {2, 3, 5, 7, 3}}
 
 In[4]:= {p, q} = RandomPrime[{2^639, 2^640}, 2]; IntegerLength[p, 2]
 Out[4]= 640
@@ -143,7 +143,7 @@ Out[13]= RandomPrime[{24, 28}]
 
 ## References
 
-**See also:** [PrimeQ](../../number-theory/PrimeQ/), [RandomInteger](../../random-number-generation/RandomInteger/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
+**See also:** [Protected](../../expression-information/Protected/), [PrimeQ](../../number-theory/PrimeQ/), [RandomInteger](../../random-number-generation/RandomInteger/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
 
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)

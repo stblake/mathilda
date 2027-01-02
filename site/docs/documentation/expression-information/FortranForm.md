@@ -117,7 +117,7 @@ Out[10]= "        v(1) + v(2) + v(3) + v(4) + \n     -  v(5) + v(6) + v(7)"
 
 ## References
 
-**See also:** [CForm](../../expression-information/CForm/), [I](../../mathematical-constants/I/), [Mod](../../arithmetic/Mod/), [Part](../../data-structures/Part/), [OpenWrite](../../file-io/OpenWrite/)
+**See also:** [CForm](../../expression-information/CForm/), [Protected](../../expression-information/Protected/), [I](../../mathematical-constants/I/), [Mod](../../arithmetic/Mod/), [Part](../../data-structures/Part/), [OpenWrite](../../file-io/OpenWrite/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

@@ -1,8 +1,10 @@
 ---
 source: src/modular.c
 ---
-**Algorithm.** `builtin_block` (in `src/modular.c`) implements **dynamic scoping** by save/restore of global symbol state — it does *not* rename anything (contrast `Module`). `Block` carries `HoldAll | Protected` (set in `src/attr.c`). For each local `x` (or `x = init`) the handler looks up the symbol's `SymbolDef`, saves its current `own_values` chain and `attributes` into a `SavedVar` record, then clears `own_values` to `NULL` so the name is unbound inside the block. If an initializer is given it is evaluated (in the surrounding scope) and installed as a fresh `OwnValue` on the *same* global symbol.
+**Algorithm.** `builtin_block` checks the list of variables; something that is not a list gives `Block::lvlist`, and a name that occurs twice `Block::dup`. `mth_block_enter` then saves and clears the state of each symbol: its OwnValues, DownValues, UpValues, attributes and the C handler of a builtin. That is why `Block[{Plus = Times}, ...]` works. The initial values are evaluated in order, each after the earlier variables have been set, and become OwnValues of the same global symbols.
 
-The body is then `evaluate`d directly — any reference to `x` anywhere in the call tree (even inside functions defined elsewhere) sees the block-local value, which is the defining property of dynamic scope. `Return[v]`/`Return[v, Block]` is trapped via `eval_classify_return`. On exit the handler frees the OwnValues created during the block and restores each symbol's saved `own_values` and `attributes`, so the global binding is left exactly as it was — even if the body threw or returned early.
+The body is then evaluated as it stands; nothing is substituted. Any function called from it sees the temporary values. `mth_block_leave` discards what was defined inside and puts the saved state back. This also happens after `Throw`, `Abort` and `Return`, which reach this function as ordinary result expressions. `Return[v, Block]` is consumed here, while a plain `Return[v]` is passed on.
 
-**Data structures.** A `SavedVar[]` array (name, saved `Rule*` own-value list, saved attribute bitmask) parallel to the variable list.
+**Data structures.** An array with one record of saved values per variable.
+
+**Complexity / limits.** The saved rule lists are moved and not copied, so the cost is small and does not depend on the number of definitions. Results cached by the evaluator are invalidated on entering and leaving. Attributes: `HoldAll`, `Protected`.

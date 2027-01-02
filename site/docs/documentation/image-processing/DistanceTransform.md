@@ -213,7 +213,7 @@ the nearest seed is. An all-foreground image has no seed, so every pixel reads `
 
 ## References
 
-**See also:** [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [Image3D](../../image-processing/Image3D/)
+**See also:** [ChessboardDistance](../../image-processing/ChessboardDistance/), [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [Image3D](../../image-processing/Image3D/)
 
 - P. F. Felzenszwalb and D. P. Huttenlocher, *Distance Transforms of Sampled Functions*, Theory of Computing **8** (2012) 415-428.
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)

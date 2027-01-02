@@ -69,7 +69,7 @@ Out[6]= SyntaxQ[3]
 
 ## References
 
-**See also:** [ToExpression](../../expression-information/ToExpression/)
+**See also:** [True](../../control-flow/True/), [ToExpression](../../expression-information/ToExpression/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

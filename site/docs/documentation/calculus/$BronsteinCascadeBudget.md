@@ -80,7 +80,7 @@ In `Pipeline.m`, `brPresentable` limits its optional real-form presentation step
 
 ## References
 
-**See also:** [$TragerCascadeBudget](../../calculus/$TragerCascadeBudget/), [Integrate](../../calculus/Integrate/), [Block](../../scoping-constructs/Block/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [$TragerCascadeBudget](../../calculus/$TragerCascadeBudget/), [Automatic](../../expression-information/Automatic/), [Integrate](../../calculus/Integrate/), [Block](../../scoping-constructs/Block/), [Infinity](../../mathematical-constants/Infinity/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - Source: [`src/calculus/integrate.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/integrate.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)

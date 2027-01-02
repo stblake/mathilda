@@ -254,7 +254,7 @@ returns *some* sensible answer — at worst the full Direct spectrum.
 
 ## References
 
-**See also:** [Eigenvectors](../../linear-algebra/Eigenvectors/), [Eigensystem](../../linear-algebra/Eigensystem/), [SparseArray](../../data-structures/SparseArray/), [Solve](../../solutions-of-equations/Solve/), [Real](../../other-advanced/Real/), [N](../../arithmetic/N/)
+**See also:** [Eigenvectors](../../linear-algebra/Eigenvectors/), [Eigensystem](../../linear-algebra/Eigensystem/), [SparseArray](../../data-structures/SparseArray/), [Protected](../../expression-information/Protected/), [Solve](../../solutions-of-equations/Solve/), [Real](../../expression-information/Real/), [N](../../arithmetic/N/), [Infinity](../../mathematical-constants/Infinity/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — the symmetric and unsymmetric eigenvalue problems.
 - L. N. Trefethen and D. Bau III, *Numerical Linear Algebra*, SIAM, 1997 — eigenvalue algorithms and the QR iteration.
@@ -265,7 +265,7 @@ returns *some* sensible answer — at worst the full Direct spectrum.
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigen.c)
 - Tests: [`tests/test_eigensystem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigensystem.c)
-- Tests: [`tests/test_lapack_builtin.c`](https://github.com/stblake/mathilda/blob/main/tests/test_lapack_builtin.c)
+- Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
 
 ## Notes & additional examples
 

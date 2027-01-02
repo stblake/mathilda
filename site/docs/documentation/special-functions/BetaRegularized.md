@@ -123,7 +123,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [InverseBetaRegularized](../../special-functions/InverseBetaRegularized/), [I](../../mathematical-constants/I/), [Beta](../../special-functions/Beta/), [D](../../calculus/D/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [InverseBetaRegularized](../../special-functions/InverseBetaRegularized/), [I](../../mathematical-constants/I/), [Beta](../../special-functions/Beta/), [D](../../calculus/D/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, §8.17 (incomplete beta function), continued fraction 8.17.22.
 - Source: [`src/special_functions/betaregularized.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/betaregularized.c)

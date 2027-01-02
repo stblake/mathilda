@@ -177,7 +177,7 @@ A machine call first goes through `fresnel_machine`, which uses the `sf_machine_
 
 ## References
 
-**See also:** [FresnelC](../../special-functions/FresnelC/), [NDArray](../../linear-algebra/NDArray/), [Piecewise](../../control-flow/Piecewise/)
+**See also:** [FresnelC](../../special-functions/FresnelC/), [NDArray](../../linear-algebra/NDArray/), [Piecewise](../../control-flow/Piecewise/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §7.2(iii) — the Fresnel integral S(z) = Int_0^z sin(π t^2/2) dt.
 - DLMF §7.3.22, §7.5.3–4 — Fresnel integrals through erf, and through the auxiliary functions f, g.

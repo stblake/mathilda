@@ -1,34 +1,19 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= AtomQ[5]  (* integers are atoms *)
-```
-
-```mathematica
-In[1]:= AtomQ[x]  (* so is a bare symbol *)
-```
-
-```mathematica
-In[1]:= AtomQ[1/2]  (* a Rational is treated as atomic *)
-```
-
-```mathematica
-In[1]:= AtomQ[3 + 4 I]  (* and so is a Complex *)
-```
-
-```mathematica
-In[1]:= AtomQ[1 + x]  (* a Plus has parts, so it is not an atom *)
-```
-
-```mathematica
-In[1]:= AtomQ[{1, 2, 3}]  (* a list is a List expression, not an atom *)
+In[1]:= AtomQ /@ {5, 2.5, x, "text"}  (* Numbers, symbols and strings are atoms *)
+In[2]:= AtomQ[1/2]  (* A rational number is an atom although its full form is Rational[1, 2] *)
+In[3]:= AtomQ[3 + 4 I]  (* So is a complex number *)
+In[4]:= AtomQ[1 + x]  (* A sum has parts *)
+In[5]:= AtomQ[{}]  (* An empty list is an expression with head List *)
+In[6]:= AtomQ[<|a -> 1|>]  (* An association is an atom *)
+In[7]:= leaves[e_] := If[AtomQ[e], {e}, Join @@ (leaves /@ List @@ e)]; leaves[a + b^2 Sin[c]]  (* The stopping test of a recursive walk *)
+In[8]:= Cases[{1, x, f[x], "s", x + y}, _?AtomQ]  (* As a pattern test *)
 ```
 
 ### Notes
 
-`AtomQ[e]` is `True` exactly for the expressions with no subparts: integers, bigints,
-reals, symbols and strings, plus the two compound heads Mathilda treats as atomic,
-`Rational` and `Complex`. Every other `f[...]` is `False`.
-
-`AtomQ` is the complement of "has a head you can take `Part`s of". It never returns
-unevaluated — the answer is a structural property of the already-evaluated argument.
+`AtomQ[expr]` gives `True` if `expr` cannot be divided into subexpressions: a number of any
+kind, a symbol, a string or an association. Everything else of the form `f[...]`, lists
+included, gives `False`. The argument is evaluated first, so the answer is about its value.
+`AtomQ` always gives `True` or `False` for one argument.

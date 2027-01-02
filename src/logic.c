@@ -154,9 +154,11 @@ static void varset_add(VarSet* s, Expr* e) {
 }
 
 /* Collect the Boolean variables of e: every maximal subexpression that is not
- * a connective and not True/False. */
+ * a connective and not True/False. A number or string cannot be one: it is left
+ * out, and bp_eval then reports that the expression is not Boolean. */
 static void collect_vars(Expr* e, VarSet* s) {
     if (is_true(e) || is_false(e)) return;
+    if (e->type != EXPR_SYMBOL && e->type != EXPR_FUNCTION) return;
     if (is_connective(e)) {
         for (size_t i = 0; i < e->data.function.arg_count; i++)
             collect_vars(e->data.function.args[i], s);
@@ -342,7 +344,10 @@ Expr* builtin_booleantable(Expr* res) {
         spec_eval = evaluate(res->data.function.args[1]);
         read_vars(spec_eval, &vs);
     } else {
-        collect_vars(body, &vs);
+        /* body is held: a symbol that stands for an expression is not itself a
+         * variable. The variables borrowed below live in spec_eval. */
+        spec_eval = evaluate(body);
+        collect_vars(spec_eval, &vs);
         if (vs.n > 1) qsort(vs.v, vs.n, sizeof(Expr*), cmp_expr_ptr);
     }
     for (size_t i = 0; i < vs.n; i++)

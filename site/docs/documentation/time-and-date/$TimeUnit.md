@@ -68,7 +68,7 @@ numeric kernel, so there is no packed/`Compile[]` surface to provide.
 
 ## References
 
-**See also:** [Pause](../../time-and-date/Pause/)
+**See also:** [Protected](../../expression-information/Protected/), [Pause](../../time-and-date/Pause/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)

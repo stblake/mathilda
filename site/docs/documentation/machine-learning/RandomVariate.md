@@ -99,7 +99,7 @@ each is also usable with no arguments for the standard case.
 
 ## References
 
-**See also:** [NormalDistribution](../../other-advanced/NormalDistribution/), [UniformDistribution](../../other-advanced/UniformDistribution/), [ExponentialDistribution](../../machine-learning/ExponentialDistribution/), [LearnedDistribution](../../other-advanced/LearnedDistribution/), [LearnDistribution](../../machine-learning/LearnDistribution/), [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/), [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/)
+**See also:** [NormalDistribution](../../statistics/NormalDistribution/), [UniformDistribution](../../statistics/UniformDistribution/), [ExponentialDistribution](../../machine-learning/ExponentialDistribution/), [LearnedDistribution](../../machine-learning/LearnedDistribution/), [LearnDistribution](../../machine-learning/LearnDistribution/), [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/), [RandomReal](../../random-number-generation/RandomReal/), [SeedRandom](../../random-number-generation/SeedRandom/)
 
 - G. Marsaglia and T. A. Bray, *A convenient method for generating normal variables*, SIAM Review **6** (1964) 260-264 (the polar method).
 - D. E. Knuth, *The Art of Computer Programming*, Vol. 2, 3rd ed. (Addison-Wesley, 1997), §3.4.1.

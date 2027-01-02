@@ -87,7 +87,7 @@ per queried edge. The companion `VertexIndex` does the same for vertices. Return
 
 ## References
 
-**See also:** [VertexIndex](../../graphs/VertexIndex/)
+**See also:** [VertexIndex](../../graphs/VertexIndex/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

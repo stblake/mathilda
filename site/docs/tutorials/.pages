@@ -24,3 +24,5 @@ nav:
   - 14-lapack.md
   - 16-compilation.md
   - 18-signal-processing.md
+  - 19-scientific-data-io.md
+  - 20-saving-expressions.md

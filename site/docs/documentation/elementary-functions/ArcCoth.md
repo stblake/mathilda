@@ -118,7 +118,7 @@ Out[14]= 0
 
 ## References
 
-**See also:** [ArcSech](../../elementary-functions/ArcSech/), [ArcCsch](../../elementary-functions/ArcCsch/), [Pi](../../mathematical-constants/Pi/), [N](../../arithmetic/N/)
+**See also:** [ArcSech](../../elementary-functions/ArcSech/), [ArcCsch](../../elementary-functions/ArcCsch/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Pi](../../mathematical-constants/Pi/), [N](../../arithmetic/N/)
 
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

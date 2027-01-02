@@ -77,7 +77,7 @@ load-bearing. The firing is what matters — it is the hook that `Check` detects
 
 ## References
 
-**See also:** [HoldFirst](../../other-advanced/HoldFirst/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Off](../../control-flow/Off/), [$MessageList](../../control-flow/$MessageList/)
+**See also:** [HoldFirst](../../expression-information/HoldFirst/), [Null](../../control-flow/Null/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Off](../../control-flow/Off/), [$MessageList](../../control-flow/$MessageList/)
 
 - Source: [`src/message.c`](https://github.com/stblake/mathilda/blob/main/src/message.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

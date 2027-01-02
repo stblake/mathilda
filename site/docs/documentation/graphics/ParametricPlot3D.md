@@ -7,13 +7,13 @@
 
 **`ParametricPlot3D[{fx, fy, fz}, {t, tmin, tmax}, opts...]`**
 
-Adaptively samples the parametric 3D space curve (fx(t), fy(t), fz(t)) over \[tmin, tmax\] and returns a Graphics3D\[...\] object (auto-displayed in an orbit-camera window). The body may be any expression that evaluates to a 3-element {x,y,z} list. Multiple curves: ParametricPlot3D\[{{fx1,fy1,fz1}, ...}, {t,...}\].
+Adaptively samples the parametric 3D space curve (fx(t), fy(t), fz(t)) over \[tmin, tmax\] and returns a Graphics3D\[...\] object (auto-displayed in an orbit-camera window). The body may be any expression that evaluates to a 3-element {x,y,z} list. Multiple curves: ParametricPlot3D\[{{fx1,fy1,fz1}, ...}, {t,...}\]. ParametricPlot3D\[{fx, fy, fz}\], \[{fx, fy, fz}, t\] and \[{fx, fy, fz}, u, v\] (with or without options) choose the parameter ranges with ParametricPlot3D\`EstimatePlotRange.
 
 **`ParametricPlot3D[{fx, fy, fz}, {t, tmin, tmax}, {u, umin, umax}, opts...]`**
 
 Two-iterator form: samples a PlotPoints x PlotPoints grid of (t,u) pairs, maps each to {x,y,z}, and emits Polygon\[\] quads — a parametric 3D surface patch. Options: PlotPoints (initial sample count/grid size, default 25), MaxRecursion (adaptive refinement depth for curves, default 6), MaxPlotPoints (overall point cap, default Infinity), Mesh (All/True: overlays sample dots for curves or grid lines for surfaces; default None), PlotLegends (Automatic/"Expressions"/{labels...}), ColorFunction ("Rainbow" or f\[x,y,z\] receiving scaled spatial coords, or f\[x,z\] / f\[z\] for height-based coloring), ColorFunctionScaling (default True), RegionFunction (f\[x,y,z\] mask; falls back to f\[x,y\] forms), PlotStyle, Axes, PlotRange, AxesLabel, PlotLabel, Background, ImageSize (all passed through to Graphics3D). Lighting -\> None disables shading (flat colors); default is Automatic (Lambertian shading, same as Plot3D).
 
-## Examples (15)
+## Examples (19)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -55,23 +55,69 @@ In[10]:= ParametricPlot3D[{Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]}, {u, 0, 2 Pi}, 
 Out[10]= -Graphics-
 ```
 
-### Applications (5)
+### Applications (9)
+
+One parameter gives a curve: a helix
 
 ```mathematica
 In[11]:= ParametricPlot3D[{Cos[t], Sin[t], t/5}, {t, 0, 4 Pi}]
 Out[11]= -Graphics-
+```
 
-In[12]:= ParametricPlot3D[{Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]}, {u, 0, 2 Pi}, {v, 0, Pi}]
+Two parameters give a surface: the unit sphere
+
+```mathematica
+In[12]:= ParametricPlot3D[{Cos[u] Sin[v], Sin[u] Sin[v], Cos[v]}, {u, 0, 2 Pi}, {v, 0, Pi}, PlotPoints -> 17]
 Out[12]= -Graphics-
+```
 
-In[13]:= ParametricPlot3D[{(2 + Cos[v]) Cos[u], (2 + Cos[v]) Sin[u], Sin[v]}, {u, 0, 2 Pi}, {v, 0, 2 Pi}]
+A torus, with more points the long way round
+
+```mathematica
+In[13]:= ParametricPlot3D[{(2 + Cos[v]) Cos[u], (2 + Cos[v]) Sin[u], Sin[v]}, {u, 0, 2 Pi}, {v, 0, 2 Pi}, PlotPoints -> {25, 13}]
 Out[13]= -Graphics-
+```
 
-In[14]:= Head[ParametricPlot3D[{t, t^2, t^3}, {t, 0, 1}]]
-Out[14]= Graphics3D
+Two curves
 
-In[15]:= Attributes[ParametricPlot3D]
-Out[15]= {HoldAll, Protected}
+```mathematica
+In[14]:= ParametricPlot3D[{{Cos[t], Sin[t], t}, {Cos[t], Sin[t], -t}}, {t, 0, 2 Pi}, PlotStyle -> {Red, Blue}]
+Out[14]= -Graphics-
+```
+
+A trefoil knot coloured by height
+
+```mathematica
+In[15]:= ParametricPlot3D[{(2 + Sin[3 t]) Cos[2 t], (2 + Sin[3 t]) Sin[2 t], Cos[3 t]}, {t, 0, 2 Pi}, ColorFunction -> "Viridis"]
+Out[15]= -Graphics-
+```
+
+A Moebius strip
+
+```mathematica
+In[16]:= ParametricPlot3D[{(1 + v/2 Cos[u/2]) Cos[u], (1 + v/2 Cos[u/2]) Sin[u], v/2 Sin[u/2]}, {u, 0, 2 Pi}, {v, -1, 1}, PlotPoints -> {31, 5}, Mesh -> None]
+Out[16]= -Graphics-
+```
+
+Chosen grid lines on a see-through surface
+
+```mathematica
+In[17]:= ParametricPlot3D[{u, v, u v}, {u, -1, 1}, {v, -1, 1}, PlotPoints -> 11, Mesh -> {3, 3}, MeshStyle -> Red, PlotStyle -> Opacity[0.5]]
+Out[17]= -Graphics-
+```
+
+Only the part below z = 1
+
+```mathematica
+In[18]:= ParametricPlot3D[{u, v, u^2 + v^2}, {u, -1, 1}, {v, -1, 1}, PlotPoints -> 15, RegionFunction -> Function[{x, y, z}, z < 1]]
+Out[18]= -Graphics-
+```
+
+Mesh points at given parameter values
+
+```mathematica
+In[19]:= ParametricPlot3D[{t, t^2, t^3}, {t, 0, 2}, Mesh -> {{0.5, 1}}][[1, -1]]
+Out[19]= Point[{{0.5, 0.25, 0.125}, {1.0, 1.0, 1.0}}]
 ```
 
 ## Algorithm
@@ -141,26 +187,46 @@ palette colours with no per-object style scoping.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [Plot3D](../../graphics/Plot3D/)
+**See also:** [Automatic](../../expression-information/Automatic/), [All](../../expression-information/All/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Plot3D](../../graphics/Plot3D/), [None](../../expression-information/None/)
 
 - Source: [`src/graphics/parametricplot3d.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/parametricplot3d.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
+- Tests: [`tests/test_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics.c)
 - Tests: [`tests/test_graphics_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics_options.c)
-- Tests: [`tests/test_parametricplot.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parametricplot.c)
 
 ## Notes & additional examples
 
+### Options
+
+| option | default | meaning |
+|---|---|---|
+| `Axes` | `True` | `True` or `False`: axes with ticks (plot window) |
+| `BoundaryStyle` | `None` | style of the edge of a surface; not listed by `Options` |
+| `ColorFunction` | `Automatic` | a function of x, y and z that returns a colour, or a ramp name: `"Viridis"`, `"Magma"`, `"Plasma"`, `"Inferno"`, `"Cividis"`, `"Haze"`, `"Jet"`, `"Cyclic"`, `"Rainbow"`, `"Temperature"`, `"CoolTones"`, `"WarmTones"`, `"Greyscale"`, `"BlueGreenYellow"`. A ramp follows the height |
+| `ColorFunctionScaling` | `True` | `True` passes values scaled to 0 to 1 to the colour function, `False` passes the actual values |
+| `Lighting` | `Automatic` | `None` or `False` shows plain colours, anything else shades the surface with a light (plot window) |
+| `MaxPlotPoints` | `Infinity` | largest number of samples, a positive integer or `Infinity` |
+| `MaxRecursion` | `6` | for curves, how often an interval may be halved: an integer from 0 to 15, or `Automatic`; surfaces use the `PlotPoints` grid |
+| `Mesh` | `Automatic` | for a curve, points: `None`, `Automatic` (none), `All`, `Full`, a number or `{{t1, t2, ...}}`; for a surface, grid lines on the surface: `None`; `Automatic` (15 in each direction); a number `n`; `{m1, m2}` with one value per direction, each a number or a list of positions; `All` or `Full` for every sample line |
+| `MeshStyle` | `Automatic` | style of the mesh points or lines: a colour, `Thickness`, `Opacity` or `Directive` |
+| `PlotLegends` | `None` | `Automatic` or `"Expressions"` for the plotted expressions, or a list of labels |
+| `PlotPoints` | `25` | samples along each parameter: an integer of at least 2, `Automatic` or `{n1, n2}` |
+| `PlotRange` | `Automatic` | `Automatic`, `All`, a number, `{zmin, zmax}` or a list of three ranges; see [`PlotRange`](PlotRange.md) |
+| `PlotStyle` | `Automatic` | a colour, `Opacity` or `Directive`, or a list with one entry for each surface |
+| `RegionFunction` | `None` | a test `f[x, y, z]`; only the part where it gives `True` is drawn |
+
+Options of [`Graphics3D`](Graphics3D.md), such as `BoxRatios`, `PlotLabel` and `Ticks`, are accepted too.
+
 ### Notes
 
-The one-iterator form draws a space curve `{fx(t), fy(t), fz(t)}` with the same
-three-probe adaptive sampler as `ParametricPlot`, measuring deviation in
-`(x, y, z)` against the 3-D bounding-box diagonal; the two-iterator form tiles a
-surface patch `{fx(t, u), fy(t, u), fz(t, u)}` with `Polygon` quads over a uniform
-grid. `RegionFunction` is tried as `f[x, y, z]` first, then `f[x, y]`.
+`ParametricPlot3D[{fx, fy, fz}, {t, tmin, tmax}]` draws a curve in space, and with a second range
+`{u, umin, umax}` a surface. Curves are refined where they bend. Surfaces use the regular `PlotPoints`
+grid, and a cell with a corner that is not real is left out.
 
-`ColorFunction` receives **scaled spatial** coordinates `{xs, ys, zs}` (not the
-parameters), the same convention as `Plot3D`, so `"Rainbow"` sweeps hue over the
-z-extent. `AspectRatio` is silently dropped (it has no meaning for the orbit
-camera), and the window orbits with drag-to-rotate / scroll-to-zoom.
+`ColorFunction` receives the position `x, y, z`, not the parameters. The axes keep their true proportions
+unless `BoxRatios` is given. In the plot window, drag to turn the picture and scroll to zoom.
+
+`RevolutionPlot3D` and `SphericalPlot3D` are shorter forms for surfaces of revolution and for a distance given by
+two angles.

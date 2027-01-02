@@ -118,13 +118,14 @@ Out[8]= {}
 
 ## References
 
-**See also:** [StringExpression](../../other-advanced/StringExpression/), [RegularExpression](../../string-operations/RegularExpression/), [StringMatchQ](../../string-operations/StringMatchQ/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Protected](../../expression-information/Protected/), [True](../../control-flow/True/), [False](../../control-flow/False/), [StringExpression](../../string-operations/StringExpression/), [RegularExpression](../../string-operations/RegularExpression/), [StringMatchQ](../../string-operations/StringMatchQ/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
-- Tests: [`tests/test_sciio_adversarial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_sciio_adversarial.c)
+- Tests: [`tests/test_import_url.c`](https://github.com/stblake/mathilda/blob/main/tests/test_import_url.c)
+- Tests: [`tests/test_mx.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mx.c)
 
 ## Notes & additional examples
 

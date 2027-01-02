@@ -145,7 +145,7 @@ not a vertex, returns unevaluated. (The companion `GraphDistance` returns the pa
 
 ## References
 
-**See also:** [GraphDistance](../../graphs/GraphDistance/), [ConnectedComponents](../../graphs/ConnectedComponents/), [WeaklyConnectedComponents](../../graphs/WeaklyConnectedComponents/), [StronglyConnectedComponents](../../graphs/StronglyConnectedComponents/), [FindSpanningTree](../../graphs/FindSpanningTree/), [ConnectedGraphQ](../../graphs/ConnectedGraphQ/), [VertexConnectivity](../../graphs/VertexConnectivity/), [EdgeWeight](../../graphs/EdgeWeight/)
+**See also:** [Protected](../../expression-information/Protected/), [GraphDistance](../../graphs/GraphDistance/), [ConnectedComponents](../../graphs/ConnectedComponents/), [WeaklyConnectedComponents](../../graphs/WeaklyConnectedComponents/), [StronglyConnectedComponents](../../graphs/StronglyConnectedComponents/), [FindSpanningTree](../../graphs/FindSpanningTree/), [ConnectedGraphQ](../../graphs/ConnectedGraphQ/), [VertexConnectivity](../../graphs/VertexConnectivity/)
 
 - E. W. Dijkstra, *A note on two problems in connexion with graphs*, Numer. Math. **1** (1959) 269-271.
 - Source: [`src/graph/shortestpath.c`](https://github.com/stblake/mathilda/blob/main/src/graph/shortestpath.c)

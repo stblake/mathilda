@@ -116,7 +116,7 @@ unevaluated.
 
 ## References
 
-**See also:** [Take](../../data-structures/Take/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [List](../../other-advanced/List/)
+**See also:** [All](../../expression-information/All/), [Infinity](../../mathematical-constants/Infinity/), [None](../../expression-information/None/), [Take](../../data-structures/Take/), [Protected](../../expression-information/Protected/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [List](../../lists-and-iteration/List/)
 
 - G. E. Andrews, *The Theory of Partitions*, Cambridge University Press, 1998 — the standard reference on partitions and their generating functions.
 - Source: [`src/partitions.c`](https://github.com/stblake/mathilda/blob/main/src/partitions.c)

@@ -81,14 +81,14 @@ Out[8]= {HoldPattern[f[1][2]] :> 7, HoldPattern[f[a_][b_]] :> a + b}
 
 ## References
 
-**See also:** [SetDelayed](../../assignment-and-rules/SetDelayed/), [Set](../../assignment-and-rules/Set/), [TagSet](../../assignment-and-rules/TagSet/), [Clear](../../assignment-and-rules/Clear/), [ClearAll](../../assignment-and-rules/ClearAll/), [Remove](../../assignment-and-rules/Remove/), [Definition](../../expression-information/Definition/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [SetDelayed](../../assignment-and-rules/SetDelayed/), [Set](../../assignment-and-rules/Set/), [TagSet](../../assignment-and-rules/TagSet/), [Clear](../../assignment-and-rules/Clear/), [ClearAll](../../assignment-and-rules/ClearAll/), [Remove](../../assignment-and-rules/Remove/), [Definition](../../expression-information/Definition/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_expression_information.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_expression_information.c)
 - Tests: [`tests/test_condition_downvalue.c`](https://github.com/stblake/mathilda/blob/main/tests/test_condition_downvalue.c)
+- Tests: [`tests/test_mx.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mx.c)
 - Tests: [`tests/test_subvalues.c`](https://github.com/stblake/mathilda/blob/main/tests/test_subvalues.c)
-- Tests: [`tests/test_zeta.c`](https://github.com/stblake/mathilda/blob/main/tests/test_zeta.c)
 
 ## Notes & additional examples
 

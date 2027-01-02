@@ -226,7 +226,7 @@ Diagnostics (`badmeth`, `notnum`, `osc`, `noise`, `nc_warn_goal`) route through
 
 ## References
 
-**See also:** [Chop](../../elementary-functions/Chop/), [Pi](../../mathematical-constants/Pi/), [ND](../../numerical-calculus/ND/), [Information](../../expression-information/Information/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [I](../../mathematical-constants/I/)
+**See also:** [Protected](../../expression-information/Protected/), [Chop](../../elementary-functions/Chop/), [Infinity](../../mathematical-constants/Infinity/), [Automatic](../../expression-information/Automatic/), [Pi](../../mathematical-constants/Pi/), [ND](../../numerical-calculus/ND/), [Information](../../expression-information/Information/), [Method](../../expression-information/Method/)
 
 - P. Wynn, *On a device for computing the e_m(S_n) transformation*, MTAC **10** (1956) 91–96 — the epsilon algorithm (SequenceLimit).
 - D. Levin, *Development of non-linear transformations for improving convergence of sequences*, Internat. J. Comput. Math. **3** (1973) 371–388.

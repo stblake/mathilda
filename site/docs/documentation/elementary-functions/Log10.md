@@ -140,7 +140,7 @@ principal complex value, both inherited from `Log`.
 
 ## References
 
-**See also:** [Log2](../../elementary-functions/Log2/)
+**See also:** [Log2](../../elementary-functions/Log2/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/)
 
 - Source: [`src/logexp.c`](https://github.com/stblake/mathilda/blob/main/src/logexp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

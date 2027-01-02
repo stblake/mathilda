@@ -111,7 +111,7 @@ There is **no** `Compile[]` lowering (`CompileDiagnostics` reports
 
 ## References
 
-**See also:** [PadLeft](../../structural-manipulation/PadLeft/), [List](../../other-advanced/List/)
+**See also:** [PadLeft](../../structural-manipulation/PadLeft/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/list/pad.c`](https://github.com/stblake/mathilda/blob/main/src/list/pad.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

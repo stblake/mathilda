@@ -97,14 +97,14 @@ and is out of scope — or when the chart name is unrecognised (emitting
 
 ## References
 
-**See also:** [Grad](../../calculus/Grad/), [Div](../../calculus/Div/), [Curl](../../calculus/Curl/), [D](../../calculus/D/)
+**See also:** [Grad](../../calculus/Grad/), [Div](../../calculus/Div/), [Curl](../../calculus/Curl/), [Protected](../../expression-information/Protected/), [D](../../calculus/D/)
 
 - Source: [`src/vectoranal.c`](https://github.com/stblake/mathilda/blob/main/src/vectoranal.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
 - Tests: [`tests/test_audit_numerical_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_numerical_calculus.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_fem.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fem.c)
-- Tests: [`tests/test_fem_evolution.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fem_evolution.c)
 
 ## Notes & additional examples
 

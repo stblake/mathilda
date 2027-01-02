@@ -31,5 +31,6 @@ option bundle from `split_options_param`.
 **Complexity / limits.** `PlotPoints` initial samples (default **50** for the
 curve, **75** for the region) plus refinement to `MaxRecursion = 6` for the
 curve; the region grid is uniform with no refinement and drops any cell with an
-invalid corner (no partial-triangle handling). Default `AspectRatio -> 1`,
+invalid corner (no partial-triangle handling). Default
+`AspectRatio -> Automatic` (equal units on both axes),
 `Axes -> True`, `PlotStyle` colour `RGBColor[0.2, 0.4, 0.8]`.

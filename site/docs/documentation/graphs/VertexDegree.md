@@ -109,7 +109,7 @@ Memory (SPEC section 4): returns freshly-allocated integers/lists; the evaluator
 
 ## References
 
-**See also:** [VertexInDegree](../../graphs/VertexInDegree/), [VertexOutDegree](../../graphs/VertexOutDegree/), [VertexList](../../graphs/VertexList/)
+**See also:** [Protected](../../expression-information/Protected/), [VertexInDegree](../../graphs/VertexInDegree/), [VertexOutDegree](../../graphs/VertexOutDegree/), [VertexList](../../graphs/VertexList/)
 
 - Source: [`src/graph/degree.c`](https://github.com/stblake/mathilda/blob/main/src/graph/degree.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

@@ -78,7 +78,7 @@ symbolic or compound `c` always takes the boxed path. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [NDArrayQ](../../packed-arrays/NDArrayQ/)
 
 - Source: [`src/list/constant_array.c`](https://github.com/stblake/mathilda/blob/main/src/list/constant_array.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

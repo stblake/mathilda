@@ -147,7 +147,7 @@ can be lifted with `Unprotect`.
 
 ## References
 
-**See also:** [Remove](../../assignment-and-rules/Remove/), [Clear](../../assignment-and-rules/Clear/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [Options](../../assignment-and-rules/Options/)
+**See also:** [Remove](../../assignment-and-rules/Remove/), [Protected](../../expression-information/Protected/), [Clear](../../assignment-and-rules/Clear/), [Null](../../control-flow/Null/), [Names](../../expression-information/Names/), [Locked](../../expression-information/Locked/), [Options](../../assignment-and-rules/Options/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

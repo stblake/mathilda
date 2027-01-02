@@ -9,46 +9,49 @@
 
 **`ComplexPlot3D[{f1, f2, ...}, ...]`**
 
-overlays one surface per function. Three-dimensional surface plot of a complex function: height = |f(z)|, colour = Arg(f(z)) via the thermal ramp (same default as Plot3D). z is bound to Complex\[x, y\] at each grid point; the result is a Graphics3D\[...\] object rendered in an orbit-camera window. ComplexPlot3D is HoldAll. Options: PlotPoints          grid resolution per axis (default 200) ColorFunction       a named ramp string, or a function of the eight arguments Re\[z\], Im\[z\], Abs\[z\], Arg\[z\], Re\[f\], Im\[f\], Abs\[f\], Arg\[f\] (see ComplexPlot); "PhaseRings" recommended ColorFunctionScaling True (default): scale the eight args to \[0,1\] RegionFunction      f\[x,y\] mask PlotLegends         Automatic / True: attach a vertical phase color scale bar (-π at bottom, π at top) Lighting -\> None    disables Lambertian shading (recommended for accurate phase colours; default Automatic) Standard Graphics3D options pass through to the result. Examples: ComplexPlot3D\[z^2, {z, -2-2I, 2+2I}\] ComplexPlot3D\[Sin\[z\], {z, -2-2I, 2+2I}, Lighting-\>None\] ComplexPlot3D\[1/z, {z, -2-2I, 2+2I}, PlotLegends-\>Automatic, Lighting-\>None\]
+overlays one surface per function. Three-dimensional surface plot of a complex function: height = |f(z)|, colour = Arg(f(z)) on the cyclic "Cyclic" phase ramp. z is bound to Complex\[x, y\] at each grid point; the result is a Graphics3D\[...\] object rendered in an orbit-camera window, with BoxRatios -\> {1, 1, 0.4} (as Plot3D) unless BoxRatios is given. The automatic vertical range is Plot3D's: the full extent of |f|, trimmed only at a spike that runs away (a pole, an essential singularity), where the surface leaves through the top of the box. ComplexPlot3D is HoldAll.  ComplexPlot3D\[f\] and ComplexPlot3D\[f, z\] (with or without options) choose the rectangle with ComplexPlot3D\`EstimatePlotRange. Options: PlotPoints          grid resolution per axis (default 200) ColorFunction       a named ramp string, or a function of the eight arguments Re\[z\], Im\[z\], Abs\[z\], Arg\[z\], Re\[f\], Im\[f\], Abs\[f\], Arg\[f\] (see ComplexPlot); "PhaseRings" recommended ColorFunctionScaling True (default): scale the eight args to \[0,1\] RegionFunction      f\[x,y\] mask PlotRange           Automatic (above); All or an explicit range shows the true heights PlotLegends         Automatic / True: attach a vertical phase color scale bar (-π at bottom, π at top) Lighting -\> None    disables Lambertian shading (recommended for accurate phase colours; default Automatic) Standard Graphics3D options pass through to the result. Examples: ComplexPlot3D\[z^2, {z, -2-2I, 2+2I}\] ComplexPlot3D\[Sin\[z\], {z, -2-2I, 2+2I}, Lighting-\>None\] ComplexPlot3D\[1/z, {z, -2-2I, 2+2I}, PlotLegends-\>Automatic, Lighting-\>None\]
 
-## Examples (8)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (1)
+### Basic examples (2)
 
 ```mathematica
 In[1]:= Options[ComplexPlot3D, {PlotPoints, Lighting}]
 Out[1]= {PlotPoints -> 200, Lighting -> Automatic}
+
+In[2]:= g = ComplexPlot3D[MathieuC[3, 1, z], {z, -2 - 2 I, 2 + 2 I}]; Options[g, {PlotRange, BoxRatios}]
+Out[2]= {PlotRange -> {{-2.0, 2.0}, {-2.0, 2.0}, {0.0119915, 418.059}}, BoxRatios -> {1.0, 1.0, 0.4}}
 ```
 
 ### Options (3)
 
 ```mathematica
-In[2]:= ComplexPlot3D[z^2, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 30]
-Out[2]= -Graphics-
-
-In[3]:= ComplexPlot3D[1/z, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 30, Lighting -> None, PlotLegends -> Automatic]
+In[3]:= ComplexPlot3D[z^2, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 30]
 Out[3]= -Graphics-
 
-In[4]:= Head[ComplexPlot3D[Sin[z], {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 20]]
-Out[4]= Graphics3D
+In[4]:= ComplexPlot3D[1/z, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 30, Lighting -> None, PlotLegends -> Automatic]
+Out[4]= -Graphics-
+
+In[5]:= Head[ComplexPlot3D[Sin[z], {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 20]]
+Out[5]= Graphics3D
 ```
 
 ### Applications (4)
 
 ```mathematica
-In[5]:= ComplexPlot3D[z^2, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 30]
-Out[5]= -Graphics-
-
-In[6]:= ComplexPlot3D[1/z, {z, -1 - I, 1 + I}, PlotPoints -> 30, Lighting -> None, PlotLegends -> Automatic]
+In[6]:= ComplexPlot3D[z^2, {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 30]
 Out[6]= -Graphics-
 
-In[7]:= Head[ComplexPlot3D[Sin[z], {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 20]]
-Out[7]= Graphics3D
+In[7]:= ComplexPlot3D[1/z, {z, -1 - I, 1 + I}, PlotPoints -> 30, Lighting -> None, PlotLegends -> Automatic]
+Out[7]= -Graphics-
 
-In[8]:= Options[ComplexPlot3D, {PlotPoints, Lighting}]
-Out[8]= {PlotPoints -> 200, Lighting -> Automatic}
+In[8]:= Head[ComplexPlot3D[Sin[z], {z, -2 - 2 I, 2 + 2 I}, PlotPoints -> 20]]
+Out[8]= Graphics3D
+
+In[9]:= Options[ComplexPlot3D, {PlotPoints, Lighting}]
+Out[9]= {PlotPoints -> 200, Lighting -> Automatic}
 ```
 
 ## Algorithm
@@ -110,12 +113,14 @@ polygon mesh, not a raster (400² would be ~320k triangles). Defaults
 
 ## References
 
-**See also:** [Show](../../graphics/Show/), [PlotRange](../../graphics/PlotRange/), [Plot3D](../../graphics/Plot3D/), [HoldAll](../../expression-information/HoldAll/), [ComplexPlot](../../graphics/ComplexPlot/), [Lighting](../../other-advanced/Lighting/)
+**See also:** [Show](../../graphics/Show/), [PlotRange](../../graphics/PlotRange/), [Plot3D](../../graphics/Plot3D/), [All](../../expression-information/All/), [ComplexPlot](../../graphics/ComplexPlot/), [HoldAll](../../expression-information/HoldAll/), [True](../../control-flow/True/), [None](../../expression-information/None/)
 
 - E. Wegert, *Visual Complex Functions: An Introduction with Phase Portraits*, Birkhäuser (2012) — phase-portrait surfaces.
 - Source: [`src/graphics/complexplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/complexplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
+- Tests: [`tests/test_mathieu.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mathieu.c)
+- Tests: [`tests/test_plot_range_complex.c`](https://github.com/stblake/mathilda/blob/main/tests/test_plot_range_complex.c)
 
 ## Notes & additional examples
 

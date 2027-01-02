@@ -1365,7 +1365,7 @@ Out[3]= 26
   Association (a symbol key does not match); `TemplateExpression[e]` is `e` with those values
   substituted, evaluated. A value goes through the `InsertionFunction` (a String verbatim under
   the default `TextString`) and the list of parts through the `CombinerFunction`
-  (`CombinerFunction -> List` gives the list). A slot with no value inserts `""`.
+  (`CombinerFunction -> Identity` gives the list). A slot with no value inserts `""`.
   `TemplateApply[t, {a, b, ...}]` spreads the list over the positional slots; `TemplateApply[t,
   v]` with any other `v` passes it as the one argument; a template string is made a
   `StringTemplate` first. A `TemplateObject` written without options returns the list of filled

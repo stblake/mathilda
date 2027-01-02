@@ -147,7 +147,7 @@ Out[17]= BesselK[1, -z]
 
 ## References
 
-**See also:** [BesselJ](../../special-functions/BesselJ/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/)
+**See also:** [BesselJ](../../special-functions/BesselJ/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §10.27.4 — K_nu(z) = (π/2)(I_{-nu}(z) - I_nu(z))/sin(nu π).
 - DLMF §10.31.1 — the logarithmic series for integer-order K_n(z).

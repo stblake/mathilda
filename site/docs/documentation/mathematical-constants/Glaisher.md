@@ -83,7 +83,7 @@ truncation are sized so the asymptotic floor lies below any requested precision.
 
 ## References
 
-**See also:** [Zeta](../../special-functions/Zeta/)
+**See also:** [Zeta](../../special-functions/Zeta/), [Protected](../../expression-information/Protected/), [True](../../control-flow/True/)
 
 - S. R. Finch, *Mathematical Constants* (Cambridge Univ. Press, 2003), §2.15.
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)

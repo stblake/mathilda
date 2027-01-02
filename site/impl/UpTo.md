@@ -1,4 +1,15 @@
 ---
-source: src/list.c
+source: src/list/take_drop.c
 ---
-`UpTo[n]` is an inert specification object with no builtin handler — it is interpreted by the consumers that accept a count or position. List extractors (`Take`/`Drop` in `src/list.c`, `Part` ranges in `src/part.c`) detect `UpTo[n]` with an integer `n` and clamp the request to whatever is available: if at least `n` elements/positions exist all `n` are used, otherwise only those present, without raising the out-of-range error a bare `n` would. (Note: `SVD`'s `"UpTo"` target clamps to matrix rank, a separate use of the name.)
+**What it is.** `UpTo` is a symbol without a C function; `UpTo[n]` stays as it is until another function reads it. Attribute: `Protected`.
+
+**Who reads it.** Each function looks for the head `UpTo` in its own count argument and replaces the count by the smaller of `n` and the number available:
+
+- `Take` and `Drop`: `get_seq_spec_indices` in `src/list/take_drop.c`.
+- `Partition`: `src/list/partition.c`, where the block size becomes an upper limit and a shorter last block is kept.
+- Spans in `Part`: `span_slot` in `src/part.c`.
+- `StringPartition`: `src/strings/stringpartition.c`; the largest and smallest elements: `src/list/setops.c`; `RandomSample`: `src/random.c`.
+- `Eigenvalues` and related functions: `src/linalg/eigen.c`; the singular value functions: `src/linalg/svdecomp.c` and `src/linalg/singularvaluelist.c`.
+- `FindClusters`: `src/list/find_clusters.c`, where it is the greatest number of clusters allowed.
+
+**Limits.** A function that does not know `UpTo` leaves the call unevaluated. A negative `n` is not a valid count.

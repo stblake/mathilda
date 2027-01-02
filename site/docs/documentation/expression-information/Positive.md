@@ -98,7 +98,7 @@ machine precision is classified by its machine sign. Attributes `Listable`,
 
 ## References
 
-**See also:** [NumericQ](../../expression-information/NumericQ/), [Negative](../../expression-information/Negative/), [NonNegative](../../expression-information/NonNegative/), [NonPositive](../../expression-information/NonPositive/), [UnitStep](../../elementary-functions/UnitStep/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [NumericQ](../../expression-information/NumericQ/), [Negative](../../expression-information/Negative/), [NonNegative](../../expression-information/NonNegative/), [NonPositive](../../expression-information/NonPositive/), [UnitStep](../../elementary-functions/UnitStep/), [Listable](../../expression-information/Listable/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

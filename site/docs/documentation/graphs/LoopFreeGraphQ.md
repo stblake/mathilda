@@ -73,7 +73,7 @@ A non-graph argument is not valid, so the head gives `False` and never stays une
 
 ## References
 
-**See also:** [SimpleGraphQ](../../graphs/SimpleGraphQ/)
+**See also:** [SimpleGraphQ](../../graphs/SimpleGraphQ/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/gops_preds.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_preds.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

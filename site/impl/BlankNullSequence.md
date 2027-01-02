@@ -1,4 +1,8 @@
 ---
 source: src/match.c
 ---
-`BlankNullSequence` is a pattern object head, not an evaluator builtin: `___` parses to `BlankNullSequence[]` and `___h` to `BlankNullSequence[h]` (and `x___` to `Pattern[x, BlankNullSequence[...]]`). It matches a sequence of **zero or more** consecutive arguments. The matcher recognises it in `src/match.c` via `is_sequence_blank`, which sets `min_len = 0` and reports the optional head constraint. As with `BlankSequence`, the argument-list driver `match_args_internal` backtracks over partitions of the argument run (now including the empty run); an optional head `h` requires each matched element to have head `h`. The only behavioural difference from `BlankSequence` is the zero-length minimum.
+**What it is.** `BlankNullSequence` is a pattern object without a C handler. The parser turns `___` into `BlankNullSequence[]`, `___h` into `BlankNullSequence[h]`, and `x___` into a `Pattern` with this body. It matches a run of any number of arguments, also an empty one.
+
+**What reads it.** `is_sequence_blank` in `match.c` reports the smallest length, 0, and the head; that length is the only difference from `BlankSequence`. `match_args_internal` tries the possible lengths of the run, the shortest first. For each length it checks the head of every element, binds the name to a `Sequence` of the elements, which is `Sequence[]` for an empty run, and matches the rest. When the rest fails it goes back and lengthens the run.
+
+**Limits.** A pattern such as `{___, x_, ___, x_, ___}` tries all positions, so the cost grows with a power of the number of arguments. Attributes: `Protected`.

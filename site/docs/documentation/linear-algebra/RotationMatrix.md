@@ -149,7 +149,7 @@ Attributes: Protected.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - Source: [`src/linalg/rotationmatrix.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/rotationmatrix.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

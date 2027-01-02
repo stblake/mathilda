@@ -131,7 +131,7 @@ for `n < 0`, and a wrong argument count emits `PartitionsQ::argx`.
 
 ## References
 
-**See also:** [PartitionsP](../../number-theory/PartitionsP/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [PartitionsP](../../number-theory/PartitionsP/)
 
 - G. E. Andrews, *The Theory of Partitions*, Cambridge University Press, 1998 — distinct-parts partitions and Euler's identity.
 - P. Hagis, *Partitions into odd summands*, Amer. J. Math. 85 (1963) 213-222.

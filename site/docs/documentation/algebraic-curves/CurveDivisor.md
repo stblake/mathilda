@@ -155,6 +155,8 @@ dimension must be deg D - g + 1 (Riemann-Roch), which is checked.
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - W. Fulton, Algebraic Curves: An Introduction to Algebraic Geometry, W. A. Benjamin 1969 (reprinted 2008), ch. 8 (divisors, the Brill-Noether residue theorem, Riemann-Roch).
 - D. Duval, Rational Puiseux expansions, Compositio Math. 70(2) (1989) 119-154.
 - Source: [`src/alg_curves/ac_divisor.c`](https://github.com/stblake/mathilda/blob/main/src/alg_curves/ac_divisor.c)

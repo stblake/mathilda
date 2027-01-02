@@ -9,7 +9,7 @@
 
 reactivates every Inactive\[h\] in expr (replacing Inactive\[h\] by h) and re-evaluates, so an inactive integral Inactive\[Integrate\]\[g,x\] becomes Integrate\[g,x\] and evaluates.
 
-## Examples (3)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,40 +20,85 @@ In[1]:= Activate[Inactive[Integrate][2 y, y]]
 Out[1]= y^2
 ```
 
-### Applications (2)
+### Applications (9)
 
-Reactivates the inert head, so the sum is taken
+An inactive head does nothing
 
 ```mathematica
-In[2]:= Activate[Inactive[Plus][2, 3]]
-Out[2]= 5
+In[2]:= Inactive[Plus][2, 3]
+Out[2]= Inactive[Plus][2, 3]
 ```
 
-An inert integral becomes a real one and evaluates
+Activate makes it a sum again, which evaluates
 
 ```mathematica
-In[3]:= Activate[Inactive[Integrate][x, x]]
-Out[3]= 1/2 x^2
+In[3]:= Activate[Inactive[Plus][2, 3]]
+Out[3]= 5
+```
+
+Compute a formally written integral
+
+```mathematica
+In[4]:= Activate[Inactive[Integrate][x^2, x]]
+Out[4]= 1/3 x^3
+```
+
+All inactive heads are replaced, at every level
+
+```mathematica
+In[5]:= Activate[Inactive[Plus][2, Inactive[Times][3, 4]]]
+Out[5]= 14
+```
+
+Inside a larger expression
+
+```mathematica
+In[6]:= Activate[Inactive[Plus][1, 2]^2 + y]
+Out[6]= 9 + y
+```
+
+Work with derivatives as formal objects
+
+```mathematica
+In[7]:= step = Inactive[D][Sin[x] x^2, x] /. Inactive[D][u_ v_, x] -> u Inactive[D][v, x] + v Inactive[D][u, x]
+Out[7]= Sin[x] Inactive[D][x^2, x] + x^2 Inactive[D][Sin[x], x]
+```
+
+Then carry them out
+
+```mathematica
+In[8]:= Activate[step]
+Out[8]= x^2 Cos[x] + 2 x Sin[x]
+```
+
+The head is replaced under Hold too, but the sum is not evaluated
+
+```mathematica
+In[9]:= Activate[Hold[Inactive[Plus][1, 2]]]
+Out[9]= Hold[1 + 2]
+```
+
+Nothing to do
+
+```mathematica
+In[10]:= Activate[x + y]
+Out[10]= x + y
 ```
 
 ## Implementation notes
 
-**Algorithm.** `builtin_activate` (`src/core.c`) accepts exactly one argument (any other
-arity returns `NULL`) and calls `activate_recursive`, which walks the expression tree
-replacing every compound head `Inactive[h]` (an `Inactive` call of arity 1) by `h` and
-rebuilding the node. The reactivated tree is handed back to the evaluator's fixed-point
-loop, which then re-evaluates the now-active heads — so `Activate[Inactive[Integrate][g,
-x]]` becomes `Integrate[g, x]` and actually integrates.
+**Algorithm.** `builtin_activate` accepts exactly one argument and calls `activate_recursive`,
+which copies the expression tree. A node of the form `Inactive[h]` with one argument is replaced
+by the activated copy of `h`; every other function node is rebuilt from its activated head and
+arguments. Since a call such as `Inactive[Integrate][f, x]` has the node `Inactive[Integrate]` as
+its head, the walk handles calls without a special case. The evaluator then evaluates the
+returned expression, and the functions run.
 
-**Data structures.** Pure `Expr`-tree recursion. A non-function node is deep-copied
-(`expr_copy`); a function node reactivates its head and every argument into a fresh
-`Expr**` buffer that is passed to `expr_new_function` (which consumes the head and args).
-The `Inactive[h] -> h` rewrite short-circuits before the generic head/argument walk, so
-nested inert heads are peeled in one pass.
+**Data structures.** Plain recursion over the expression tree. Atoms are shared by reference
+count.
 
-**Complexity / limits.** `O(size of expression)` for the single rewrite pass, plus
-whatever re-evaluation the reactivated heads subsequently trigger. `Activate` is
-`ATTR_PROTECTED` and is the exact inverse of `Inactive`.
+**Complexity / limits.** One visit per node, plus the cost of evaluating the activated functions. A
+call with another number of arguments stays unevaluated. Attribute: `Protected`.
 
 - `Protected`.
 - Reverses `Inactive`: `Activate[Inactive[Integrate][g, x]]` becomes `Integrate[g, x]` and evaluates.
@@ -62,7 +107,7 @@ whatever re-evaluation the reactivated heads subsequently trigger. `Activate` is
 
 ## References
 
-**See also:** [Inactive](../../expression-information/Inactive/)
+**See also:** [Protected](../../expression-information/Protected/), [Inactive](../../expression-information/Inactive/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -75,9 +120,8 @@ whatever re-evaluation the reactivated heads subsequently trigger. `Activate` is
 
 ### Notes
 
-`Activate[expr]` is the inverse of `Inactive`: it walks the expression replacing every
-inert head `Inactive[h]` by `h` and then lets the evaluator re-run, so the reactivated
-heads finally fire. It is the counterpart to holding a computation inert with `Inactive`.
+`Activate[expr]` replaces every head `Inactive[h]` in `expr` by `h` and evaluates the result. Use
+`Inactive` to write integrals, sums and derivatives that should be transformed by rules before
+they are computed, and `Activate` for the last step.
 
-The rewrite is recursive and reaches every nesting level, so a deeply inert tree is
-reactivated in a single pass.
+There is no second argument: all inactive heads are activated together.

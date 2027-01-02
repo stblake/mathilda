@@ -114,6 +114,8 @@ In the field K = Q(α) of a root α of p, `ac_loc_from_bpoly_shift` forms G(u, v
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/)
+
 - D. Duval, Rational Puiseux expansions, Compositio Math. 70(2) (1989) 119-154.
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package 'algcurves', in Computational Approach to Riemann Surfaces, LNM 2013, Springer 2011, 67-123.
 - Source: [`src/alg_curves/ac_singular.c`](https://github.com/stblake/mathilda/blob/main/src/alg_curves/ac_singular.c)

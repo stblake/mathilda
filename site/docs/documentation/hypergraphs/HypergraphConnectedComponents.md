@@ -87,7 +87,7 @@ hypergraph form is deterministically ordered by first vertex.
 
 ## References
 
-**See also:** [ConnectedHypergraphQ](../../hypergraphs/ConnectedHypergraphQ/), [ConnectedComponents](../../graphs/ConnectedComponents/)
+**See also:** [ConnectedHypergraphQ](../../hypergraphs/ConnectedHypergraphQ/), [True](../../control-flow/True/), [ConnectedComponents](../../graphs/ConnectedComponents/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/hyp_ops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_ops.c)
 - Specification: [`docs/spec/builtins/hypergraphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/hypergraphs.md)

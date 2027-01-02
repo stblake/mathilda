@@ -271,7 +271,7 @@ expand with `ComplexExpand`, before relying on that verdict.
 
 ## References
 
-**See also:** [Degree](../../mathematical-constants/Degree/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [SeedRandom](../../random-number-generation/SeedRandom/), [RandomInteger](../../random-number-generation/RandomInteger/), [$Assumptions](../../simplification/$Assumptions/), [Block](../../scoping-constructs/Block/), [Conjugate](../../arithmetic/Conjugate/), [Re](../../arithmetic/Re/)
+**See also:** [False](../../control-flow/False/), [Degree](../../mathematical-constants/Degree/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [SeedRandom](../../random-number-generation/SeedRandom/), [RandomInteger](../../random-number-generation/RandomInteger/), [$Assumptions](../../simplification/$Assumptions/), [Block](../../scoping-constructs/Block/), [True](../../control-flow/True/)
 
 - J. T. Schwartz, "Fast probabilistic algorithms for verification of polynomial identities", JACM 27 (1980).
 - R. Zippel, "Probabilistic algorithms for sparse polynomials", EUROSAM 1979.

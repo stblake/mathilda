@@ -82,7 +82,7 @@ there is no packed fast path.
 
 ## References
 
-**See also:** [Select](../../data-structures/Select/)
+**See also:** [Select](../../data-structures/Select/), [True](../../control-flow/True/), [Infinity](../../mathematical-constants/Infinity/)
 
 - Source: [`src/assoc_ops.c`](https://github.com/stblake/mathilda/blob/main/src/assoc_ops.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

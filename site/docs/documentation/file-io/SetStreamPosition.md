@@ -126,7 +126,7 @@ in **bytes**. A non-integer, non-`Infinity` target leaves the call unevaluated. 
 
 ## References
 
-**See also:** [StreamPosition](../../file-io/StreamPosition/)
+**See also:** [StreamPosition](../../file-io/StreamPosition/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

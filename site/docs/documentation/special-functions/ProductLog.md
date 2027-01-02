@@ -225,7 +225,7 @@ kernels.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/), [D](../../calculus/D/), [Solve](../../solutions-of-equations/Solve/), [NSolve](../../numerical-calculus/NSolve/), [NDArray](../../linear-algebra/NDArray/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - DLMF §4.13 — the Lambert W-function.
 - R. M. Corless, G. H. Gonnet, D. E. G. Hare, D. J. Jeffrey and D. E. Knuth, On the Lambert W function, Adv. Comput. Math. 5 (1996) 329-359.

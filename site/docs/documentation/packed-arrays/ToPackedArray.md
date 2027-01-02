@@ -9,7 +9,7 @@
 
 is ToNDArray\[list\]: it returns list stored as a dense machine-precision buffer. The result is still a List -- same Head, same printed form, same elements -- but NDArrayQ gives True for it. Provided under Mathematica's name for the same operation; see ToNDArray.
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,72 +20,99 @@ In[1]:= ToPackedArray[{1., 2., 3.}] === ToNDArray[{1., 2., 3.}]
 Out[1]= True
 ```
 
-### Applications (3)
+### Applications (8)
 
-Mathematica's name for ToNDArray
+The result looks like the original list
 
 ```mathematica
 In[2]:= ToPackedArray[{1., 2., 3., 4.}]
 Out[2]= {1.0, 2.0, 3.0, 4.0}
 ```
 
-The result is a packed List
+Only the way it is stored has changed
 
 ```mathematica
-In[3]:= PackedArrayQ[ToPackedArray[{1., 2., 3.}]]
-Out[3]= True
+In[3]:= {PackedArrayQ[{1., 2., 3.}], PackedArrayQ[ToPackedArray[{1., 2., 3.}]]}
+Out[3]= {False, True}
 ```
 
-Literally the same operation
+The two are the same expression
 
 ```mathematica
-In[4]:= ToPackedArray[{1., 2., 3.}] === ToNDArray[{1., 2., 3.}]
+In[4]:= ToPackedArray[{1., 2., 3.}] === {1., 2., 3.}
 Out[4]= True
+```
+
+The element type follows the data; mixed integers and reals are stored as reals
+
+```mathematica
+In[5]:= {DataType[ToPackedArray[{1, 2, 3}]], DataType[ToPackedArray[{1, 2.5, 3}]]}
+Out[5]= {"int64", "float64"}
+```
+
+Choosing the element type
+
+```mathematica
+In[6]:= DataType[ToPackedArray[{1, 2, 3}, DataType -> "float32"]]
+Out[6]= "float32"
+```
+
+The second argument can be Integer, Real or Complex
+
+```mathematica
+In[7]:= ToPackedArray[{1, 2, 3}, Real]
+Out[7]= {1.0, 2.0, 3.0}
+```
+
+Rectangular nested lists are packed as one block
+
+```mathematica
+In[8]:= Dimensions[ToPackedArray[{{1, 2}, {3, 4}, {5, 6}}]]
+Out[8]= {3, 2}
+```
+
+Lists with symbols or unequal rows are returned as they are
+
+```mathematica
+In[9]:= {PackedArrayQ[ToPackedArray[{1, x, 3}]], PackedArrayQ[ToPackedArray[{{1, 2}, {3}}]]}
+Out[9]= {False, False}
 ```
 
 ## Implementation notes
 
-**Algorithm.** `ToPackedArray` is Mathematica's name (`Developer`​`ToPackedArray`) for
-`ToNDArray` and is **the same C builtin** (`builtin_tondarray`) registered under a second name
-— not a rule that rewrites to `ToNDArray`. Registering it as a genuine alias rather than a
-DownValue means it costs no extra evaluation pass, never shows up in traces, and cannot be
-shadowed by a user definition on the target. Every form and option is therefore identical to
-`ToNDArray`: an optional trailing `DataType -> "..."` is stripped (`pack_take_dtype`), the one
-positional argument is packed by `pack_force_coerce` → `pack_build` with no size threshold and
-`coerce = true`, so a mixed machine `Integer`/`Real` list widens to a `float64` buffer while
-an all-integer list stays `int64`. `ToPackedArray[list] === ToNDArray[list]` by construction.
+**Algorithm.** `builtin_topackedarray` handles the two-argument form with the type `Integer`, `Real` or `Complex`, which selects `"int64"`, `"float64"` or `"complex64"`, and passes every other call to `builtin_tondarray`, the function behind `ToNDArray`. That function reads the `DataType` option (`pack_take_dtype`) and calls `pack_force_coerce`, which runs `pack_build` without a minimum size. `pack_sniff` walks the nested list once to check that it is rectangular and that every element is a machine number or a truth value, and to find the common element type; a second pass writes the values into the buffer.
 
-**Data structures.** Identical to `ToNDArray`: an `EXPR_NDARRAY` with `present_as =
-NDA_HEAD_LIST` (the packed-`List` surface — `Head` stays `List`), backed by a dense row-major
-buffer sized `ndt_elem_size(dt) * n`.
+**Data structures.** The result is an `EXPR_NDARRAY` node marked to present itself as a `List`, with its dimensions and one row-major buffer. Functions that know about buffers use it directly; for all others the evaluator converts it back to an ordinary list first.
 
-**Complexity / limits.** `O(n)` (sniff + flatten) and one allocation; ignores the
-automatic-packing threshold; rejects complex, ragged, empty, and non-machine input by
-returning the list unchanged. See `ToNDArray` for the dtype-coercion rules.
+**Complexity / limits.** Time and memory proportional to the number of elements. A list that is empty, ragged, symbolic, or outside the machine range is returned unchanged, as is a list of reals when integers are requested.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [ToNDArray](../../packed-arrays/ToNDArray/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/)
+**See also:** [ToNDArray](../../packed-arrays/ToNDArray/), [Integer](../../expression-information/Integer/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/)
 
 - Source: [`src/pack.c`](https://github.com/stblake/mathilda/blob/main/src/pack.c)
 - Specification: [`docs/spec/builtins/packed-arrays.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/packed-arrays.md)
+- Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
+- Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 - Tests: [`tests/test_audit_packed_arrays.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_packed_arrays.c)
 - Tests: [`tests/test_audit_random_number_generation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_random_number_generation.c)
-- Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
-- Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `DataType` | inferred | The element type: `"float64"`, `"float32"`, `"complex64"`, `"complex32"`, `"int64"` or `"bool"`. Without it integers give `"int64"`, reals or a mixture `"float64"`, complex numbers `"complex64"` and truth values `"bool"`. |
+
 ### Notes
 
-`ToPackedArray` is the Wolfram Language's name (`Developer`​`ToPackedArray`) for `ToNDArray`,
-provided so code written against that name reads across. It is the **same builtin registered
-twice**, not a rule that rewrites to `ToNDArray`, so it costs no extra evaluation pass, never
-appears in a trace, and cannot be shadowed by a user definition on the other name. Every form
-and option is identical: it stores a rectangular machine-number list as a dense buffer
-(invisible except to `NDArrayQ`/`PackedArrayQ`), ignores the automatic-packing threshold,
-infers `"int64"`/`"float64"`/`"bool"`, widens a mixed `Integer`/`Real` list to `"float64"`,
-takes a `DataType -> "..."` override, and returns the list unchanged when it cannot pack. See
-`ToNDArray` for the full dtype rules.
+`ToPackedArray[list]` stores a rectangular list of machine numbers as one dense block of
+memory. Every function treats the result as the same list; numeric functions run faster
+on it. It does the same as `ToNDArray`.
+
+- Large numeric lists made by functions such as `Range` and `Table` are packed automatically. Use `ToPackedArray` for lists too short for that, or assembled by hand.
+- A list that cannot be stored without loss is returned unchanged: one with symbols, exact fractions, integers beyond 64 bits, or rows of unequal length.
+- See also `FromPackedArray`, `PackedArrayQ`, `NDArray`, `DataType`.

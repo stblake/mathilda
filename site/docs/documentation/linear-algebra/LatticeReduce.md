@@ -163,6 +163,8 @@ SPEC.md S4.1).
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - A. K. Lenstra, H. W. Lenstra, L. Lovász, "Factoring Polynomials with Rational Coefficients", Mathematische Annalen 261 (1982).
 - Henri Cohen, *A Course in Computational Algebraic Number Theory* (Springer, 1993).
 - Source: [`src/linalg/latticereduce.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/latticereduce.c)

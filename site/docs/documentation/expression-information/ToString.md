@@ -152,7 +152,7 @@ Out[16]= ToString[x, FooForm]
 
 ## References
 
-**See also:** [String](../../other-advanced/String/), [InputForm](../../expression-information/InputForm/), [HoldForm](../../expression-information/HoldForm/), [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/), [StandardForm](../../expression-information/StandardForm/), [FortranForm](../../expression-information/FortranForm/), [CForm](../../expression-information/CForm/)
+**See also:** [String](../../string-operations/String/), [InputForm](../../expression-information/InputForm/), [HoldForm](../../expression-information/HoldForm/), [FullForm](../../expression-information/FullForm/), [TeXForm](../../expression-information/TeXForm/), [StandardForm](../../expression-information/StandardForm/), [FortranForm](../../expression-information/FortranForm/), [CForm](../../expression-information/CForm/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

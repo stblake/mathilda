@@ -84,7 +84,7 @@ non-constant factor is `$Failed`.
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [$Failed](../../control-flow/$Failed/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/poly/facpoly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly.c)
 - Specification: [`docs/spec/builtins/algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/algebra.md)

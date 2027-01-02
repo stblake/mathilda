@@ -16,7 +16,7 @@ Exact integer / rational inputs use FLINT (fmpq\_mat\_det); symbolic inputs use 
 
 </details>
 
-## Examples (10)
+## Examples (15)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -33,7 +33,7 @@ In[3]:= Det[{{a, b, c}, {d, e, f}, {g, h, i}}]
 Out[3]= -c e g + b f g + c d h - a f h - b d i + a e i
 ```
 
-### Applications (7)
+### Applications (12)
 
 ```mathematica
 In[4]:= Det[{{1, 2}, {3, 4}}]
@@ -58,13 +58,56 @@ In[10]:= Det[{{N[Pi, 40], 1}, {1, N[E, 40]}}]
 Out[10]= 7.539734222673567065463550869546574495035
 ```
 
+A singular matrix has determinant exactly 0
+
+```mathematica
+In[11]:= Det[{{1, 2}, {2, 4}}]
+Out[11]= 0
+```
+
+One machine number makes the computation a machine LU factorisation
+
+```mathematica
+In[12]:= Det[{{1.5, 2}, {3, 5}}]
+Out[12]= 1.5
+```
+
+Algebraic entries are computed exactly in their number field
+
+```mathematica
+In[13]:= Det[{{Sqrt[2], 1}, {1, Sqrt[2]}}]
+Out[13]= 1
+```
+
+The determinant -2, reduced modulo 5
+
+```mathematica
+In[14]:= Det[{{1, 2}, {3, 4}}, Modulus -> 5]
+Out[14]= 3
+```
+
+A rational entry is allowed when its denominator is invertible modulo 5
+
+```mathematica
+In[15]:= Det[{{1/2, 1}, {3, 4}}, Modulus -> 5]
+Out[15]= 4
+```
+
 ## Implementation notes
 
-**Algorithm.** `builtin_det` validates that the argument is a non-empty square rank-2 tensor (via `get_tensor_dims`; otherwise it emits `Det::matsq` and returns `NULL`), flattens it row-major into an `Expr**`, and computes the determinant by full **Laplace cofactor expansion** along the first row, recursively (`laplace_det`). Each cofactor term is built as `Times[±1, element, minor]` and accumulated with `Plus`, every product/sum being reduced through `eval_and_free`, so cancellation and symbolic simplification happen as the expansion unwinds. This keeps results exact and symbolic for integer, rational, and symbolic matrices.
+**Algorithm.** `builtin_det` picks the first method that fits the entries.
 
-**Data structures.** The matrix is a flat `Expr**` of `n*n` element pointers; recursion carries an explicit `int* cols` index set and a fixed `row` cursor, deleting one column per level rather than copying submatrices. `laplace_det` is exported via `linalg.h` and reused by `Cross`.
+- `Modulus -> p`: `linalg_mod_det` checks every entry modulo `p`, takes the exact determinant and reduces it.
+- Machine numbers: an `NDArray` or packed matrix goes to `ndla_det`, an LU factorisation; `nd_det_small_list` does the same in place for a small list.
+- Integers and rationals: `flint_mat_det`, FLINT's exact `fmpq_mat_det`.
+- Algebraic numbers such as `Sqrt[3]`, `I` or `Root` objects: `flint_qqbar_alg_mat_det`, Gaussian elimination over the number field they generate.
+- Arbitrary precision reals and complexes: `mpfr_det_dispatch`, an LU factorisation.
+- Polynomial entries: `linalg_det_mpoly`, FLINT multivariate arithmetic, giving the expanded determinant.
+- Anything else: `laplace_det`, cofactor expansion along the rows, followed by `Expand` unless an entry has a sum in a denominator.
 
-**Complexity / limits.** Cofactor expansion is `O(n!)`, so it is only practical for small `n`. There is no fraction-free Bareiss or LU fast path in this handler — the larger fraction-free Gauss-Jordan machinery lives in `inv.c`/`linsolve.c` for inversion and solving, not in `Det`.
+**Data structures.** The exact paths work on a flat row-major `Expr**` of `n*n` entries. `laplace_det` carries the list of remaining columns and, up to 32 columns, remembers each minor by the set of columns it keeps, so no minor is computed twice. `Cross` uses the same routine.
+
+**Complexity / limits.** `O(n^3)` field operations for every numeric case. The symbolic cases are exponential: with the memo a dense `n` by `n` matrix costs about `n 2^n` products, and a zero entry skips its whole minor.
 
 - `Protected`.
 - Evaluates the determinant of a square matrix symbolically or numerically using Laplace expansion.
@@ -93,18 +136,27 @@ Out[10]= 7.539734222673567065463550869546574495035
 
 ## References
 
-**See also:** [SetOptions](../../assignment-and-rules/SetOptions/), [Inverse](../../linear-algebra/Inverse/), [Cross](../../linear-algebra/Cross/), [Signature](../../lists-and-iteration/Signature/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
+**See also:** [SetOptions](../../assignment-and-rules/SetOptions/), [Protected](../../expression-information/Protected/), [Inverse](../../linear-algebra/Inverse/), [Cross](../../linear-algebra/Cross/), [Signature](../../lists-and-iteration/Signature/), [$RecursionLimit](../../control-flow/$RecursionLimit/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — Gaussian elimination and the LU view of the determinant.
 - Source: [`src/linalg/det.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/det.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)
 - Tests: [`tests/test_audit_linear_algebra.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_linear_algebra.c)
 - Tests: [`tests/test_audit_machine_learning.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_machine_learning.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_characteristicpolynomial.c`](https://github.com/stblake/mathilda/blob/main/tests/test_characteristicpolynomial.c)
-- Tests: [`tests/test_det_expand_simplify_eqs.c`](https://github.com/stblake/mathilda/blob/main/tests/test_det_expand_simplify_eqs.c)
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Modulus` | `0` | `0` is the ordinary determinant. An integer `p >= 2` gives the determinant modulo `p`, in `0 .. p-1`; `p` may be composite and as large as `2^63 - 1`. The entries must be integers, or rationals whose denominator is invertible modulo `p`. A negative modulus or a symbolic entry leaves the call unevaluated. |
+
 ### Notes
 
-For a diagonal or triangular matrix the determinant is simply the product of the diagonal entries, as the third and fourth examples illustrate. Exact integer, rational, and symbolic inputs are handled by Bareiss-style fraction-free Gaussian elimination, so intermediate results never introduce spurious denominators and symbolic determinants come back fully factored where possible. A singular matrix returns 0 exactly. The argument must be a square matrix.
+- The argument must be a square matrix; anything else gives `Det::matsq` and stays unevaluated.
+- For a diagonal or triangular matrix the determinant is the product of the diagonal entries. A matrix with exactly dependent rows gives exactly 0.
+- Integer, rational and algebraic matrices give exact answers in polynomial time. A matrix of polynomials gives the expanded polynomial; apply `Factor` to see the structure, as for the Vandermonde matrix above. When an entry has a sum in a denominator the cofactor form is kept.
+- See also `Inverse`, `LinearSolve`, `MatrixRank` and `Permanent`.

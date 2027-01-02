@@ -149,7 +149,7 @@ All three, and the machine path below, call ndint_bitclear_i64, so every surface
 
 ## References
 
-**See also:** [BitSet](../../bitwise/BitSet/), [BitGet](../../bitwise/BitGet/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [BitSet](../../bitwise/BitSet/), [BitGet](../../bitwise/BitGet/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/bitwise/bitclear.c`](https://github.com/stblake/mathilda/blob/main/src/bitwise/bitclear.c)
 - Specification: [`docs/spec/builtins/bitwise.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/bitwise.md)

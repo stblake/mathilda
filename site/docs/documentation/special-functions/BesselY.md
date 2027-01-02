@@ -138,7 +138,7 @@ Out[16]= BesselY[11/2, 1]
 
 ## References
 
-**See also:** [BesselJ](../../special-functions/BesselJ/), [BesselK](../../special-functions/BesselK/), [BesselI](../../special-functions/BesselI/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/)
+**See also:** [BesselJ](../../special-functions/BesselJ/), [BesselK](../../special-functions/BesselK/), [BesselI](../../special-functions/BesselI/), [NDArray](../../linear-algebra/NDArray/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - DLMF §10.8.1 — the logarithmic series for integer-order Y_n(z) near the origin.
 - DLMF §10.2.3 — Y_nu = (J_nu cos(nu pi) - J_{-nu})/sin(nu pi).

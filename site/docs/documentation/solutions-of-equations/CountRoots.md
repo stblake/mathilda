@@ -160,7 +160,7 @@ Memory contract: takes ownership of res but never frees it; returns NULL (uneval
 
 ## References
 
-**See also:** [Compile](../../control-flow/Compile/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Protected](../../expression-information/Protected/), [Compile](../../control-flow/Compile/)
 
 - J. C. F. Sturm, "Mémoire sur la résolution des équations numériques" (1829), Sturm sequences.
 - F. Johansson, "Arb: efficient arbitrary-precision midpoint-radius interval arithmetic", IEEE Trans. Computers 66 (2017).

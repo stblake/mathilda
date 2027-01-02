@@ -95,7 +95,7 @@ simplification.
 
 ## References
 
-**See also:** [Simplify](../../simplification/Simplify/), [Assuming](../../simplification/Assuming/)
+**See also:** [Assumptions](../../expression-information/Assumptions/), [Simplify](../../simplification/Simplify/), [True](../../control-flow/True/), [Assuming](../../simplification/Assuming/)
 
 - Source: [`src/simp/simp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)

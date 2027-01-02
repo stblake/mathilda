@@ -158,7 +158,7 @@ Memory contract: standard builtin ownership (SPEC.md §4).  Never frees `res`.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [QRDecomposition](../../linear-algebra/QRDecomposition/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [Infinity](../../mathematical-constants/Infinity/), [QRDecomposition](../../linear-algebra/QRDecomposition/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/), [Pi](../../mathematical-constants/Pi/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins, 2013), ch. 7 — The Unsymmetric Eigenvalue Problem.
 - Source: [`src/linalg/schurdecomp.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/schurdecomp.c)

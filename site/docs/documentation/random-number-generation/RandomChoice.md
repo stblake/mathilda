@@ -126,7 +126,7 @@ the largest (read through log2), so only their ratios matter. RandomSample's wei
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/)
+**See also:** [Protected](../../expression-information/Protected/), [Real](../../expression-information/Real/), [Integer](../../expression-information/Integer/)
 
 - Source: [`src/random.c`](https://github.com/stblake/mathilda/blob/main/src/random.c)
 - Specification: [`docs/spec/builtins/random-number-generation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/random-number-generation.md)

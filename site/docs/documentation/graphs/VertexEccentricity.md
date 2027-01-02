@@ -94,7 +94,7 @@ unevaluated.
 
 ## References
 
-**See also:** [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/)
 
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

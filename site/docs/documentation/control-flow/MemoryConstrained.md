@@ -114,14 +114,14 @@ Out[13]= {55, -1}
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [NDArray](../../linear-algebra/NDArray/), [Range](../../lists-and-iteration/Range/), [RandomReal](../../random-number-generation/RandomReal/), [RandomInteger](../../random-number-generation/RandomInteger/), [RandomComplex](../../random-number-generation/RandomComplex/), [ConstantArray](../../lists-and-iteration/ConstantArray/), [Compile](../../control-flow/Compile/)
+**See also:** [$Aborted](../../control-flow/$Aborted/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [NDArray](../../linear-algebra/NDArray/), [Null](../../control-flow/Null/), [Range](../../lists-and-iteration/Range/), [RandomReal](../../random-number-generation/RandomReal/)
 
 - Source: [`src/memacct.c`](https://github.com/stblake/mathilda/blob/main/src/memacct.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_linkedlist.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist.c)
 - Tests: [`tests/test_memory_constrained.c`](https://github.com/stblake/mathilda/blob/main/tests/test_memory_constrained.c)
-- Tests: [`tests/test_series_driver.c`](https://github.com/stblake/mathilda/blob/main/tests/test_series_driver.c)
+- Tests: [`tests/test_nroots.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nroots.c)
 
 ## Notes & additional examples
 

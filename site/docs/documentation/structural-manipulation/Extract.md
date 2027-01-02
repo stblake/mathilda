@@ -71,7 +71,7 @@ Out[5]= {x, x}
 
 ## References
 
-**See also:** [Position](../../data-structures/Position/), [Part](../../data-structures/Part/), [Span](../../structural-manipulation/Span/)
+**See also:** [Position](../../data-structures/Position/), [Part](../../data-structures/Part/), [All](../../expression-information/All/), [Span](../../structural-manipulation/Span/), [Integer](../../expression-information/Integer/)
 
 - Source: [`src/part.c`](https://github.com/stblake/mathilda/blob/main/src/part.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

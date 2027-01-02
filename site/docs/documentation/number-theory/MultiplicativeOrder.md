@@ -115,7 +115,7 @@ Out[12]= 5
 
 ## References
 
-**See also:** [Do](../../control-flow/Do/), [TimeConstrained](../../time-and-date/TimeConstrained/), [PowerMod](../../number-theory/PowerMod/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [Rational](../../arithmetic/Rational/)
+**See also:** [Protected](../../expression-information/Protected/), [Do](../../control-flow/Do/), [TimeConstrained](../../time-and-date/TimeConstrained/), [PowerMod](../../number-theory/PowerMod/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/), [Rational](../../arithmetic/Rational/)
 
 - A. J. Menezes, P. C. van Oorschot and S. A. Vanstone, *Handbook of Applied Cryptography*, CRC Press, 1996 — §3.6 covers the discrete logarithm problem and its algorithms (baby-step giant-step, Pohlig–Hellman, index calculus).
 - R. Crandall and C. Pomerance, *Prime Numbers: A Computational Perspective*, 2nd ed., Springer, 2005 — §5.2, discrete logarithms.

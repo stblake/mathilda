@@ -125,7 +125,7 @@ Out[9]= True
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [Automatic](../../expression-information/Automatic/), [NDArray](../../linear-algebra/NDArray/)
 
 - Å. Björck, Numerics of Gram–Schmidt orthogonalization, *Linear Algebra Appl.* 197–198 (1994) 297–316.
 - Source: [`src/linalg/orthogonalize.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/orthogonalize.c)

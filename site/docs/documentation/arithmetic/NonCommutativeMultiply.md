@@ -143,7 +143,7 @@ longer product, leftmost first; see *Rules on Flat heads* in
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Expand](../../algebra/Expand/), [Simplify](../../simplification/Simplify/), [Times](../../arithmetic/Times/), [Dot](../../linear-algebra/Dot/), [Power](../../arithmetic/Power/)
+**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [Expand](../../algebra/Expand/), [Simplify](../../simplification/Simplify/), [FullSimplify](../../simplification/FullSimplify/), [Times](../../arithmetic/Times/), [Dot](../../linear-algebra/Dot/)
 
 - Source: [`src/parse.c`](https://github.com/stblake/mathilda/blob/main/src/parse.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

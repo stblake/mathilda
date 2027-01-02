@@ -26,5 +26,5 @@ derivative atoms are interned context symbols (`DSolve\`pdecUxx`, etc.).
 Attributes: `Protected`. It is deliberately conservative: a discriminant whose sign is
 not a decidable constant — a mixed-type / parameter-dependent equation such as
 Tricomi's `y u_xx + u_yy == 0` — leaves the call unevaluated rather than printing a
-region-blind label. Non-linear or higher-order equations, or a wrong number of
-functions/variables, also decline.
+region-blind label. Equations of order above two, second-order derivatives that do not enter linearly, and a wrong number of
+functions or variables also decline; lower-order terms may contain `u` non-linearly.

@@ -1,26 +1,22 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= Head[File["data.txt"]]  (* an inert wrapper head, kept unevaluated *)
-```
-
-```mathematica
-In[1]:= FullForm[File["data.txt"]]  (* a one-argument File[...] holding the path string *)
-```
-
-```mathematica
-In[1]:= str = OpenWrite["/tmp/mathilda_word.txt"]; WriteString[str, "alpha beta gamma\n"]; Close[str];
-In[2]:= ReadList[File["/tmp/mathilda_word.txt"], Word]  (* a File wrapper works like a bare path *)
+In[1]:= Export["/tmp/mathilda_file.txt", "alpha beta\ngamma delta"]; f = File["/tmp/mathilda_file.txt"]  (* a wrapper around a name; it stays as it is *)
+In[2]:= {Head[f], First[f]}  (* the name is its only part *)
+In[3]:= ReadList[f, Word]  (* the reading functions take it in place of a string *)
+In[4]:= ReadList[f, Word] === ReadList["/tmp/mathilda_file.txt", Word]  (* with the same result *)
+In[5]:= {FileExistsQ[f], FileSize[f]}  (* and so do the functions that ask about a file *)
+In[6]:= {FileBaseName[f], FileExtension[f]}  (* name functions accept it too *)
+In[7]:= Put[x^2 + 1, File["/tmp/mathilda_file.m"]]; Get[File["/tmp/mathilda_file.m"]]  (* writing and loading *)
+In[8]:= FileExistsQ[File["/tmp/mathilda_file_missing"]]  (* wrapping a name does not create or test the file *)
+In[9]:= Cases[{1, "a string", f}, File[n_] :> FileNameTake[n]]  (* a pattern can tell a file from an ordinary string *)
 ```
 
 ### Notes
 
-`File["name"]` is a symbolic wrapper for a file name, accepted wherever `Read`, `ReadList`,
-`OpenRead`, `OpenWrite`, `OpenAppend` and `Close` take a file. It is an inert, `Protected`
-head: `File["x"]` evaluates to itself, and `Head[File["x"]]` is `File`.
+`File["name"]` marks a string as a file name. It is an inert head: it holds no open stream,
+does not check that the file exists, and evaluates to itself. The file functions take the
+name out of it, so `File["name"]` and `"name"` mean the same to them. Its use is in your own
+code, where a pattern such as `File[_]` separates file names from other text.
 
-The I/O layer unwraps it on the way in — `stream_filename_arg` accepts either a bare string
-or a one-argument `File[...]` and takes the path from inside — so
-`ReadList[File["data.txt"], Word]` is exactly `ReadList["data.txt", Word]`. It is a name
-wrapper only: it holds no handle and does not open or test the file (an open stream is an
-`InputStream`/`OutputStream` object).
+An open file is a different object, an `InputStream` or `OutputStream`.

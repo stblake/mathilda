@@ -85,7 +85,7 @@ walk of up to `10^5` steps over large numbers polls `TimeConstrained` and interr
 
 ## References
 
-**See also:** [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - Source: [`src/facint.c`](https://github.com/stblake/mathilda/blob/main/src/facint.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)

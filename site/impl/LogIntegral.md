@@ -1,28 +1,16 @@
 ---
 source: src/special_functions/logintegral.c
 references:
-  - "DLMF §6.2 — the logarithmic integral li."
+  - "NIST DLMF, §6.2 (definition of the logarithmic integral)."
 ---
-**Algorithm.** `builtin_logintegral` evaluates `li(z)` through the identity
-`li(z) = Ei(Log z)`, reusing `ExpIntegralEi`'s numeric stack rather than
-duplicating it; the principal `Log` supplies the `±i Pi` jump that places the
-branch cut on `(-Infinity, +1)`. Exact special values: `0 -> 0`,
-`1 -> -Infinity`, `Infinity -> Infinity`, `ComplexInfinity`/`Indeterminate ->
-Indeterminate`. Exact non-special numbers (`li[2]`, `li[1/2]`) stay symbolic,
-matching the Wolfram Language; only an inexact argument (or explicit `N[...]`)
-evaluates, by building `ExpIntegralEi[Log[z]]` and evaluating it — a defensive
-check drops the result and stays symbolic if the composition did not reduce. The
-machine kernel `logintegral_machine_complex` is `Ei(clog z)`, declining at
-`z = 0` (Indeterminate) and `z = 1` (pole).
+**Algorithm.** `builtin_logintegral` evaluates `li(z)` through `li(z) = Ei(Log[z])`.
 
-**Data structures.** `Expr`; reuses the `ExpIntegralEi` kernels (`mpfr_eint` /
-the real and complex convergent series); `double complex` machine kernel. ND:
-unary kernel `NDKU_LogIntegral = { logintegral_machine_complex,
-ndk_LogIntegral_r, ... }` (the real kernel is `sf_machine_li`), registered
-`REG_U`, so `packed_aware`. Attributes: `Listable`, `NumericFunction`,
-`Protected`.
+1. Machine arguments go to compiled kernels: `sf_machine_li` for real numbers and `sf_machine_li_c` for complex ones. They decline at the pole `z = 1`.
+2. Any other inexact argument builds `ExpIntegralEi[Log[z]]` and evaluates it, so arbitrary precision comes from `ExpIntegralEi`. If that does not give a number the call stays symbolic.
+3. Exact values are `0 -> 0`, `1 -> -Infinity` and `Infinity -> Infinity`. `Indeterminate` gives `Indeterminate`. Other exact arguments stay symbolic.
 
-**Complexity / limits.** Cost is one `ExpIntegralEi` evaluation. The principal
-`Log` puts the cut on the negative real axis, so `li[-1.]` is complex
-(`Ei(i Pi)`). Exact rationals stay symbolic. `Compile[]` lowers at both scalar
-and rank-1 array shapes (`Compiled -> True`).
+For a negative real argument `Log` takes its principal value, and the result is complex. A call with the wrong number of arguments gives the message `LogIntegral::argx`.
+
+**Data structures.** Doubles in (re, im) pairs on the machine path. Packed lists, `NDArray`s and `Compile[]` use the same machine kernel.
+
+**Complexity / limits.** One exponential integral per value. `D` gives `1/Log[z]`, and `Integrate` returns this function for `1/Log[x]`. Attributes: `Listable`, `NumericFunction`, `Protected`.

@@ -244,7 +244,7 @@ Out[15]= 1.414213562373095048801688724209698078570
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Root](../../solutions-of-equations/Root/), [Positive](../../expression-information/Positive/), [I](../../mathematical-constants/I/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Root](../../solutions-of-equations/Root/), [Positive](../../expression-information/Positive/), [Listable](../../expression-information/Listable/), [Infinity](../../mathematical-constants/Infinity/), [I](../../mathematical-constants/I/), [Plus](../../arithmetic/Plus/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on binary exponentiation.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on simplification of radical powers.

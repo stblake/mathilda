@@ -142,7 +142,7 @@ Since v0.277 `ft_content_wrt_set` never returns a zero content for a nonzero inp
 
 ## References
 
-**See also:** [FactorTermsList](../../algebra/FactorTermsList/), [List](../../other-advanced/List/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/), [GreaterEqual](../../comparisons/GreaterEqual/)
+**See also:** [FactorTermsList](../../algebra/FactorTermsList/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/)
 
 - Source: [`src/poly/facpoly_factorterms.inc`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_factorterms.inc)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

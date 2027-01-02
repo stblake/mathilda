@@ -85,7 +85,7 @@ Out[9]= {3 -> 2, 1 -> 2}
 
 ## References
 
-**See also:** [Replace](../../assignment-and-rules/Replace/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/)
+**See also:** [Replace](../../assignment-and-rules/Replace/), [Protected](../../expression-information/Protected/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

@@ -201,7 +201,7 @@ the already-canonical case returns `NULL` to reach a fixed point.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [VertexCount](../../graphs/VertexCount/), [AdjacencyMatrix](../../graphs/AdjacencyMatrix/), [FindMaximumFlow](../../graphs/FindMaximumFlow/), [Rule](../../assignment-and-rules/Rule/), [EdgeWeight](../../graphs/EdgeWeight/), [List](../../other-advanced/List/), [GraphDistance](../../graphs/GraphDistance/)
+**See also:** [VertexList](../../graphs/VertexList/), [VertexCount](../../graphs/VertexCount/), [AdjacencyMatrix](../../graphs/AdjacencyMatrix/), [FindMaximumFlow](../../graphs/FindMaximumFlow/), [Protected](../../expression-information/Protected/), [Rule](../../assignment-and-rules/Rule/), [EdgeWeight](../../graphs/EdgeWeight/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/graph/construct.c`](https://github.com/stblake/mathilda/blob/main/src/graph/construct.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

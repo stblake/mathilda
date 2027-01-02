@@ -104,7 +104,7 @@ is freed by the evaluator on success.
 
 ## References
 
-**See also:** [PathGraph](../../graphs/PathGraph/), [StarGraph](../../graphs/StarGraph/), [EdgeWeight](../../graphs/EdgeWeight/), [Graph](../../graphs/Graph/), [CompleteGraph](../../graphs/CompleteGraph/), [RandomGraph](../../graphs/RandomGraph/)
+**See also:** [PathGraph](../../graphs/PathGraph/), [StarGraph](../../graphs/StarGraph/), [EdgeWeight](../../graphs/EdgeWeight/), [Graph](../../graphs/Graph/), [Protected](../../expression-information/Protected/), [CompleteGraph](../../graphs/CompleteGraph/), [RandomGraph](../../graphs/RandomGraph/)
 
 - Source: [`src/graph/generators.c`](https://github.com/stblake/mathilda/blob/main/src/graph/generators.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

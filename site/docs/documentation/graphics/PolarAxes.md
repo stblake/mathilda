@@ -74,7 +74,7 @@ dropped.
 
 ## References
 
-**See also:** [PolarPlot](../../graphics/PolarPlot/)
+**See also:** [PolarPlot](../../graphics/PolarPlot/), [True](../../control-flow/True/)
 
 - Source: [`src/graphics/graphics_init.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/graphics_init.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)

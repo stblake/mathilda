@@ -9,7 +9,7 @@
 
 gives the resultant of p and q as polynomials in var: the unique integer / polynomial scalar that vanishes iff p and q share a root in var.  Computed via a Sylvester-matrix determinant or, in the exact path, a subresultant pseudo-remainder sequence.
 
-## Examples (9)
+## Examples (14)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -23,7 +23,7 @@ In[2]:= Resultant[x^3 - 5x^2 - 7x + 14, x^3 - 8x^2 + 9x + 58, x]
 Out[2]= 0
 ```
 
-### Applications (7)
+### Applications (12)
 
 ```mathematica
 In[3]:= Resultant[x^2 - 1, x^2 - 4, x]
@@ -46,6 +46,41 @@ Out[8]= 4 p^3 + 27 q^2
 
 In[9]:= Factor[Resultant[x^2 + y^2 - 1, x + y - 1, x]]
 Out[9]= 2 (-1 + y) y
+```
+
+Nonzero, so there is no common root over the rationals
+
+```mathematica
+In[10]:= Resultant[x^2 + 1, x + 3, x]
+Out[10]= 10
+```
+
+0: modulo 5 the two share the root x = 2
+
+```mathematica
+In[11]:= Resultant[x^2 + 1, x + 3, x, Modulus -> 5]
+Out[11]= 0
+```
+
+Coefficients in other variables are reduced too
+
+```mathematica
+In[12]:= Resultant[x^2 + a, x + b, x, Modulus -> 3]
+Out[12]= a + b^2
+```
+
+Automatic is the only accepted method
+
+```mathematica
+In[13]:= Resultant[x^2 + 1, x + 3, x, Method -> Automatic]
+Out[13]= 10
+```
+
+Eliminating the parameter t gives the implicit equation of a cusp
+
+```mathematica
+In[14]:= Resultant[u - t^2, v - t^3, t]
+Out[14]= u^3 - v^2
 ```
 
 ## Implementation notes
@@ -81,6 +116,8 @@ expressions and handed to the linalg `Det` builtin.
 
 `Discriminant` reuses `resultant_internal` as `(-1)^(n(n-1)/2)/a_n · Resultant(p, p', x)`.
 
+**Options and fast paths.** `builtin_resultant` reads `Method` (only `Automatic`) and `Modulus` first. A modulus `m > 0` takes the exact resultant and passes it to `PolynomialMod`. Before the general routine it tries two FLINT paths: `flint_polynomial_resultant` for polynomials with rational coefficients in any number of variables, and `flint_parametric_sqrt_resultant` for coefficients containing one square root of a polynomial. Denominators in the coefficients are cleared with `Together` and the result is expanded.
+
 - `Protected`, `Listable`.
 - Computes the resultant of polynomials `poly1` and `poly2` with respect to the variable `var`.
 - The resultant is independent of common roots and vanishes exactly when the polynomials have roots in common.
@@ -95,7 +132,7 @@ expressions and handed to the linalg `Det` builtin.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Plus](../../arithmetic/Plus/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 6 (resultants and the Sylvester matrix).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 7 (subresultant PRS).
@@ -111,13 +148,19 @@ expressions and handed to the linalg `Det` builtin.
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Method` | `Automatic` | Only `Automatic` is accepted; any other value leaves the call unevaluated. The algorithm is chosen from the coefficients (see the implementation notes). |
+| `Modulus` | `0` | `0` gives the exact resultant. A positive integer `m` computes the exact resultant and reduces its coefficients modulo `m`. A negative or non-integer value leaves the call unevaluated. |
+
 ### Notes
 
-`Resultant[p, q, x]` returns a scalar in the remaining variables that
-vanishes exactly when `p` and `q` share a common root in `x`. For
-`x^2 - 1` and `x^2 - 4` (roots `±1` and `±2`) the value is the nonzero `9`,
-confirming no shared root, whereas eliminating `x` from `x^2 - y` and
-`x^2 + y` gives `4 y^2`, which is zero only at the shared-root locus `y = 0`.
-The computation uses either a Sylvester-matrix determinant or, on the exact
-path, a subresultant pseudo-remainder sequence; coefficients may themselves
-be polynomials in the other variables, as in `a + b^2`.
+`Resultant[p, q, x]` returns an expression in the remaining variables that
+vanishes exactly when `p` and `q` share a common root in `x` (or both leading
+coefficients vanish). For `x^2 - 1` and `x^2 - 4` (roots `±1` and `±2`) the value
+is the nonzero `9`, confirming no shared root, whereas eliminating `x` from
+`x^2 - y` and `x^2 + y` gives `4 y^2`, which is zero only at `y = 0`.
+The resultant of `p` and its derivative is, up to sign and the leading
+coefficient, the `Discriminant` of `p`.

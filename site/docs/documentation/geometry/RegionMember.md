@@ -89,6 +89,8 @@ case above. Boundary membership is exact on exact input.
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/)
+
 - Source: [`src/geometry.c`](https://github.com/stblake/mathilda/blob/main/src/geometry.c)
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)
 - Tests: [`tests/test_audit_geometry.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_geometry.c)

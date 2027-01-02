@@ -109,7 +109,7 @@ Memory contract: takes ownership of res but must not free it; returns NULL (leav
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [BesselJZero](../../special-functions/BesselJZero/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/), [BesselJZero](../../special-functions/BesselJZero/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - NIST Digital Library of Mathematical Functions, §10.21 (zeros of Bessel functions), McMahon expansion 10.21.19.
 - Source: [`src/special_functions/besseljzero.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/besseljzero.c)

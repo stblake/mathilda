@@ -111,7 +111,7 @@ Function Repository's `HypergraphPlot` is the model.
 
 ## References
 
-**See also:** [GraphPlot](../../graphs/GraphPlot/)
+**See also:** [GraphPlot](../../graphs/GraphPlot/), [Graphics](../../graphics/Graphics/), [Protected](../../expression-information/Protected/), [Polygon](../../graphics/Polygon/)
 
 - A. M. Andrew, *Another efficient algorithm for convex hulls in two dimensions*, Information Processing Letters **9**(5) (1979) 216-219 (monotone chain).
 - Source: [`src/graph/hyp_plot.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_plot.c)

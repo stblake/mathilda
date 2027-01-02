@@ -200,7 +200,7 @@ The ND entry points ndla_matrixexp / ndla_matrixlog / ndla_matrixfunction (decla
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [MatrixFunction](../../linear-algebra/MatrixFunction/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigensystem](../../linear-algebra/Eigensystem/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/), [N](../../arithmetic/N/), [ComplexExpand](../../arithmetic/ComplexExpand/), [MatrixLog](../../linear-algebra/MatrixLog/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [MatrixFunction](../../linear-algebra/MatrixFunction/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Eigensystem](../../linear-algebra/Eigensystem/), [JordanDecomposition](../../linear-algebra/JordanDecomposition/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/), [ComplexExpand](../../arithmetic/ComplexExpand/)
 
 - A. H. Al-Mohy and N. J. Higham, A new scaling and squaring algorithm for the matrix exponential, *SIAM J. Matrix Anal. Appl.* 31 (2009) 970–989.
 - A. H. Al-Mohy and N. J. Higham, Computing the action of the matrix exponential, *SIAM J. Sci. Comput.* 33 (2011) 488–511.

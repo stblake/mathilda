@@ -1,10 +1,16 @@
 ---
 source:
+  - src/boxes.c
   - src/print.c
-  - src/eval.c
 ---
-**Algorithm.** `builtin_makeboxes` (in `print.c`) handles `MakeBoxes[e, form]` when any format rule exists. It finds the innermost symbol head of `e`, walks that symbol's `FormatValues`, keeps only rules whose pattern is a `MakeBoxes[...]` and whose right-hand side is not a `Format[...]` wrapper (those are the printer's own pairs from a `Format` assignment), and returns the first match's bound right-hand side, evaluated if the rule was delayed. Assignments to `MakeBoxes[lhs, form]` are routed by `is_format_target` in `eval.c`; a tagged `s /: MakeBoxes[...] := boxes` lands in `s`'s `FormatValues`.
+**Algorithm.** `builtin_makeboxes` (`print.c`) calls `boxes_make`, which runs `layout` in `boxes.c`. `layout` splits off a trailing `KeepExpression` rule, or else reads the default from `Options[MakeBoxes]`, and checks that the form is `StandardForm` or `TraditionalForm`. The held expression is then laid out by the recursive function `walk`. At every node it tries, in this order:
 
-**Data structures.** The same `Rule` chain as `FormatValues`, matched with a fresh `MatchEnv` per rule.
+1. `user_boxes`: a `MakeBoxes` rule in the `FormatValues` of the head (`print_box_rule`), then a `Format` rule, then a DownValue of `MakeBoxes` itself;
+2. a rule declared with `Notation`;
+3. the built-in layout: `function_box` for a call, `atom` for a leaf.
 
-**Complexity / limits.** There is no box typesetting: the boxes a rule returns are ordinary expressions, never rendered. Without a matching box rule the call is left unevaluated.
+The parent's operator and precedence are passed down, and decide where parentheses go.
+
+**Data structures.** The boxes are ordinary expressions. With `KeepExpression -> True`, `with_original` puts them in `TagBox[InterpretationBox[boxes, input, AutoDelete -> True], tag]`, where the tag holds a SHA-256 fingerprint of the boxes, the input and the form. `MakeExpression` uses the stored input only if the fingerprint still fits.
+
+**Complexity / limits.** Linear in the size of the expression, plus the matching of user rules. A chain of `Format` rewrites is cut off at a fixed depth with `Format::forml`. An object without a stable representation cannot be kept and gives `MakeBoxes::boxfmt`. Attribute: `HoldAllComplete`.

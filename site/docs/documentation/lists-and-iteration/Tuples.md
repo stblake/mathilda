@@ -76,7 +76,7 @@ before anything is built. A result no memory can hold -- `Tuples[{1, 2}, 40]`,
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

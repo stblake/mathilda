@@ -124,7 +124,7 @@ Out[11]= 5
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [NDArrayQ](../../other-advanced/NDArrayQ/), [EdgeWeight](../../graphs/EdgeWeight/), [GraphDistance](../../graphs/GraphDistance/), [VertexEccentricity](../../graphs/VertexEccentricity/), [MeanGraphDistance](../../graphs/MeanGraphDistance/), [ClosenessCentrality](../../graphs/ClosenessCentrality/), [EccentricityCentrality](../../graphs/EccentricityCentrality/)
+**See also:** [VertexList](../../graphs/VertexList/), [Infinity](../../mathematical-constants/Infinity/), [NDArrayQ](../../packed-arrays/NDArrayQ/), [True](../../control-flow/True/), [EdgeWeight](../../graphs/EdgeWeight/), [GraphDistance](../../graphs/GraphDistance/), [VertexEccentricity](../../graphs/VertexEccentricity/), [MeanGraphDistance](../../graphs/MeanGraphDistance/)
 
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

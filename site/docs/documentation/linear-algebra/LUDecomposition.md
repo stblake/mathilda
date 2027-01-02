@@ -185,7 +185,7 @@ The symbolic core `lu_symbolic_core` is Doolittle's algorithm (Gaussian eliminat
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Sqrt](../../arithmetic/Sqrt/)
+**See also:** [Protected](../../expression-information/Protected/), [Integer](../../expression-information/Integer/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Sqrt](../../arithmetic/Sqrt/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — LU factorisation with partial pivoting.
 - L. N. Trefethen and D. Bau III, *Numerical Linear Algebra*, SIAM, 1997 — Gaussian elimination and LU factorisation.

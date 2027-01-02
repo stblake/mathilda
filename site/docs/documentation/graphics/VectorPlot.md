@@ -7,7 +7,7 @@
 
 **`VectorPlot[{vx, vy}, {x, xmin, xmax}, {y, ymin, ymax}, opts...]`**
 
-Draws a grid of arrows showing the direction (and optionally magnitude) of the vector field {vx, vy} at each grid point. VectorPlot is HoldAll: vx, vy are held unevaluated until x and y are bound to numeric values. Returns a Graphics\[...\] object. Options: VectorPoints   integer n → n×n grid (default 15); Automatic = 15 VectorScale    Automatic: equal-length arrows (direction only) None: proportional to magnitude real f: arrow length = f × grid spacing VectorStyle    style directive(s) applied to all arrows ColorFunction  named ramp string (keyed to speed) or f\[vx,vy,speed\]/f\[speed\]→color. Ramps: "Rainbow", "CoolTones", "WarmTones", "Greyscale", "Temperature" ColorFunctionScaling  True (default): normalise speed to \[0,1\] RegionFunction f\[x,y\] mask: skip grid points outside the region Standard Graphics options (Axes, AspectRatio→1, Frame, PlotRange, AxesLabel, GridLines, ImageSize, Background, PlotLabel, …) pass through to the Graphics\[...\] result.
+Draws a grid of arrows showing the direction (and optionally magnitude) of the vector field {vx, vy} at each grid point. VectorPlot is HoldAll: vx, vy are held unevaluated until x and y are bound to numeric values. Returns a Graphics\[...\] object. VectorPlot\[{vx, vy}\], VectorPlot\[{vx, vy}, x, y\] (and with options) choose the ranges with VectorPlot\`EstimatePlotRange. Options: VectorPoints   integer n → n×n grid (default 15); Automatic = 15 VectorScale    Automatic: equal-length arrows (direction only) None: proportional to magnitude real f: arrow length = f × grid spacing VectorStyle    style directive(s) applied to all arrows ColorFunction  named ramp string (keyed to speed) or f\[vx,vy,speed\]/f\[speed\]→color. Ramps: "Rainbow", "CoolTones", "WarmTones", "Greyscale", "Temperature" ColorFunctionScaling  True (default): normalise speed to \[0,1\] RegionFunction f\[x,y\] mask: skip grid points outside the region Standard Graphics options (Axes, AspectRatio→1, Frame, PlotRange, AxesLabel, GridLines, ImageSize, Background, PlotLabel, …) pass through to the Graphics\[...\] result.
 
 ## Examples (10)
 
@@ -113,13 +113,14 @@ emitted. Defaults `Frame -> True`, `Axes -> False`, `AspectRatio -> 1`,
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [ScalingFunctions](../../other-advanced/ScalingFunctions/), [DensityPlot](../../graphics/DensityPlot/), [ContourPlot](../../graphics/ContourPlot/), [StreamPlot](../../graphics/StreamPlot/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [ScalingFunctions](../../graphics/ScalingFunctions/), [DensityPlot](../../graphics/DensityPlot/), [ContourPlot](../../graphics/ContourPlot/), [StreamPlot](../../graphics/StreamPlot/)
 
 - Source: [`src/graphics/vectorplot.c`](https://github.com/stblake/mathilda/blob/main/src/graphics/vectorplot.c)
 - Specification: [`docs/spec/builtins/graphics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphics.md)
 - Tests: [`tests/test_audit_graphics.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_graphics.c)
 - Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_graphics_options.c`](https://github.com/stblake/mathilda/blob/main/tests/test_graphics_options.c)
+- Tests: [`tests/test_plot_range_fields.c`](https://github.com/stblake/mathilda/blob/main/tests/test_plot_range_fields.c)
 
 ## Notes & additional examples
 

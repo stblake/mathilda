@@ -116,7 +116,7 @@ Out[11]= {Sqrt[x] + 1/2 x^(5/2) + O[x]^4}
 
 ## References
 
-**See also:** [Root](../../solutions-of-equations/Root/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Protected](../../expression-information/Protected/), [Root](../../solutions-of-equations/Root/)
 
 - D. Duval, Rational Puiseux expansions, Compositio Math. 70(2) (1989) 119-154.
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package 'algcurves', in Computational Approach to Riemann Surfaces, LNM 2013, Springer 2011, 67-123.

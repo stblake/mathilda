@@ -61,7 +61,7 @@ Out[6]= True
 
 ## References
 
-**See also:** [Transpose](../../data-structures/Transpose/)
+**See also:** [Protected](../../expression-information/Protected/), [Transpose](../../data-structures/Transpose/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

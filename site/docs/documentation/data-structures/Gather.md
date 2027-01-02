@@ -97,7 +97,7 @@ single argument; returns `NULL` otherwise.
 
 ## References
 
-**See also:** [Split](../../structural-manipulation/Split/), [SameQ](../../comparisons/SameQ/), [GatherBy](../../data-structures/GatherBy/)
+**See also:** [Split](../../structural-manipulation/Split/), [SameQ](../../comparisons/SameQ/), [GatherBy](../../data-structures/GatherBy/), [True](../../control-flow/True/)
 
 - T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*, 3rd ed. (MIT Press, 2009), §11 (hash tables, open addressing).
 - Source: [`src/list/gather.c`](https://github.com/stblake/mathilda/blob/main/src/list/gather.c)

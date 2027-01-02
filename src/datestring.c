@@ -126,7 +126,9 @@ static void ds_element(const DsDate* t, const char* el, char** buf, size_t* n, s
     } else if (!strcmp(el, "SecondShort")) {
         snprintf(b, sizeof b, "%d", sec);
     } else if (!strcmp(el, "Millisecond")) {
-        snprintf(b, sizeof b, "%03d", (int)floor((t->s - sec) * 1000.0));
+        /* Scale first: 9.29 - 9 is just under 0.29, but 9.29 * 1000 is 9290. */
+        int ms = (int)(floor(t->s * 1000.0 + 1e-6) - sec * 1000.0);
+        snprintf(b, sizeof b, "%03d", ms < 0 ? 0 : ms > 999 ? 999 : ms);
     } else if (!strcmp(el, "Quarter")) {
         snprintf(b, sizeof b, "%d", (t->mo - 1) / 3 + 1);
     } else {

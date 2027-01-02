@@ -80,7 +80,7 @@ product `a·b`.
 
 ## References
 
-**See also:** [PolynomialGCD](../../algebra/PolynomialGCD/), [Together](../../algebra/Together/), [Factor](../../algebra/Factor/), [I](../../mathematical-constants/I/)
+**See also:** [PolynomialGCD](../../algebra/PolynomialGCD/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Together](../../algebra/Together/), [Factor](../../algebra/Factor/), [I](../../mathematical-constants/I/)
 
 - G. E. Collins, "Subresultants and Reduced Polynomial Remainder Sequences", JACM 14(1), 1967.
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)

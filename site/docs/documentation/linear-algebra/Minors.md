@@ -150,7 +150,7 @@ Dispatch:
 
 ## References
 
-**See also:** [Det](../../linear-algebra/Det/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Det](../../linear-algebra/Det/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/linalg/minors.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/minors.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

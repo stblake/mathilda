@@ -115,7 +115,7 @@ makes the whole call decline.
 
 ## References
 
-**See also:** [ImageCompose](../../image-processing/ImageCompose/)
+**See also:** [Protected](../../expression-information/Protected/), [ImageCompose](../../image-processing/ImageCompose/)
 
 - Source: [`src/imagecompose.c`](https://github.com/stblake/mathilda/blob/main/src/imagecompose.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

@@ -126,7 +126,7 @@ numeric buffer op — no packed/`Compile[]` surface.
 
 ## References
 
-**See also:** [AbsoluteTime](../../time-and-date/AbsoluteTime/), [DateString](../../time-and-date/DateString/)
+**See also:** [AbsoluteTime](../../time-and-date/AbsoluteTime/), [DateString](../../time-and-date/DateString/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)

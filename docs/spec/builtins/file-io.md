@@ -1168,10 +1168,10 @@ format is Mathilda's own; other systems' `.mx` files are refused with
   `$Failed`.
 
 ```mathematica
-In[1]:= Export["data.mx", {x^2, N[Range[1000]], <|"a" -> 1|>}]
-Out[1]= "data.mx"
+In[1]:= Export["/tmp/mathilda_data.mx", {x^2, N[Range[1000]], <|"a" -> 1|>}]
+Out[1]= "/tmp/mathilda_data.mx"
 
-In[2]:= Import["data.mx"][[3]]
+In[2]:= Import["/tmp/mathilda_data.mx"][[3]]
 Out[2]= <|"a" -> 1|>
 ```
 
@@ -1199,10 +1199,10 @@ definitions and gives `Null`.
 - Definitions the system itself made are not saved.
 
 ```mathematica
-In[1]:= f[x_] := x^2; f[1] = 3; DumpSave["f.mx", f]
+In[1]:= f[x_] := x^2; f[1] = 3; DumpSave["/tmp/mathilda_f.mx", f]
 Out[1]= {f}
 
-In[2]:= ClearAll[f]; Get["f.mx"]; {f[1], f[5]}
+In[2]:= ClearAll[f]; Get["/tmp/mathilda_f.mx"]; {f[1], f[5]}
 Out[2]= {3, 25}
 ```
 

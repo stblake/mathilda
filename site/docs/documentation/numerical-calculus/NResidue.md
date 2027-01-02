@@ -136,7 +136,7 @@ only one). All diagnostics route through `mth_message`.
 
 ## References
 
-**See also:** [Residue](../../calculus/Residue/), [Chop](../../elementary-functions/Chop/), [N](../../arithmetic/N/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/)
+**See also:** [Protected](../../expression-information/Protected/), [Residue](../../calculus/Residue/), [Chop](../../elementary-functions/Chop/), [N](../../arithmetic/N/), [Listable](../../expression-information/Listable/), [Automatic](../../expression-information/Automatic/), [MachinePrecision](../../mathematical-constants/MachinePrecision/), [AccuracyGoal](../../numerical-calculus/AccuracyGoal/)
 
 - L. N. Trefethen and J. A. C. Weideman, *The exponentially convergent trapezoidal rule*, SIAM Rev. **56** (2014) 385–458 — periodic-trapezoidal contour integration.
 - Source: [`src/numerical_calculus/nresidue.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nresidue.c)

@@ -63,7 +63,7 @@ Out[7]= {1, {3997565229372176830, -6065478849745282079}}
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [OneIdentity](../../expression-information/OneIdentity/), [Round](../../arithmetic/Round/), [GCD](../../number-theory/GCD/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [OneIdentity](../../expression-information/OneIdentity/), [Round](../../arithmetic/Round/), [GCD](../../number-theory/GCD/)
 
 - D. E. Knuth, *The Art of Computer Programming, Vol. 2: Seminumerical Algorithms*, 3rd ed., Addison-Wesley, 1997 — the extended Euclidean algorithm and Bézout's identity (§4.5.2).
 - H. Cohen, *A Course in Computational Algebraic Number Theory*, Springer, 1993 — extended GCD and modular inversion.

@@ -107,6 +107,8 @@ Out[13]= False
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/)
+
 - U. Brandes, *The Left-Right Planarity Test*, manuscript (2009), algorithms 2-5.
 - Source: [`src/graph/galg_planar.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_planar.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

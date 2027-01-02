@@ -80,7 +80,7 @@ Out[7]= False
 
 ## References
 
-**See also:** [StringContainsQ](../../string-operations/StringContainsQ/)
+**See also:** [StringContainsQ](../../string-operations/StringContainsQ/), [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/regex/stringcontainsq.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringcontainsq.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

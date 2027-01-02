@@ -34,4 +34,4 @@ In[1]:= TimeConstrained[RunProcess[{"sleep", "10"}], 1/10]  (* the program is ki
 - `ProcessEnvironment` replaces the whole environment, `PATH` included; give the program's full path with it.
 - A program that cannot be started gives `$Failed` and a message; one that runs and fails has a nonzero `"ExitCode"`.
 - Not available on Windows.
-- Attributes: `Protected` (the reference also has `ReadProtected`, which no Mathilda builtin carries).
+- Attributes: `Protected`.

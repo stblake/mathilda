@@ -88,7 +88,7 @@ the edge key, so orientation does not affect the difference.
 
 ## References
 
-**See also:** [GraphUnion](../../graphs/GraphUnion/), [GraphIntersection](../../graphs/GraphIntersection/), [Sort](../../data-structures/Sort/), [SameQ](../../comparisons/SameQ/), [GraphDisjointUnion](../../graphs/GraphDisjointUnion/)
+**See also:** [GraphUnion](../../graphs/GraphUnion/), [GraphIntersection](../../graphs/GraphIntersection/), [Protected](../../expression-information/Protected/), [Sort](../../data-structures/Sort/), [SameQ](../../comparisons/SameQ/), [GraphDisjointUnion](../../graphs/GraphDisjointUnion/)
 
 - Source: [`src/graph/gops_setops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_setops.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

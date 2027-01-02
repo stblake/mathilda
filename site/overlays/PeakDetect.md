@@ -36,9 +36,19 @@ In[1]:= PeakDetect[NDArray[N[d]], 0]  (* an NDArray signal gives an int64 NDArra
 In[1]:= pd = Compile[{{v, _Real, 1}}, Total[PeakDetect[v, 2.]]]; pd[N[d]]  (* inside Compile, counting the peaks that survive scale 2 *)
 ```
 
+```mathematica
+In[10]:= PeakDetect[{5, 1, 2, 4}, 0, Padding -> "Reflected"]  (* reflection at the ends lets the first and last samples be peaks *)
+```
+
 ### Notes
 
 - `PeakDetect[list, sigma, s, t]` marks exactly the peaks `FindPeaks[list, sigma, s, t]` reports, with the same scale-space construction (default `sigma = 2/3`), sharpness and value thresholds, and reflected ends.
 - The result is a 0/1 integer list of the length of `list`, convenient for `Pick` and for masking; `FindPeaks` gives the positions and values instead.
 - For scipy-style selection by height, prominence, distance or width use `SignalPeaks`; it is a different algorithm with no blurring.
 - Plain, packed and `NDArray` inputs agree, and `PeakDetect` compiles in `Compile[]` (an integer vector) with up to three scalar arguments.
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Padding` | `"Reflected"` | The extension of the data past its ends. The data are always reflected about the first and last samples. Other values are accepted but have no effect. |

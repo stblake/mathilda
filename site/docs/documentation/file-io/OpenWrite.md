@@ -125,7 +125,7 @@ guards. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [OpenRead](../../file-io/OpenRead/), [OpenAppend](../../file-io/OpenAppend/), [$TemporaryDirectory](../../file-io/$TemporaryDirectory/), [Close](../../file-io/Close/), [Write](../../file-io/Write/), [InputForm](../../expression-information/InputForm/), [FortranForm](../../expression-information/FortranForm/), [CForm](../../expression-information/CForm/)
+**See also:** [OpenRead](../../file-io/OpenRead/), [OpenAppend](../../file-io/OpenAppend/), [$TemporaryDirectory](../../file-io/$TemporaryDirectory/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [Close](../../file-io/Close/), [Write](../../file-io/Write/), [InputForm](../../expression-information/InputForm/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

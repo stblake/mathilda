@@ -108,7 +108,7 @@ Out[14]= True
 
 ## References
 
-**See also:** [And](../../control-flow/And/), [Flat](../../expression-information/Flat/), [HoldAll](../../expression-information/HoldAll/), [OneIdentity](../../expression-information/OneIdentity/), [Simplify](../../simplification/Simplify/), [LogicalExpand](../../solutions-of-equations/LogicalExpand/)
+**See also:** [And](../../control-flow/And/), [False](../../control-flow/False/), [True](../../control-flow/True/), [Flat](../../expression-information/Flat/), [HoldAll](../../expression-information/HoldAll/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [Simplify](../../simplification/Simplify/)
 
 - Source: [`src/boolean.c`](https://github.com/stblake/mathilda/blob/main/src/boolean.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

@@ -67,14 +67,14 @@ Out[7]= Which[x > 0, pos, x < 0, neg, True, zero]
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [If](../../control-flow/If/), [Unevaluated](../../expression-information/Unevaluated/)
+**See also:** [True](../../control-flow/True/), [HoldAll](../../expression-information/HoldAll/), [False](../../control-flow/False/), [Null](../../control-flow/Null/), [If](../../control-flow/If/), [Unevaluated](../../expression-information/Unevaluated/)
 
 - Source: [`src/cond.c`](https://github.com/stblake/mathilda/blob/main/src/cond.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_audit_control_flow.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_control_flow.c)
+- Tests: [`tests/test_autocompile.c`](https://github.com/stblake/mathilda/blob/main/tests/test_autocompile.c)
 - Tests: [`tests/test_bertrand_vs_trager.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bertrand_vs_trager.c)
-- Tests: [`tests/test_catch_throw.c`](https://github.com/stblake/mathilda/blob/main/tests/test_catch_throw.c)
 
 ## Notes & additional examples
 

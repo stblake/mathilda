@@ -102,6 +102,8 @@ Out[10]= AbelMap[-x^2 (1 - x + x^3) + y^2, {x, y}, {0, 0}, {1, 1}]
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - P. Molin, C. Neurohr, Computing period matrices and the Abel-Jacobi map of superelliptic curves, Math. Comp. 88 (2019) 847-888.
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package algcurves, in Computational Approach to Riemann Surfaces, LNM 2013, Springer (2011) 67-123.
 - N. Bruin, J. Sijsling, A. Zotine, Numerical computation of endomorphism rings of Jacobians, ANTS XIII, Open Book Series 2 (2019); arXiv:1807.02605.

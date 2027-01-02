@@ -122,7 +122,7 @@ The arguments arrive sorted, because `Multinomial` is `Orderless`. Every closed 
 
 ## References
 
-**See also:** [Orderless](../../expression-information/Orderless/), [Binomial](../../arithmetic/Binomial/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Orderless](../../expression-information/Orderless/), [Binomial](../../arithmetic/Binomial/)
 
 - Source: [`src/numbertheory/multinomial.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/multinomial.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

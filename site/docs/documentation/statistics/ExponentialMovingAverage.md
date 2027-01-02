@@ -72,7 +72,7 @@ Out[10]= {a, a + alpha (-a + b), a + alpha (-a + b) + alpha (-a - alpha (-a + b)
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)

@@ -98,7 +98,7 @@ Out[10]= 5
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Replace](../../assignment-and-rules/Replace/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Plus](../../arithmetic/Plus/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [Cases](../../data-structures/Cases/)
+**See also:** [Protected](../../expression-information/Protected/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Replace](../../assignment-and-rules/Replace/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Plus](../../arithmetic/Plus/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [ReplaceList](../../assignment-and-rules/ReplaceList/)
 
 - Source: [`src/replace.c`](https://github.com/stblake/mathilda/blob/main/src/replace.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

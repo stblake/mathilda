@@ -124,7 +124,7 @@ is resident, so a very large file is fully loaded), then `O(1)` per seek. Pure A
 
 ## References
 
-**See also:** [OpenWrite](../../file-io/OpenWrite/), [OpenAppend](../../file-io/OpenAppend/), [$TemporaryDirectory](../../file-io/$TemporaryDirectory/), [Close](../../file-io/Close/), [Write](../../file-io/Write/), [InputForm](../../expression-information/InputForm/), [FortranForm](../../expression-information/FortranForm/), [CForm](../../expression-information/CForm/)
+**See also:** [OpenWrite](../../file-io/OpenWrite/), [OpenAppend](../../file-io/OpenAppend/), [$TemporaryDirectory](../../file-io/$TemporaryDirectory/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [Close](../../file-io/Close/), [Write](../../file-io/Write/), [InputForm](../../expression-information/InputForm/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

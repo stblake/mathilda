@@ -79,7 +79,7 @@ graph, else the call is unevaluated.
 
 ## References
 
-**See also:** [GraphUnion](../../graphs/GraphUnion/)
+**See also:** [Protected](../../expression-information/Protected/), [GraphUnion](../../graphs/GraphUnion/)
 
 - Source: [`src/graph/gops_setops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_setops.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

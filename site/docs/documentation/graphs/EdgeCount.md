@@ -86,7 +86,7 @@ form (`EdgeCount[g, patt]` is left unevaluated).
 
 ## References
 
-**See also:** [VertexCount](../../graphs/VertexCount/), [VertexList](../../graphs/VertexList/), [EdgeList](../../graphs/EdgeList/)
+**See also:** [VertexCount](../../graphs/VertexCount/), [VertexList](../../graphs/VertexList/), [EdgeList](../../graphs/EdgeList/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graph/counts.c`](https://github.com/stblake/mathilda/blob/main/src/graph/counts.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

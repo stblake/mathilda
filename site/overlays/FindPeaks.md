@@ -40,6 +40,10 @@ In[1]:= FindPeaks[N[Table[Sin[k/2] + Sin[3 k]/4, {k, 0, 40}]], 2]  (* blurring s
 In[1]:= FindPeaks[NDArray[N[d]]]  (* machine-real data report machine values *)
 ```
 
+```mathematica
+In[11]:= FindPeaks[d, 0, Padding -> "Reflected", InterpolationOrder -> 1]  (* the two options at their defaults; only these values describe what is computed *)
+```
+
 ### Notes
 
 - `FindPeaks` is a **scale-space** peak finder: the data are blurred with Lindeberg's discrete Gaussian kernel `Exp[-tau] BesselI[n, tau]` (`tau = sigma^2`), each local maximum is tracked up the scales, and only those still standing at `sigma` are kept. Its arguments are the blur scale `sigma` (default 2/3), a sharpness minimum `s` and a value minimum `t`; `s` may be `{s, sigma_s}` and `t` may be `{t, sigma_t}` to measure each on the data blurred at another scale.
@@ -48,3 +52,10 @@ In[1]:= FindPeaks[NDArray[N[d]]]  (* machine-real data report machine values *)
 - At `sigma = 0` everything is exact. At `sigma > 0` positions are tracked on the sample grid, so a sharpness cut close to its threshold is good to about 1%.
 - Plain, packed and `NDArray` inputs agree. The `{{position, value}, ...}` answer mixes exact positions with data values, so `FindPeaks` is exempt from `Compile[]`; the indicator form `PeakDetect` compiles.
 - See also: `PeakDetect`, `SignalPeaks`, `PeakProminences`, `PeakWidths`.
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Padding` | `"Reflected"` | The extension of the data past its ends. The data are always reflected about the first and last samples. Other values are accepted but have no effect. |
+| `InterpolationOrder` | `1` | Accepted for compatibility. Positions are always sample positions, or the midpoint of a plateau, so the value has no effect. |

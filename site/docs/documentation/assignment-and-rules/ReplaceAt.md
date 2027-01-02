@@ -123,7 +123,7 @@ Out[22]= {1, 4, 9, 16, 5}
 
 ## References
 
-**See also:** [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [Rule](../../assignment-and-rules/Rule/), [Span](../../structural-manipulation/Span/), [List](../../other-advanced/List/), [Orderless](../../expression-information/Orderless/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
+**See also:** [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [Protected](../../expression-information/Protected/), [Rule](../../assignment-and-rules/Rule/), [All](../../expression-information/All/), [Span](../../structural-manipulation/Span/), [List](../../lists-and-iteration/List/), [Orderless](../../expression-information/Orderless/)
 
 - Source: [`src/replace.c`](https://github.com/stblake/mathilda/blob/main/src/replace.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

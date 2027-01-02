@@ -161,7 +161,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [Derivative](../../calculus/Derivative/), [FindRoot](../../calculus/FindRoot/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [Derivative](../../calculus/Derivative/), [FindRoot](../../calculus/FindRoot/)
 
 - J. P. Gram, "Undersøgelser angaaende Mængden af Primtal under en given Grænse" (1884): the Gram series for R(x).
 - Source: [`src/special_functions/riemannr.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/riemannr.c)

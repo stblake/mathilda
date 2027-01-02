@@ -95,7 +95,7 @@ Setting it on a head `f` is what makes `f[2 + 3]` stay `f[2 + 3]` rather than re
 
 ## References
 
-**See also:** [SequenceHold](../../expression-information/SequenceHold/), [HoldFirst](../../other-advanced/HoldFirst/), [HoldRest](../../other-advanced/HoldRest/), [Hold](../../expression-information/Hold/), [HoldForm](../../expression-information/HoldForm/), [HoldPattern](../../pattern-matching/HoldPattern/), [Function](../../functional-programming/Function/)
+**See also:** [SequenceHold](../../expression-information/SequenceHold/), [HoldFirst](../../expression-information/HoldFirst/), [HoldRest](../../expression-information/HoldRest/), [Hold](../../expression-information/Hold/), [HoldForm](../../expression-information/HoldForm/), [HoldPattern](../../pattern-matching/HoldPattern/), [Function](../../functional-programming/Function/)
 
 - Source: [`src/attr.c`](https://github.com/stblake/mathilda/blob/main/src/attr.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

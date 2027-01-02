@@ -110,7 +110,7 @@ arguments; any other arity returns `NULL`.
 
 ## References
 
-**See also:** [VertexOutDegree](../../graphs/VertexOutDegree/), [VertexList](../../graphs/VertexList/)
+**See also:** [VertexOutDegree](../../graphs/VertexOutDegree/), [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/)
 
 - Source: [`src/graph/degree.c`](https://github.com/stblake/mathilda/blob/main/src/graph/degree.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

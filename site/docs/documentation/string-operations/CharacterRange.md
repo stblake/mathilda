@@ -96,7 +96,7 @@ Out[11]= CharacterRange["a", 70]
 
 ## References
 
-**See also:** [Alphabet](../../string-operations/Alphabet/), [ToCharacterCode](../../string-operations/ToCharacterCode/)
+**See also:** [Alphabet](../../string-operations/Alphabet/), [Protected](../../expression-information/Protected/), [ToCharacterCode](../../string-operations/ToCharacterCode/)
 
 - Source: [`src/strings/charcode.c`](https://github.com/stblake/mathilda/blob/main/src/strings/charcode.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

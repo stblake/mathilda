@@ -1,17 +1,8 @@
 ---
 source: src/graph/gops_preds.c
 ---
-**Algorithm.** `builtin_mixed_graph_q` is `True` exactly when `g` has **both** a
-directed and an undirected edge. It reads the directed-edge count from the memo
-(`graph_directed_edge_count`) and compares it with the total edge count: the
-graph is mixed iff the count is strictly between `0` and the total. A graph with
-no directed edges (all undirected or edgeless) or with every edge directed is not
-mixed.
+**Algorithm.** `builtin_mixed_graph_q` asks `graph_directed_edge_count` for the number of directed edges and compares it with the length of the edge list. The graph is mixed when the count is above zero and below the total.
 
-**Data structures.** None of its own — two integers off the validated-graph memo
-entry. The result is a fresh `True`/`False` symbol.
+**Data structures.** None of its own. The number of directed edges is kept in the record that the graph module stores for each graph it has validated, so a second question about the same graph does not count again.
 
-**Complexity / limits.** `O(1)` on a memoized graph. A non-graph argument gives
-`False`, never unevaluated — as every `*Q` predicate does. Several transforms
-(`UndirectedGraph`, `DirectedGraph`, `LineGraph`, `FindSpanningTree`) decline on
-mixed graphs, so this is the predicate that tells them apart.
+**Complexity / limits.** Linear in the number of edges for a graph that has not been validated yet, constant after that. An argument that is not a valid graph gives `False`, as with the other predicates; a call with a number of arguments other than one stays unevaluated. `Protected`.

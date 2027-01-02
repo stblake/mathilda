@@ -9,50 +9,70 @@
 
 gives {{lambda1, ..., lambdan}, {f1, ..., fn}}: the n smallest eigenvalues of op on reg and their eigenfunctions (InterpolatingFunction\[...\]\[x, y\], normalized to unit L2 norm), by quadratic finite elements; options as for NDEigenvalues.
 
-## Examples (6)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (6)
-
-Two eigenpairs of the Dirichlet square
+### Applications (9)
 
 ```mathematica
-In[1]:= {vals, funs} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u[x, y], {x, y} \[Element] Rectangle[{0, 0}, {Pi, Pi}], 2];
+In[1]:= {vals, funs} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u[x, y], Element[{x, y}, Rectangle[{0, 0}, {Pi, Pi}]], 2];
 ```
 
-The eigenvalues 2 and 5
+Eigenvalues of a square membrane with a fixed edge
 
 ```mathematica
-In[2]:= Round[vals, 0.001]
+In[2]:= vals
 Out[2]= {2.0, 5.0}
 ```
 
-The ground state is (2/Pi) Sin[x] Sin[y], which is 2/Pi at the centre
+The first eigenfunction at a point
 
 ```mathematica
-In[3]:= Round[funs[[1]] /. {x -> Pi/2, y -> Pi/2}, 0.001]
-Out[3]= 0.637
+In[3]:= funs[[1]] /. {x -> 1.5, y -> 1.5}
+Out[3]= 0.633434
 ```
 
-Eigenfunctions have unit L2 norm
+The exact value there
 
 ```mathematica
-In[4]:= Round[NIntegrate[funs[[1]]^2, {x, y} \[Element] Rectangle[{0, 0}, {Pi, Pi}]], 0.0001]
-Out[4]= 1.0
+In[4]:= 2/Pi Sin[1.5]^2
+Out[4]= 0.633434
 ```
 
-The bare symbol u returns function objects
+Each function has norm 1
 
 ```mathematica
-In[5]:= {v2, f2} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u, {x, y} \[Element] Disk[], 1];
+In[5]:= NIntegrate[funs[[1]]^2, Element[{x, y}, Rectangle[{0, 0}, {Pi, Pi}]]]
+Out[5]= 1.0
 ```
 
-The disk ground state, its value at the centre, and its domain
+Different functions are orthogonal
 
 ```mathematica
-In[6]:= {Round[v2, 0.001], Round[f2[[1]][0, 0], 0.001], f2[[1]]["Domain"]}
-Out[6]= {{5.783}, 1.087, {{-1.0, 1.0}, {-1.0, 1.0}}}
+In[6]:= Chop[NIntegrate[funs[[1]] funs[[2]], Element[{x, y}, Rectangle[{0, 0}, {Pi, Pi}]]], 10^-6]
+Out[6]= 0
+```
+
+With u alone the result contains functions
+
+```mathematica
+In[7]:= {v, f} = NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, True]}, u, Element[{x, y}, Disk[]], 1]
+Out[7]= {{5.78319}, {InterpolatingFunction[{{-1.0, 1.0}, {-1.0, 1.0}}, <>]}}
+```
+
+The height in the center, and the domain
+
+```mathematica
+In[8]:= {f[[1]][0, 0], f[[1]]["Domain"]}
+Out[8]= {1.08676, {{-1.0, 1.0}, {-1.0, 1.0}}}
+```
+
+One mesh instead of three
+
+```mathematica
+In[9]:= First[NDEigensystem[{-Laplacian[u[x, y], {x, y}], DirichletCondition[u[x, y] == 0, x == 0]}, u, Element[{x, y}, Rectangle[]], 2, Method -> {"FiniteElement", "Extrapolation" -> False}]]
+Out[9]= {2.4674, 12.337}
 ```
 
 ## Algorithm
@@ -94,17 +114,17 @@ Coefficient and source fields are evaluated at the quadrature points in one batc
 
 ## Implementation notes
 
-**Algorithm.** `builtin_ndeigensystem` calls `fem_eigen(res, true)`, the same pipeline as `NDEigenvalues`. It reads the operator and the `DirichletCondition` items, builds a Delaunay-refined P2 mesh, and solves `K x = λ M x` by shift-and-invert Krylov iteration with a Rayleigh-quotient refinement. The eigenvalues are Richardson-extrapolated over three nested meshes (`fem_richardson`). The eigenvectors are taken from the finest level. Each one is normalised to unit `L²` norm with a positive mean, and wrapped as `InterpolatingFunction[domain, NDSolve`FEM`MeshFunction[mesh, values]]`. Given the unknown as `u[x, y]`, the result holds `InterpolatingFunction[...][x, y]`. Given the bare symbol `u`, it holds the function objects.
+**Algorithm.** `builtin_ndeigensystem` calls `fem_eigen`, the code of `NDEigenvalues`. The region is triangulated by Delaunay refinement, and quadratic finite elements turn the operator into the matrix problem `K x = lambda M x`. Shift-and-invert Krylov iteration finds the smallest eigenvalues and their vectors. The eigenvalues are extrapolated from three nested meshes by `fem_richardson`. The functions come from the finest mesh. Each one is scaled to norm 1 with a positive mean and returned as an `InterpolatingFunction`.
 
-**Data structures.** The mesh function stores the node coordinates, the P2 elements and the curved-edge flags, together with the nodal values. `fem_interp_apply` evaluates it by locating the point in its triangle with a bucket grid, inverting the isoparametric map by Newton's method on curved elements. It supports `Derivative[i, j]` up to total order 2, and the properties `"Domain"`, `"Coordinates"`, `"ValuesOnGrid"` and `"ElementMesh"`. `fem_nintegrate` integrates such functions over their own region element by element.
+**Data structures.** An eigenfunction stores the nodes, the six-node triangles and the values at the nodes. `fem_interp_apply` finds the triangle of a point with a grid of buckets and evaluates the quadratic there. Derivatives up to order 2 are available, and the properties `"Domain"`, `"Coordinates"`, `"ValuesOnGrid"` and `"ElementMesh"`.
 
-**Complexity / limits.** The cost is that of `NDEigenvalues` plus O(n) per eigenvector for normalisation. The computation is machine precision only, on planar regions, with homogeneous Dirichlet conditions. A point outside the mesh is extrapolated from the nearest element with `InterpolatingFunction::femdmval`.
+**Complexity / limits.** The cost is that of `NDEigenvalues`, plus one pass over the nodes for each function. Only machine precision, planar regions and homogeneous conditions are supported. A point outside the region is extrapolated with `InterpolatingFunction::femdmval`. The attribute is `Protected`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [DirichletCondition](../../numerical-calculus/DirichletCondition/), [NDSolve](../../numerical-calculus/NDSolve/), [SparseArray](../../data-structures/SparseArray/), [NDEigenvalues](../../numerical-calculus/NDEigenvalues/), [InterpolatingFunction](../../functional-programming/InterpolatingFunction/), [NIntegrate](../../numerical-calculus/NIntegrate/), [NeumannValue](../../numerical-calculus/NeumannValue/)
+**See also:** [Rectangle](../../graphics/Rectangle/), [Polygon](../../graphics/Polygon/), [True](../../control-flow/True/), [DirichletCondition](../../numerical-calculus/DirichletCondition/), [NDSolve](../../numerical-calculus/NDSolve/), [SparseArray](../../data-structures/SparseArray/), [NDEigenvalues](../../numerical-calculus/NDEigenvalues/), [InterpolatingFunction](../../functional-programming/InterpolatingFunction/)
 
 - Source: [`src/numerical_calculus/fem.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/fem.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)
@@ -113,11 +133,25 @@ Coefficient and source fields are evaluated at the quadrature points in one batc
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `DependentVariables` | `Automatic` | Accepted. The unknown is taken from the second argument. |
+| `Method` | `Automatic` | `Automatic` or `"FiniteElement"`, with the settings below. |
+
+Quadratic finite elements are the only method. The settings of `Method -> {"FiniteElement", ...}` are:
+
+| Setting | Meaning |
+|---|---|
+| `"MeshOptions" -> {"MaxCellMeasure" -> a}` | The largest area of a triangle. The default is the area of the region divided by 6000. |
+| `"MeshOptions" -> {"MaxBoundaryCellMeasure" -> h}` | The longest edge on the boundary. |
+| `"Extrapolation" -> False` | Uses a single mesh. By default the eigenvalues are extrapolated from three meshes, which is more accurate. |
+
 ### Notes
 
-- The result is `{{λ1, ..., λn}, {f1, ..., fn}}`. Each `fi` is an `InterpolatingFunction` over
-  the finite-element mesh, normalised to unit `L²` norm with a positive mean.
-- The options and boundary conditions are as for `NDEigenvalues`. The eigenvalues are
-  extrapolated, and the eigenfunctions come from the finest mesh.
-- `NIntegrate` over the same region integrates mesh functions element by element.
-- Attributes: `Protected`. See also: `NDEigenvalues`, `NDSolveValue`, `DirichletCondition`.
+- The result is `{{e1, ..., en}, {f1, ..., fn}}` with the `n` smallest eigenvalues. Each function is scaled to norm 1 with a positive mean.
+- Ask for `u[x, y]` to get expressions in `x` and `y`, or for `u` to get functions.
+- Functions that share an eigenvalue are one choice of many: any combination of them is also an eigenfunction.
+- Operators, conditions and regions are those of `NDEigenvalues`. Only machine precision is available.
+- See also `NDEigenvalues`, `NDSolveValue`, `DirichletCondition`, `Eigensystem`.

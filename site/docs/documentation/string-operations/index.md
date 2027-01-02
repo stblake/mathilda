@@ -1,25 +1,40 @@
 # String Operations
 
-50 built-in function(s) in this category.
+71 built-in function(s) in this category.
 
 - [`Alphabet`](Alphabet.md) — Alphabet[]  _(Stable)_
 - [`BaseForm`](BaseForm.md) — BaseForm[expr, b]  _(Stable)_
 - [`Capitalize`](Capitalize.md) — Capitalize["string"]  _(Stable)_
 - [`CharacterRange`](CharacterRange.md) — CharacterRange["c1", "c2"]  _(Stable)_
 - [`Characters`](Characters.md) — Characters["string"]  _(Stable)_
+- [`CombinerFunction`](CombinerFunction.md) — CombinerFunction  _(Experimental)_
 - [`Decapitalize`](Decapitalize.md) — Decapitalize["string"]  _(Stable)_
+- [`DigitCharacter`](DigitCharacter.md) — DigitCharacter  _(Experimental)_
 - [`DigitQ`](DigitQ.md) — DigitQ["string"]  _(Stable)_
+- [`EndOfLine`](EndOfLine.md) — EndOfLine  _(Experimental)_
+- [`EndOfString`](EndOfString.md) — EndOfString  _(Experimental)_
 - [`FromCharacterCode`](FromCharacterCode.md) — FromCharacterCode[n]  _(Stable)_
+- [`HexadecimalCharacter`](HexadecimalCharacter.md) — HexadecimalCharacter  _(Experimental)_
+- [`IgnoreCase`](IgnoreCase.md) — IgnoreCase  _(Stable)_
+- [`InsertionFunction`](InsertionFunction.md) — InsertionFunction  _(Experimental)_
+- [`LetterCharacter`](LetterCharacter.md) — LetterCharacter  _(Experimental)_
 - [`LetterQ`](LetterQ.md) — LetterQ["string"]  _(Stable)_
 - [`LowerCaseQ`](LowerCaseQ.md) — LowerCaseQ["string"]  _(Stable)_
+- [`NumberString`](NumberString.md) — NumberString  _(Experimental)_
+- [`Overlaps`](Overlaps.md) — Overlaps  _(Stable)_
 - [`PrintableASCIIQ`](PrintableASCIIQ.md) — PrintableASCIIQ[s]  _(Stable)_
+- [`PunctuationCharacter`](PunctuationCharacter.md) — PunctuationCharacter  _(Experimental)_
 - [`RegularExpression`](RegularExpression.md) — RegularExpression["regex"]  _(Stable)_
+- [`StartOfLine`](StartOfLine.md) — StartOfLine  _(Experimental)_
+- [`StartOfString`](StartOfString.md) — StartOfString  _(Experimental)_
+- [`String`](String.md) — String  _(Stable)_
 - [`StringCases`](StringCases.md) — StringCases["string", patt]  _(Stable)_
 - [`StringContainsQ`](StringContainsQ.md) — StringContainsQ["string", patt]  _(Stable)_
 - [`StringCount`](StringCount.md) — StringCount["string", "sub"]  _(Stable)_
 - [`StringDelete`](StringDelete.md) — StringDelete["string", patt]  _(Stable)_
 - [`StringDrop`](StringDrop.md) — StringDrop["string", n]  _(Stable)_
 - [`StringEndsQ`](StringEndsQ.md) — StringEndsQ["string", patt]  _(Stable)_
+- [`StringExpression`](StringExpression.md) — StringExpression[p1, p2, ...] or p1 ~~ p2 ~~ ...  _(Stable)_
 - [`StringExtract`](StringExtract.md) — StringExtract["string", n]  _(Stable)_
 - [`StringFreeQ`](StringFreeQ.md) — StringFreeQ["string", patt]  _(Stable)_
 - [`StringInsert`](StringInsert.md) — StringInsert["string", "snew", n]  _(Stable)_
@@ -46,9 +61,15 @@
 - [`StringTemplate`](StringTemplate.md) — StringTemplate["text"]  _(Stable)_
 - [`StringTrim`](StringTrim.md) — StringTrim["string"]  _(Stable)_
 - [`TemplateApply`](TemplateApply.md) — TemplateApply[template, args]  _(Stable)_
+- [`TemplateExpression`](TemplateExpression.md) — TemplateExpression[expr]  _(Stable)_
 - [`TemplateObject`](TemplateObject.md) — TemplateObject[{part, ...}, opts]  _(Stable)_
+- [`TemplateSlot`](TemplateSlot.md) — TemplateSlot[n] or TemplateSlot["name"]  _(Stable)_
 - [`TextString`](TextString.md) — TextString[expr]  _(Stable)_
 - [`ToCharacterCode`](ToCharacterCode.md) — ToCharacterCode["string"]  _(Stable)_
 - [`ToLowerCase`](ToLowerCase.md) — ToLowerCase["string"]  _(Stable)_
 - [`ToUpperCase`](ToUpperCase.md) — ToUpperCase["string"]  _(Stable)_
 - [`UpperCaseQ`](UpperCaseQ.md) — UpperCaseQ["string"]  _(Stable)_
+- [`Whitespace`](Whitespace.md) — Whitespace  _(Experimental)_
+- [`WhitespaceCharacter`](WhitespaceCharacter.md) — WhitespaceCharacter  _(Experimental)_
+- [`WordBoundary`](WordBoundary.md) — WordBoundary  _(Experimental)_
+- [`WordCharacter`](WordCharacter.md) — WordCharacter  _(Experimental)_

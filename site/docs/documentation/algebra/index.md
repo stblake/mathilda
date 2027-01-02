@@ -1,6 +1,6 @@
 # Algebra
 
-46 built-in function(s) in this category.
+47 built-in function(s) in this category.
 
 - [`AlgebraicIntegerQ`](AlgebraicIntegerQ.md) — AlgebraicIntegerQ[x]  _(Stable)_
 - [`AlgebraicNumber`](AlgebraicNumber.md) — AlgebraicNumber[theta, {c0, c1, ..., cn}]  _(Stable)_
@@ -27,6 +27,7 @@
 - [`HornerForm`](HornerForm.md) — HornerForm[poly]  _(Stable)_
 - [`IrreduciblePolynomialQ`](IrreduciblePolynomialQ.md) — IrreduciblePolynomialQ[poly]  _(Stable)_
 - [`MinimalPolynomial`](MinimalPolynomial.md) — MinimalPolynomial[s, x]  _(Stable)_
+- [`Modulus`](Modulus.md) — Modulus is an option for Solve.  Solve[poly == 0, x, Modulus -> p]  _(Stable)_
 - [`NumberFieldIntegralBasis`](NumberFieldIntegralBasis.md) — NumberFieldIntegralBasis[a]  _(Stable)_
 - [`Numerator`](Numerator.md) — Numerator[expr]  _(Stable)_
 - [`PolynomialExtendedGCD`](PolynomialExtendedGCD.md) — PolynomialExtendedGCD[poly1, poly2, x] gives the extended GCD of poly1 and poly2 treated as univariate polynomials in x.  _(Stable)_

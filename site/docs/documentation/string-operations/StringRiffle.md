@@ -134,7 +134,7 @@ Strings are treated as raw byte arrays (consistent with the rest of the string s
 
 ## References
 
-**See also:** [StringSplit](../../string-operations/StringSplit/), [ToString](../../expression-information/ToString/)
+**See also:** [StringSplit](../../string-operations/StringSplit/), [ToString](../../expression-information/ToString/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringriffle.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringriffle.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

@@ -70,7 +70,7 @@ Out[7]= NeumannValue[1, x == 1]
 
 ## References
 
-**See also:** [NDSolve](../../numerical-calculus/NDSolve/), [DirichletCondition](../../numerical-calculus/DirichletCondition/)
+**See also:** [NDSolve](../../numerical-calculus/NDSolve/), [DirichletCondition](../../numerical-calculus/DirichletCondition/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/numerical_calculus/fem.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/fem.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)

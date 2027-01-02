@@ -78,7 +78,7 @@ unevaluated.
 
 ## References
 
-**See also:** [GraphPeriphery](../../graphs/GraphPeriphery/), [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/)
+**See also:** [GraphPeriphery](../../graphs/GraphPeriphery/), [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/), [Infinity](../../mathematical-constants/Infinity/)
 
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

@@ -9,34 +9,60 @@
 
 terminates the Mathilda session; Exit\[n\] terminates with exit status n. A synonym for Quit.
 
-## Examples (4)
+## Examples (8)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (8)
+
+A valid call ends the session, so here it is only shown held
 
 ```mathematica
-In[1]:= Attributes[Exit]
-Out[1]= {Protected}
+In[1]:= Hold[Exit[3]]
+Out[1]= Hold[Exit[3]]
 ```
 
-Exit with status 3, held so it does not run
+When evaluated, a valid call becomes this call of Quit
 
 ```mathematica
-In[2]:= Hold[Exit[3]] // FullForm
-Out[2]= Hold[Exit[3]]
+In[2]:= Hold[Exit[]] /. Exit -> Quit
+Out[2]= Hold[Quit[]]
+```
+
+The status must be an integer; otherwise Exit::intm is issued and the session goes on
+
+```mathematica
+In[3]:= Quiet[Exit["a"]]
+Out[3]= Exit["a"]
 ```
 
 ```mathematica
-In[3]:= Head[Unevaluated[Exit[]]]
-Out[3]= Exit
+In[4]:= Quiet[Check[Exit[2.5], "not an integer"]]
+Out[4]= "not an integer"
+
+In[5]:= Quiet[Check[Exit[1, 2], "too many arguments"]]
+Out[5]= "too many arguments"
 ```
 
-A valid Exit call is rewritten to this Quit call when evaluated
+A script usually reports 0 for success and 1 for failure
 
 ```mathematica
-In[4]:= Hold[Exit[3]] /. Exit -> Quit
-Out[4]= Hold[Quit[3]]
+In[6]:= finish[errors_] := Hold[Exit[n]] /. n -> Min[errors, 1]; {finish[0], finish[7]}
+Out[6]= {Hold[Exit[0]], Hold[Exit[1]]}
+```
+
+HoldPattern keeps the Exit in the pattern from being evaluated
+
+```mathematica
+In[7]:= Cases[Hold[If[bad, Exit[1]]; Exit[0]], HoldPattern[Exit[n_]] :> n, Infinity]
+Out[7]= {1, 0}
+```
+
+The argument is evaluated, so Exit[1 - 1] has the status 0
+
+```mathematica
+In[8]:= Attributes[Exit]
+Out[8]= {Protected}
 ```
 
 ## Options & behaviour
@@ -86,7 +112,7 @@ sites only ever have to recognise one head.
 
 ## References
 
-**See also:** [Quit](../../control-flow/Quit/), [$Epilog](../../control-flow/$Epilog/), [Get](../../file-io/Get/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [Do](../../control-flow/Do/), [While](../../control-flow/While/), [FixedPoint](../../functional-programming/FixedPoint/)
+**See also:** [Quit](../../control-flow/Quit/), [$Epilog](../../control-flow/$Epilog/), [Get](../../file-io/Get/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [Do](../../control-flow/Do/), [While](../../control-flow/While/), [FixedPoint](../../functional-programming/FixedPoint/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/quit.c`](https://github.com/stblake/mathilda/blob/main/src/quit.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)
@@ -97,7 +123,8 @@ sites only ever have to recognise one head.
 
 ### Notes
 
-- `Exit[]` and `Exit[n]` are synonyms for `Quit[]` and `Quit[n]`: they end the session (status `n`, default 0) after running `$Epilog`. Evaluation rewrites a valid `Exit` call to `Quit`, which carries out the request.
-- A non-integer argument emits `Exit::intm` and leaves `Exit[x]` unevaluated. More than one argument is `Exit::argt`. Neither ends the session.
-- The notebook pipe protocol ignores the request, so these examples only hold the expression.
-- Attributes: `Protected`. See also: `Quit`, `$Epilog`.
+- `Exit[]` ends the session with status 0 and `Exit[n]` with the status `n`. It does the same as `Quit`. The value of `$Epilog`, if there is one, is evaluated first.
+- In a script run with `-file`, and in a file read with `Get`, nothing after the `Exit` is evaluated.
+- An argument that is not an integer issues `Exit::intm`, and more than one argument issues `Exit::argt`. In both cases the call stays unevaluated and the session continues.
+- The pipe protocol used by notebooks ignores the request.
+- Attributes: `Protected`.

@@ -85,7 +85,7 @@ Scope (v1):
 
 ## References
 
-**See also:** [Solve](../../solutions-of-equations/Solve/), [List](../../other-advanced/List/), [TrigToExp](../../elementary-functions/TrigToExp/), [Unequal](../../comparisons/Unequal/), [Or](../../control-flow/Or/), [Series](../../power-series/Series/), [CoefficientList](../../algebra/CoefficientList/), [Equal](../../comparisons/Equal/)
+**See also:** [Solve](../../solutions-of-equations/Solve/), [True](../../control-flow/True/), [False](../../control-flow/False/), [List](../../lists-and-iteration/List/), [TrigToExp](../../elementary-functions/TrigToExp/), [Unequal](../../comparisons/Unequal/), [Or](../../control-flow/Or/), [Series](../../power-series/Series/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)

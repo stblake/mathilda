@@ -200,7 +200,7 @@ Orders are restricted to 0–2; the padding is replicate, as for all convolution
 
 ## References
 
-**See also:** [ImageConvolve](../../image-processing/ImageConvolve/)
+**See also:** [Protected](../../expression-information/Protected/), [ImageConvolve](../../image-processing/ImageConvolve/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

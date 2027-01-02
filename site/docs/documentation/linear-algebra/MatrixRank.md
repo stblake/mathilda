@@ -15,12 +15,12 @@ runs a specific elimination algorithm for the exact path. Accepted method names 
 
 **`MatrixRank[m, Tolerance -> t]`**
 
-treats |entry| \<= t as zero during pivot selection.  With Tolerance -\> 0 even arbitrarily small entries count; the default, Tolerance -\> Automatic, applies max(rows, cols) \* MachineEpsilon \* Max\[|entries|\] for machine-precision (Real / MPFR) matrices and 0 otherwise.
+for a machine matrix counts the singular values s with s \> 0 and s \>= t \* s\_max (Automatic: 100 $MachineEpsilon), the values SingularValueList keeps.  An exact matrix gets its exact rank whatever the Tolerance.
 
 <details>
 <summary>Notes</summary>
 
-MatrixRank works on both numerical and symbolic matrices and on square or rectangular matrices.  The default exact path routes through RowReduce and counts the non-zero rows; the numerical path (triggered by inexact leaves or an explicit Tolerance) runs partial-pivot Gaussian elimination over double-precision complex. An unknown Method value or Tolerance form emits MatrixRank::opt and leaves the call unevaluated.  A non-rank-2 or empty matrix emits MatrixRank::matrix and the call is left unevaluated.
+MatrixRank works on both numerical and symbolic matrices and on square or rectangular matrices.  The exact path routes through FLINT or RowReduce and counts the non-zero rows; the machine path takes an elimination's count when it is proved to equal the singular-value count, else computes the singular values; arbitrary precision eliminates at its own precision. An unknown Method value or Tolerance form emits MatrixRank::opt and leaves the call unevaluated.  A non-rank-2 or empty matrix emits MatrixRank::matrix and the call is left unevaluated.
 
 </details>
 
@@ -28,7 +28,7 @@ MatrixRank works on both numerical and symbolic matrices and on square or rectan
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (7)
+### Basic examples (9)
 
 ```mathematica
 In[1]:= MatrixRank[{{1, 2, 3}, {4, 5, 6}, {7, 8, 9}}]
@@ -51,11 +51,7 @@ Out[6]= 3
 
 In[7]:= MatrixRank[N[m]]
 Out[7]= 2
-```
 
-### Options (2)
-
-```mathematica
 In[8]:= MatrixRank[N[m], Tolerance -> 0]
 Out[8]= 3
 
@@ -176,11 +172,19 @@ The **exact path** (every leaf exact, no `Tolerance`, or the numeric coercion fa
     / `"OneStepRowReduction"` / `"CofactorExpansion"`). The FLINT kernel is
     also exposed directly as `` FLINT`MatrixRank `` (see *Structural
     Manipulation*).
-  - *Numerical path* (any inexact leaf, or any explicit `Tolerance`):
-    runs partial-pivot Gaussian forward-elimination over a portable
-    `double`-complex kernel with tolerance-aware pivot selection: a
-    column is skipped when its largest sub-pivot `|entry|` is `<= t`.
-    `Method` does not affect this path.
+  - *Machine path* (any machine-precision leaf): counts the singular values
+    at or above `tol s_1`. A Gaussian elimination runs first and its count is
+    taken when it comes with a **proof** that it equals the singular-value
+    count: a bound on the Schur complement from above (`s_{k+1}` under the cut)
+    and on the pivot block from below (`s_k` at or above it), with the
+    rounding of the elimination bounded and subtracted. The block bound comes
+    from the comparison matrices (O(n^2)), else from the explicit triangular
+    inverses; from 128 rows and columns the LU and the inverses are LAPACK's.
+    That settles full-rank and well-separated deficient matrices without an
+    SVD; the singular values (LAPACK `gesdd`, values only) are computed for the
+    rest. Real matrices are eliminated in real arithmetic. Without LAPACK, or
+    with a non-finite entry, the former pivot count is used. `Method` does not
+    affect this path.
     An inexact matrix that also holds free symbols gets its *generic*
     rank on this path: each symbol is replaced by a fixed complex value
     off every proper subvariety, rows and then columns are scaled to unit
@@ -194,15 +198,19 @@ The **exact path** (every leaf exact, no `Tolerance`, or the numeric coercion fa
     rule). `MatrixRank[N[HilbertMatrix[40], 100]]` is `40` (condition number
     `~10^58`: far beyond machine precision, far within 100 digits); until
     v0.6226 it was rounded to doubles and answered `21`.
-- **Tolerance** accepted forms:
-  - `Tolerance -> Automatic` (default) — `max(rows, cols) *
-    MachineEpsilon * Max[|entries|]` for inexact matrices; `0`
-    otherwise (so integer / rational input agrees with the exact
-    path).
-  - `Tolerance -> 0` — no tolerance; even arbitrarily small entries
-    count.
-  - `Tolerance -> <non-negative number>` — Integer, Real, Rational,
-    or a `Power[10, k]`-style expression resolved via `N[...]`.
+- **Tolerance** accepted forms (machine matrices; an exact matrix gets its
+  exact rank whatever the `Tolerance`, as in the reference:
+  `MatrixRank[{{1, 1}, {1, 1}}, Tolerance -> 2]` is `1`, it was `0`):
+  - `Tolerance -> Automatic` (default) — `100 $MachineEpsilon`, relative to the
+    largest singular value (the reference's cut, independent of the
+    dimensions: `MatrixRank[DiagonalMatrix[{1., 99.9 $MachineEpsilon}]]` is `1`,
+    with `100 $MachineEpsilon` it is `2`; `MatrixRank[N[HilbertMatrix[12]]]` is
+    `10`).
+  - `Tolerance -> 0` — every nonzero singular value counts.
+  - `Tolerance -> <non-negative number>` — relative to the largest singular
+    value (`MatrixRank[DiagonalMatrix[{1000., 1.*^-10}], Tolerance -> 1.*^-12]`
+    is `1`); Integer, Real, Rational, or a `Power[10, k]`-style expression
+    resolved via `N[...]`.
 - Issues `MatrixRank::matrix` and returns unevaluated if the
   argument is not a non-empty rank-2 tensor.
 - Issues `MatrixRank::opt` and returns unevaluated for an unknown
@@ -213,7 +221,7 @@ The **exact path** (every leaf exact, no `Tolerance`, or the numeric coercion fa
 
 ## References
 
-**See also:** [RowReduce](../../linear-algebra/RowReduce/)
+**See also:** [SingularValueList](../../linear-algebra/SingularValueList/), [Protected](../../expression-information/Protected/), [Integer](../../expression-information/Integer/), [Method](../../expression-information/Method/), [Automatic](../../expression-information/Automatic/), [RowReduce](../../linear-algebra/RowReduce/)
 
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — rank and the row echelon form.
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed., Cambridge University Press, 2013 — rank and linear independence.

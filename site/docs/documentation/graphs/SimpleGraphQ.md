@@ -75,7 +75,7 @@ unevaluated.
 
 ## References
 
-**See also:** [LoopFreeGraphQ](../../graphs/LoopFreeGraphQ/)
+**See also:** [LoopFreeGraphQ](../../graphs/LoopFreeGraphQ/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/gops_preds.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_preds.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

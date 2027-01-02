@@ -24,7 +24,7 @@ On a LinkedList it gives a new LinkedList; a position outside the list gives Ins
 
 </details>
 
-## Examples (9)
+## Examples (17)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -50,7 +50,7 @@ In[6]:= Reverse[<|"x" -> {1, 2}, "y" -> {3, 4}|>, 2]
 Out[6]= <|"x" -> {2, 1}, "y" -> {4, 3}|>
 ```
 
-### Applications (3)
+### Applications (11)
 
 X goes before position 2
 
@@ -73,9 +73,73 @@ In[9]:= Insert[{a, b, c, d}, x, {{2}, {4}}]
 Out[9]= {a, x, b, c, x, d}
 ```
 
+Inside the second row
+
+```mathematica
+In[10]:= Insert[{{1, 2}, {3, 4}}, x, {2, 1}]
+Out[10]= {{1, 2}, {x, 3, 4}}
+```
+
+Any head
+
+```mathematica
+In[11]:= Insert[f[a, b], x, 2]
+Out[11]= f[a, x, b]
+```
+
+The same position twice
+
+```mathematica
+In[12]:= Insert[{a, b, c}, x, {{1}, {1}, {-1}}]
+Out[12]= {x, x, a, b, c, x}
+```
+
+A rule into an association
+
+```mathematica
+In[13]:= Insert[<|a -> 1, b -> 2|>, c -> 3, 1]
+Out[13]= <|c -> 3, a -> 1, b -> 2|>
+```
+
+Before the entry with key b
+
+```mathematica
+In[14]:= Insert[<|a -> 1, b -> 2|>, c -> 3, Key[b]]
+Out[14]= <|a -> 1, c -> 3, b -> 2|>
+```
+
+The operator form
+
+```mathematica
+In[15]:= Insert[x, 2][{a, b}]
+Out[15]= {a, x, b}
+```
+
+There is no position 5, so it stays as it is, with a message
+
+```mathematica
+In[16]:= Quiet[Insert[{a, b}, x, 5]]
+Out[16]= Insert[{a, b}, x, 5]
+```
+
+Into a sorted list
+
+```mathematica
+In[17]:= With[{list = {1, 3, 7, 9}, x = 5}, Insert[list, x, LengthWhile[list, # < x &] + 1]]
+Out[17]= {1, 3, 5, 7, 9}
+```
+
 ## Implementation notes
 
-`builtin_insert` (in `src/part.c`) handles the 3-arg form `Insert[expr, elem, pos]` by delegating to the helper `expr_insert`, which inserts `elem` before position `pos` (negative indices count from the end, and a position may be a list path for nested insertion), deep-copying the surrounding structure and preserving the original head.
+**Algorithm.** `builtin_insert` checks the position first. It must be an integer, a list of integers (a path into nested parts) or a list of such lists (several positions); anything else gives the message `Insert::psl`. `positions_reachable` then tests that every position exists, and gives a message if not.
+
+`expr_insert` does the insertion. `insert_path` follows a path down, and rebuilds the expressions along it with one argument more at the last level. A negative index counts from the end, with -1 after the last element. For several positions, `normalize_path` first turns the negative indices into positive ones, and the positions are sorted in descending order. Each insertion then leaves the remaining positions valid, so all positions refer to the original expression.
+
+An association has a separate routine, `assoc_insert`. It takes rules, and accepts a key as position. An entry with the same key is removed, so the new one wins.
+
+**Data structures.** New argument arrays along the path; the untouched parts are shared with the original.
+
+**Complexity / limits.** Linear in the length of the expressions along the path, for each position. An atom as first argument gives `Insert::normal`. Attribute: `Protected`.
 
 - `Insert` removes an existing entry with the inserted key, so the new position
   wins; a non-rule element returns the association unchanged, and an

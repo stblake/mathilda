@@ -84,7 +84,7 @@ The same `size_t simp_default_complexity` function is consumed internally by
 
 ## References
 
-**See also:** [Simplify](../../simplification/Simplify/)
+**See also:** [Simplify](../../simplification/Simplify/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/simp/simp_complexity.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_complexity.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)

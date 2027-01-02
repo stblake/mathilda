@@ -44,7 +44,7 @@ In[4]:= TimeConstrained[{TimeConstrained[While[True], 0.1, "inner"], 7}, 5]
 Out[4]= {"inner", 7}
 
 In[5]:= AbsoluteTiming[TimeConstrained[Pause[3], 0.3]]
-Out[5]= {0.307889, $Aborted}
+Out[5]= {0.301529, $Aborted}
 ```
 
 ### Applications (10)
@@ -240,20 +240,52 @@ allocations made during a deferred jump leak the same way.
 - A timeout also restores every C nesting counter a subsystem has registered with `tc_register_unwind_counter` (v0.451) — the unwind skips their decrements, and a counter left raised changes behaviour for the rest of the session (one aborted nested `DSolve` used to leave `DSolve`'s recursion depth at 2, disabling its top-level-only methods and its failure memo).
   - v0.6937 registered six more, each found leaking by benchmark 267's batched `Simplify` runs: the Times trig canonicaliser's suppress counter (left raised, `Cos[x] Sec[x]` stayed unevaluated for the rest of the session), `Simplify`'s Log-fusion and sign-bridge guards, the matcher's recursion depth (each backstop unwind out of a match added its skipped frames, until matching failed everywhere at `$RecursionLimit`), `Trace`'s suppression, and `Factor`'s heuristic and split depths.
 - **Nesting CLAMPS, it does not refund** (v0.253). An inner budget can only ever *shorten* the enclosing one: the inner deadline is `min(now + inner, outer deadline)`, and since the outer's deadline is an absolute instant, the time the inner call spent is charged to it automatically (the outer timer is re-armed for `outer deadline − now` on exit). So `TimeConstrained[expr, t]` is an upper bound on the whole call, however many nested budgets `expr` enters. A shorter inner budget still wins, and a computation that fits inside its budget is unaffected. Before this, both layers lifted the caller's deadline merely by entering an inner scope — the `ITIMER_PROF` layer reinstalled the outer timer at the value it held when the inner call *started*, and the cooperative layer set an inner absolute deadline that could be later than the outer's — so `TimeConstrained[TimeConstrained[<long loop>, 30], 3]` ran the loop to completion in 24.5 s. Since `Integrate`, `Simplify`, `NIntegrate` and `DSolve` all bound their own sub-steps this way, no budget was an upper bound in practice.
+- **Loops that never reach an evaluator step** (2027-01-02). A loop that runs one compiled program per
+  element (`Table`, `Array`, `Map` over a packed list, the compiled `Sum` / `Product`), `NIntegrate`'s
+  compiled sampler, a compiled loop in the VM, the MPFR Bessel series, and the arb precision ladders used to
+  ignore the deadline until the backstop unwound them, leaking their result buffers (80 MB per timeout for
+  `Table[BesselJ[0.3 + 0.1 k, 1.5 + k], {k, 10^7}]`). They now poll and stop through their cleanup:
+  - the per-element loops ask `AUTOCOMPILE_STOP_DUE()` (`src/compile/autocompile.h`), a countdown whose
+    stride adapts to the element cost so a poll falls about every millisecond; the VM's back-edge poll
+    adapts the same way (a fixed stride of 1024 left a loop of 2 ms iterations unpolled for 2 s);
+  - the MPFR Bessel evaluators (`src/special_functions/bessel.c`) and the machine-precision arb ladders
+    (`src/flint_num_bridge.c`) run abort-protected and poll between steps, so a `Table` or compiled loop
+    calling them is never unwound with its buffers. Since 2027-01-02 that covers every ladder of the bridge,
+    not only `nb_eval_ex` and the Bessel / PolyLog / Gamma / Hardy-Z ones: the zeta jet (`Derivative[n][Zeta]`),
+    `StieltjesGamma`, the Dirichlet L-functions, the incomplete elliptic integrals, the Weierstrass lattice
+    and invariants, `Hypergeometric2F1` and the perturbed `MeijerG` ladder
+    (`Table[Derivative[2][Zeta][0.5 + (1.*^6 + k) I], {k, 10^6}]` lost 0.43 MB over three timeouts). The
+    price is the 3f134d577 trade: one machine-precision arb call is not interrupted, so a long one holds a
+    timeout for its length (`Derivative[2][Zeta][0.5 + 1.*^7 I]` is one 2.6 s call);
+  - the MPFR zeta (Euler–Maclaurin) and PolyLog kernels likewise run abort-protected and poll per term
+    (2027-01-02): `Table[Zeta[0.5 + (10.^5 + k) I, 0.3], {k, 10^7}]` leaked 240 MB over three 0.2 s
+    timeouts and `Table[PolyLog[-200.3, 0.999 - k*1.*^-9], {k, 10^7}]` 160 MB; both now nothing;
+  - a buffer map -- the ND element-wise kernel of a special function over a packed list or `NDArray`, and
+    the parallel loop of a compiled function over an array -- polls between blocks of each thread's range
+    (2027-01-02; `nd_parallel_for_stop` in `src/ndarray.c`, the block size adapted so a poll falls about
+    every 0.5 ms of a thread's work). `TimeConstrained[BesselJ[0.3, v], 0.2]` over `3*10^7` reals returned
+    after the whole map, 1.4 s (a `CompiledFunction` over `v` 1.7 s); now after ~0.2 s, with every buffer
+    freed and the answer `$Aborted` -- a stopped map never degrades to the per-element path. No cost to
+    the normal path (measured: `Sin`, `Exp`, `ArcTan` over 10⁷ and `BesselJ` over 9*10⁴, threaded and
+    single-threaded, within noise);
+  - an arbitrary-precision arb call is left unprotected on purpose: one call can run for tens of seconds
+    (`N[GegenbauerC[10^5 + 1/3, 1/7, 3/10], 300]` is one 25 s call), and protected, a 0.2 s budget would
+    wait for it. A timeout inside such a call still leaks its temporaries (~2 MB for
+    `N[BesselJ[1/3 + I, 100 + I], 20000]`).
 - A timeout is normally a cooperative `Abort[]`: the evaluator's poll raises it and every frame unwinds through its own cleanup, so nothing is leaked. The `siglongjmp` backstop is taken only when the computation reaches no poll for 50 ms of CPU past the deadline; it skips every C frame in between, and the values those frames held (FLINT temporaries, kernel buffers, in-flight expressions; ~0.2–1 MB for a timed-out `Integrate`) are not reclaimed. C kernels that loop over library calls therefore poll `tc_deadline_passed()` between calls and decline through their cleanup instead: the number-field builder behind `PolynomialRemainder`/`Together` over algebraic constants (`flint_qqbar_alg_field_new`, and its precision escalation) and the multi-modular solver of the `ffield` library (`ff_mm_solve`) do -- a sweep of `Internal`CPUTimeConstrained[Integrate[(1 + x^2)^(1/3)/(x^2 - 1), x], t]` over t = 3 … 11 s leaked 0.4–1 MB at every t before and nothing after. A single library call that runs for seconds (a large `fmpz_poly_factor`, an LLL reduction) cannot poll, and is still unwound by the backstop.
 
 **Attributes:** `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [NDArray](../../linear-algebra/NDArray/), [MemoryConstrained](../../control-flow/MemoryConstrained/), [AbortProtect](../../control-flow/AbortProtect/), [CheckAbort](../../control-flow/CheckAbort/), [Catch](../../control-flow/Catch/), [Check](../../control-flow/Check/), [Get](../../file-io/Get/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [$Aborted](../../control-flow/$Aborted/), [MemoryConstrained](../../control-flow/MemoryConstrained/), [AbortProtect](../../control-flow/AbortProtect/), [CheckAbort](../../control-flow/CheckAbort/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
 - Tests: [`tests/test_abort.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort.c)
 - Tests: [`tests/test_abort_poison.c`](https://github.com/stblake/mathilda/blob/main/tests/test_abort_poison.c)
-- Tests: [`tests/test_alg_curves_ff.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_ff.c)
-- Tests: [`tests/test_alg_curves_local.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_local.c)
+- Tests: [`tests/test_airyai.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airyai.c)
+- Tests: [`tests/test_airybi.c`](https://github.com/stblake/mathilda/blob/main/tests/test_airybi.c)
 
 ## Notes & additional examples
 

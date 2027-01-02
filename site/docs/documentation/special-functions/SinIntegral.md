@@ -168,7 +168,7 @@ Complex values use the `ncpx` toolkit.
 
 ## References
 
-**See also:** [Simplify](../../simplification/Simplify/), [Sin](../../elementary-functions/Sin/), [Csc](../../elementary-functions/Csc/), [Tan](../../elementary-functions/Tan/), [Cot](../../elementary-functions/Cot/)
+**See also:** [Simplify](../../simplification/Simplify/), [Sin](../../elementary-functions/Sin/), [Csc](../../elementary-functions/Csc/), [Tan](../../elementary-functions/Tan/), [Cot](../../elementary-functions/Cot/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §6.2 — the sine integral Si.
 - DLMF §6.6.5 — convergent Maclaurin series; §6.9.1 — the E1 continued fraction; §6.12.3 — asymptotic expansion.

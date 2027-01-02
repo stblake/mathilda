@@ -160,7 +160,7 @@ budget is only the backstop for an unattended run.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [VertexList](../../graphs/VertexList/), [Protected](../../expression-information/Protected/), [TimeConstrained](../../time-and-date/TimeConstrained/)
 
 - D. Brélaz, *New methods to color the vertices of a graph*, Communications of the ACM **22** (1979) 251-256.
 - Source: [`src/graph/vertexcoloring.c`](https://github.com/stblake/mathilda/blob/main/src/graph/vertexcoloring.c)

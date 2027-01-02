@@ -1,40 +1,25 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= LeafCount[x + y]
-Out[1]= 3
+In[1]:= LeafCount[x + y]  (* The head Plus and two symbols *)
+In[2]:= LeafCount[a + b^2 + Sin[c d]]  (* Heads and atoms, at every level *)
+In[3]:= LeafCount[1/2]  (* A rational counts as Rational[1, 2] *)
+In[4]:= LeafCount[{1, 2, 3}]  (* The head List counts too *)
+In[5]:= LeafCount[{1, 2, 3}, Heads -> False]  (* Count without heads *)
+In[6]:= LeafCount[Expand[(1 + x)^10]]  (* Expansion makes an expression larger *)
+In[7]:= Map[LeafCount, {(x^2 - 1)/(x - 1), Simplify[(x^2 - 1)/(x - 1)]}]  (* Simplification makes it smaller *)
+In[8]:= First[SortBy[{Sin[x]^2 + Cos[x]^2, 1, 2 x/(2 x)^0}, LeafCount]]  (* The smallest of several forms *)
+In[9]:= Simplify[(x - 1)^2 - x^2, ComplexityFunction -> LeafCount]  (* As the measure that Simplify minimises *)
 ```
 
-It counts every atomic subexpression, including operator heads:
+### Options
 
-```mathematica
-In[1]:= LeafCount[a + b^2 + Sin[c d]]
-Out[1]= 9
-```
-
-A handy proxy for symbolic "size" — here the blow-up of an expanded binomial:
-
-```mathematica
-In[1]:= LeafCount[Expand[(1 + x)^10]]
-Out[1]= 48
-```
-
-Measuring the complexity of a computed result, e.g. an antiderivative:
-
-```mathematica
-In[1]:= LeafCount[Integrate[1/(1 + x^4), x]]
-Out[1]= 89
-```
-
-Mapped over a list, it ranks expressions by structural weight:
-
-```mathematica
-In[1]:= Map[LeafCount, {1, 1/2, x, f[x], {a, b, c}}]
-Out[1]= {1, 3, 1, 2, 4}
-```
+| option | default | meaning |
+|---|---|---|
+| `Heads` | `True` | `True`: the heads of expressions are counted; `False`: only the arguments |
 
 ### Notes
 
-`LeafCount[expr]` gives the total number of indivisible subexpressions (leaves)
-in `expr`, counting heads and structural atoms. It is the standard measure used
-by `Simplify` and friends to decide which of two candidate forms is "smaller".
+`LeafCount[expr]` gives the number of atoms in `expr`, heads included. It is a simple measure of the
+size of an expression, independent of how the expression is stored. The size of a number does
+not matter: `10^100` is one leaf. `ByteCount` measures memory instead.

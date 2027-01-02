@@ -113,6 +113,8 @@ Out[11]= AlgebraicCurveParametrization[-x - x^3 + y^2, {x, y}, t]
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - M. van Hoeij, Rational parametrizations of algebraic curves using a canonical divisor, J. Symbolic Comput. 23 (1997) 209-227.
 - M. van Hoeij, Computing parametrizations of rational algebraic curves, Proc. ISSAC '94, 187-190.
 - J. R. Sendra, F. Winkler, S. Pérez-Díaz, Rational Algebraic Curves: A Computer Algebra Approach, Springer (2008).

@@ -83,7 +83,7 @@ Out[8]= {PVector[<0>], PVector[5]}
 
 ## References
 
-**See also:** [PVectorQ](../../data-structures/PVectorQ/), [List](../../other-advanced/List/), [Length](../../structural-manipulation/Length/), [Dimensions](../../structural-manipulation/Dimensions/), [Append](../../data-structures/Append/), [AppendTo](../../structural-manipulation/AppendTo/), [Most](../../data-structures/Most/), [Prepend](../../data-structures/Prepend/)
+**See also:** [PVectorQ](../../data-structures/PVectorQ/), [List](../../lists-and-iteration/List/), [True](../../control-flow/True/), [Length](../../structural-manipulation/Length/), [Dimensions](../../structural-manipulation/Dimensions/), [Append](../../data-structures/Append/), [AppendTo](../../structural-manipulation/AppendTo/), [Most](../../data-structures/Most/)
 
 - P. Bagwell, Ideal hash trees, EPFL Technical Report (2001), and the persistent vector of Clojure (R. Hickey, 2007).
 - Source: [`src/pvec_ops.c`](https://github.com/stblake/mathilda/blob/main/src/pvec_ops.c)
@@ -91,7 +91,7 @@ Out[8]= {PVector[<0>], PVector[5]}
 - Tests: [`tests/test_compile_handles.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_handles.c)
 - Tests: [`tests/test_compile_pvec.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_pvec.c)
 - Tests: [`tests/test_ds_ops.c`](https://github.com/stblake/mathilda/blob/main/tests/test_ds_ops.c)
-- Tests: [`tests/test_pvector.c`](https://github.com/stblake/mathilda/blob/main/tests/test_pvector.c)
+- Tests: [`tests/test_mx.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mx.c)
 
 ## Notes & additional examples
 

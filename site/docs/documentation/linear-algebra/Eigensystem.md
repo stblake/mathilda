@@ -258,7 +258,7 @@ densifying (`src/sparse/sparse_la_eigen.c`, `src/linalg/krylov_schur.c`):
 
 ## References
 
-**See also:** [Eigenvectors](../../linear-algebra/Eigenvectors/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [NDArray](../../linear-algebra/NDArray/), [Solve](../../solutions-of-equations/Solve/), [Root](../../solutions-of-equations/Root/), [N](../../arithmetic/N/)
+**See also:** [Eigenvectors](../../linear-algebra/Eigenvectors/), [Protected](../../expression-information/Protected/), [Eigenvalues](../../linear-algebra/Eigenvalues/), [Cubics](../../solutions-of-equations/Cubics/), [Quartics](../../solutions-of-equations/Quartics/), [NDArray](../../linear-algebra/NDArray/), [Solve](../../solutions-of-equations/Solve/), [Root](../../solutions-of-equations/Root/)
 
 - Source: [`src/linalg/eigen.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/eigen.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

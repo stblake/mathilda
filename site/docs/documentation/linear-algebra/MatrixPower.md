@@ -146,7 +146,7 @@ the principal power, handed to matfunc_matrixpower (matfunc.c).
 
 ## References
 
-**See also:** [MatrixExp](../../linear-algebra/MatrixExp/), [Dot](../../linear-algebra/Dot/), [Power](../../arithmetic/Power/)
+**See also:** [MatrixExp](../../linear-algebra/MatrixExp/), [Protected](../../expression-information/Protected/), [Dot](../../linear-algebra/Dot/), [Power](../../arithmetic/Power/)
 
 - R. A. Horn and C. R. Johnson, *Matrix Analysis*, 2nd ed., Cambridge University Press, 2013 — powers of matrices.
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — repeated multiplication and inversion.

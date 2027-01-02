@@ -96,7 +96,7 @@ Memory contract: builtins take ownership of res but never free it; they return N
 
 ## References
 
-**See also:** [RiemannSiegelZ](../../special-functions/RiemannSiegelZ/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [RiemannSiegelZ](../../special-functions/RiemannSiegelZ/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - F. Johansson et al., Arb: `acb_dirichlet_hardy_z_zero` (Gram/Rosser block isolation and Turing's method).
 - Source: [`src/special_functions/zetazero.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/zetazero.c)

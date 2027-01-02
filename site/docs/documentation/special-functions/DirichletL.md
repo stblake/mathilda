@@ -152,7 +152,7 @@ Exact values live in the cyclotomic field Q(zeta_O), O = order of chi; they are 
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [DirichletCharacter](../../number-theory/DirichletCharacter/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [NumericFunction](../../expression-information/NumericFunction/), [False](../../control-flow/False/), [N](../../arithmetic/N/), [DirichletCharacter](../../number-theory/DirichletCharacter/), [NDArray](../../linear-algebra/NDArray/)
 
 - DLMF §25.15 — Dirichlet L-functions (functional equation 25.15.5, values at non-positive integers via generalized Bernoulli numbers).
 - F. Johansson, Arb: efficient arbitrary-precision midpoint-radius interval arithmetic, IEEE Trans. Comput. 66 (2017) 1281–1292 — acb_dirichlet_l.

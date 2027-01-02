@@ -131,7 +131,7 @@ Every theorem statement a generator emits is translated with `closed -> True`; o
 
 ## References
 
-**See also:** [FortranForm](../../expression-information/FortranForm/), [Plus](../../arithmetic/Plus/), [List](../../other-advanced/List/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/), [Tan](../../elementary-functions/Tan/)
+**See also:** [Protected](../../expression-information/Protected/), [FortranForm](../../expression-information/FortranForm/), [Plus](../../arithmetic/Plus/), [List](../../lists-and-iteration/List/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/formal-verification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/formal-verification.md)

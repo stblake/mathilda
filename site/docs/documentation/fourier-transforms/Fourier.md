@@ -132,7 +132,7 @@ interpreter's data-dependent collapse-to-real cannot be expressed there (values 
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/), [InverseFourier](../../fourier-transforms/InverseFourier/), [FourierDCT](../../fourier-transforms/FourierDCT/), [FourierDST](../../fourier-transforms/FourierDST/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/)
+**See also:** [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [List](../../lists-and-iteration/List/), [InverseFourier](../../fourier-transforms/InverseFourier/), [FourierDCT](../../fourier-transforms/FourierDCT/), [FourierDST](../../fourier-transforms/FourierDST/), [Pi](../../mathematical-constants/Pi/)
 
 - M. Frigo and S. G. Johnson, *The Design and Implementation of FFTW3*, Proc. IEEE **93** (2005) 216-231.
 - J. W. Cooley and J. W. Tukey, *An algorithm for the machine calculation of complex Fourier series*, Math. Comp. **19** (1965) 297-301.

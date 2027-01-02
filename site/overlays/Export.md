@@ -16,6 +16,8 @@ In[12]:= Export["/tmp/mathilda_export.parquet", RandomInteger[100, {1000, 3}], C
 In[13]:= Import["/tmp/mathilda_export.parquet", "ColumnLabels"]
 In[14]:= Export["/tmp/mathilda_export.mtx", SparseArray[{{1, 2} -> 0.1, {3, 1} -> -2.5}, {3, 3}]]  (* a SparseArray, from its compressed rows *)
 In[15]:= ReadString["/tmp/mathilda_export.mtx"]  (* reals in the shortest form that reads back exactly *)
+In[16]:= Export["/tmp/mathilda_export.mx", {x^2 + Sin[y], 2^100, <|"k" -> {1., 2.}|>}]  (* any expression, exactly, in Mathilda's binary MX format *)
+In[17]:= Import["/tmp/mathilda_export.mx"]
 ```
 
 ### Notes
@@ -45,5 +47,11 @@ IEEE-packed by default, so a round trip is exact; Matrix Market writes symmetric
 storage when the matrix is symmetric. Each format's library is optional; without it
 `Export::nolib`.
 
-There is no in-memory file target, so `Export` necessarily touches the filesystem;
+**Any expression: MX.** `Export["file.mx", expr]` stores an arbitrary expression
+exactly in Mathilda's own binary format, with packed arrays still packed and repeated
+subexpressions stored once. `CompressionMethod -> "ZLIB"` or `"ZSTD"` and
+`CompressionLevel` compress it. For the *definitions* of symbols use `DumpSave`. See
+the tutorial *Saving expressions and definitions*.
+
+`Export` always writes to the filesystem (`BinarySerialize` gives an expression's MX bytes in memory);
 these examples write under `/tmp`.

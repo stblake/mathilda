@@ -155,7 +155,7 @@ All three compute the same int64 `~n` as the machine-integer path below, so ever
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
 
 - Source: [`src/bitwise/bitnot.c`](https://github.com/stblake/mathilda/blob/main/src/bitwise/bitnot.c)
 - Specification: [`docs/spec/builtins/bitwise.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/bitwise.md)

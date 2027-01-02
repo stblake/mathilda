@@ -62,7 +62,7 @@ Out[5]= Directory
 
 ## References
 
-**See also:** [File](../../other-advanced/File/), [Directory](../../file-io/Directory/)
+**See also:** [File](../../file-io/File/), [Directory](../../file-io/Directory/), [None](../../expression-information/None/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

@@ -1,6 +1,19 @@
 ---
 source: src/datetime.c
 ---
-**Algorithm.** `builtin_absolute_time` returns seconds since the reference epoch 1900-01-01. With no argument it reads `time(NULL)` + `localtime`, splits the broken-down time into y/m/d/h/m/s, and combines `days_since_1900(...)*86400 + h*3600 + m*60 + s` (returned as `EXPR_REAL`). A numeric argument passes through as an existing absolute-time spec. A `{y,m,d,h,m,s}` `List` (1–6 elements, defaults `{y,1,1,0,0,0}`) is converted the same way; year and month must be integral, while day/hour/minute/second may be fractional (the day's fractional part is folded into seconds). When all inputs are integral and the total is representable, it returns an exact `EXPR_INTEGER`, otherwise an `EXPR_REAL`.
+**Algorithm.** `builtin_absolute_time` has one branch for each kind of argument. Without an argument it
+reads the wall clock (`mth_wall_seconds`), splits the whole seconds into local calendar fields with
+`localtime`, turns these into seconds and adds the fraction back. A list of one to six numbers is
+filled up with `{y, 1, 1, 0, 0, 0}` and converted by `datelist_parts_to_abstime`. A string, or a
+string with a list of element names, is read by the parsers of `DateList`, and the date list is
+converted. A number is returned as it is.
 
-**Data structures.** Day numbers come from `days_since_1900`, which applies the Fliegel–Van Flandern Julian-Day-Number formula (offset by the JDN of 1900-01-01) and normalises out-of-range months explicitly. `ATTR_PROTECTED`.
+The number of days comes from `days_since_1900`, which brings a month outside 1 to 12 into range
+and uses a Julian day number formula for the Gregorian calendar.
+
+**Data structures.** Six doubles for the fields. A list of whole numbers whose total is too large for
+a double is added up with GMP instead (`dt_spec_total_z`), so the integer stays exact.
+
+**Complexity / limits.** Constant time. The Gregorian calendar is used for all dates, also those before
+it was introduced. A fractional year or month, or a field that is not a number, leaves the call
+unevaluated. `Protected`.

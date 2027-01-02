@@ -1,21 +1,19 @@
 ---
 source: src/io/streams.c
 ---
-**Definition.** `File["name"]` is a **symbolic wrapper** for a file name, accepted wherever
-`Read`, `ReadList`, `OpenRead`, `OpenWrite`, `OpenAppend` and `Close` take a file. It is an
-inert head, not a function: `streams_init` in `src/io/streams.c` marks `File` `Protected`
-(the docstring is set centrally in `src/info.c`), and there is no builtin that rewrites it —
-`File["x"]` evaluates to itself.
+**What it is.** An inert, `Protected` head with no builtin and no rules. `streams_init` sets the
+attribute; the docstring is in `src/info.c`. `File["name"]` is an ordinary function
+expression with one string argument and evaluates to itself.
 
-**Representation.** `File["name"]` is an ordinary `EXPR_FUNCTION` with head `SYM_File` and
-a single string argument, so `Head[File["data.txt"]]` is `File` and
-`FullForm[File["data.txt"]]` is `File["data.txt"]`. The I/O layer never stores a `File`
-object itself; the helper `stream_filename_arg` (`src/io/streams.c`) unwraps it, accepting
-either a bare string or a one-argument `File[...]` whose argument is a string, and returns
-the underlying path.
+**Who reads it.** Each group of file functions unwraps it with its own small helper, which
+accepts a string or a one-argument `File` of a string:
 
-**Usage & limits.** `File` lets a path be passed as an explicit, typed object rather than a
-raw string — `ReadList[File["data.txt"], Word]` behaves exactly like
-`ReadList["data.txt", Word]`. The argument must be a single string; other forms are not
-unwrapped. It is a name wrapper only: it does not open, test or resolve the file, and holds
-no handle (an open stream is an `InputStream`/`OutputStream` object instead).
+- `stream_filename_arg` in `src/io/streams.c`, for the stream and reading functions;
+- `file_arg_path` and `file_arg_name` in `src/files.c`, for `FileExistsQ`, `FileSize`,
+  `FileBaseName` and the other functions on names. `file_arg_path` also expands a leading `~`;
+- `rw_file_arg` in `src/readwrite.c`, for `Get`, `Put` and `PutAppend`;
+- `program_name` in `src/io/process.c`, for the program of `RunProcess`;
+- similar helpers for `Import`, `Export` and `DumpSave`.
+
+**Limits.** Any other form, such as `File[x]` with a symbol or `File["a", "b"]`, is not
+unwrapped, and the calling function treats it as an invalid file name.

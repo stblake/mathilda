@@ -16,26 +16,94 @@ PreIncrement has attribute HoldFirst. In PreIncrement\[x\], x can be a symbol or
 
 </details>
 
-## Examples (3)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (11)
+
+The value is the new one
 
 ```mathematica
-In[1]:= j = 5
-Out[1]= 5
+In[1]:= j = 5; new = ++j; {new, j}
+Out[1]= {6, 6}
+```
 
-In[2]:= ++j
-Out[2]= 6
+The postfix form j++ gives the value before the change
 
-In[3]:= j
-Out[3]= 6
+```mathematica
+In[2]:= j = 0; {++j, ++j, j++, j}
+Out[2]= {1, 2, 2, 3}
+```
+
+One part of a list
+
+```mathematica
+In[3]:= list = {1, 2}; {++list[[1]], list}
+Out[3]= {2, {2, 2}}
+```
+
+A whole list: the addition threads
+
+```mathematica
+In[4]:= ++list
+Out[4]= {3, 3}
+```
+
+An indexed value
+
+```mathematica
+In[5]:= n["x"] = 41; ++n["x"]
+Out[5]= 42
+```
+
+Symbolic values work the same way
+
+```mathematica
+In[6]:= p = 2 a; ++p
+Out[6]= 1 + 2 a
+```
+
+The test sees the new value, so the loop stops at 5
+
+```mathematica
+In[7]:= c = 0; While[++c < 5]; c
+Out[7]= 5
+```
+
+With the postfix form it goes one further
+
+```mathematica
+In[8]:= c = 0; While[c++ < 5]; c
+Out[8]= 6
+```
+
+A counter with private state
+
+```mathematica
+In[9]:= counter = Module[{k = 0}, (++k) &]; {counter[], counter[], counter[]}
+Out[9]= {1, 2, 3}
+```
+
+A symbol without a value gives PreIncrement::rvalue
+
+```mathematica
+In[10]:= Quiet[Check[++nothing, "no value to change"]]
+Out[10]= "no value to change"
+```
+
+```mathematica
+In[11]:= Attributes[PreIncrement]
+Out[11]= {HoldFirst, Protected}
 ```
 
 ## Implementation notes
 
-`builtin_preincrement` (`++x`) calls the shared `increment_core(lhs, 1, negate=false, pre=true, "PreIncrement")`. The `pre=true` flag makes it return the *new* value: it reads the old OwnValue via `evaluate`, computes and writes back `Plus[old, 1]` through an evaluated `Set` (which preserves lvalue shape via Set's `HoldFirst`), then returns the new value and frees the old. Requires the target to already have an OwnValue, else emits `PreIncrement::rvalue` and returns `NULL`. Carries `ATTR_HOLDFIRST | ATTR_PROTECTED`.
+**Algorithm.** `builtin_preincrement` calls the shared worker `increment_core` with the step 1, mode `IC_ADD` and `pre = true`. The worker evaluates the indices of the target once, evaluates the target to get the old value, evaluates `Plus[old, 1]`, and writes the result back by evaluating `Set[target, new]`. Because `pre` is true it returns the new value; that flag is the only difference from `Increment`. A symbol without an OwnValue, or an indexed expression that evaluates to itself, gives `PreIncrement::rvalue`, and the call stays unevaluated.
+
+**Data structures.** A temporary copy of the target with its indices evaluated, so that the read and the write address the same element.
+
+**Complexity / limits.** One read, one addition and one assignment; for a list value the addition is linear in its length. Attributes: `HoldFirst`, `Protected`.
 
 **Attributes:** `HoldFirst`, `Protected`.
 
@@ -50,4 +118,6 @@ Out[3]= 6
 
 ### Notes
 
-`++j` (`PreIncrement`) increases `j` by 1 and returns the *new* value. It is equivalent to `j = j + 1`. Contrast with `j++`, which returns the old value.
+- `++x` adds 1 to `x` and gives the new value; it does the same as `x = x + 1`. `x++` (`Increment`) gives the old value.
+- The argument must be something with a value that can be assigned: a symbol, a part `x[[i]]`, an indexed value `f[i]`, an entry of an association, or a list of these. Otherwise `PreIncrement::rvalue` is issued and the expression stays as it is.
+- Attributes: `HoldFirst`, `Protected`.

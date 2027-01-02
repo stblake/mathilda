@@ -76,7 +76,7 @@ Out[6]= Permute[{a, b}, {3, 1, 2}]
 
 ## References
 
-**See also:** [PermutationGroup](../../lists-and-iteration/PermutationGroup/), [GroupElements](../../lists-and-iteration/GroupElements/)
+**See also:** [PermutationGroup](../../lists-and-iteration/PermutationGroup/), [GroupElements](../../lists-and-iteration/GroupElements/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

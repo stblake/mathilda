@@ -274,7 +274,7 @@ The symbolic core `qr_symbolic_core` is **Modified Gram-Schmidt** on the columns
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/)
+**See also:** [Protected](../../expression-information/Protected/), [I](../../mathematical-constants/I/)
 
 - L. N. Trefethen and D. Bau III, *Numerical Linear Algebra*, SIAM, 1997 — Gram-Schmidt orthogonalisation and the QR factorisation.
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — QR factorisation algorithms.

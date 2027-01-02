@@ -86,7 +86,7 @@ Out[9]= 6
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [Rational](../../arithmetic/Rational/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Real](../../expression-information/Real/), [Rational](../../arithmetic/Rational/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (monomial extraction from polynomial normal forms).
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)

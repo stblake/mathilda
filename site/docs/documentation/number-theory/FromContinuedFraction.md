@@ -141,7 +141,7 @@ Attributes: Listable, Protected.
 
 ## References
 
-**See also:** [ContinuedFraction](../../number-theory/ContinuedFraction/), [Together](../../algebra/Together/)
+**See also:** [ContinuedFraction](../../number-theory/ContinuedFraction/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Together](../../algebra/Together/), [Infinity](../../mathematical-constants/Infinity/)
 
 - A. Ya. Khinchin, *Continued Fractions*, Dover, 1997 — convergents and their approximation properties.
 - Source: [`src/contfrac.c`](https://github.com/stblake/mathilda/blob/main/src/contfrac.c)

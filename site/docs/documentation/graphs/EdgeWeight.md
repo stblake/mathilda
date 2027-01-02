@@ -93,7 +93,7 @@ graph.
 
 ## References
 
-**See also:** [EdgeList](../../graphs/EdgeList/), [Graph](../../graphs/Graph/), [VertexList](../../graphs/VertexList/), [WeightedAdjacencyMatrix](../../graphs/WeightedAdjacencyMatrix/), [FindShortestPath](../../graphs/FindShortestPath/), [GraphDistance](../../graphs/GraphDistance/), [FindSpanningTree](../../graphs/FindSpanningTree/)
+**See also:** [EdgeList](../../graphs/EdgeList/), [Graph](../../graphs/Graph/), [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/), [WeightedAdjacencyMatrix](../../graphs/WeightedAdjacencyMatrix/), [FindShortestPath](../../graphs/FindShortestPath/), [GraphDistance](../../graphs/GraphDistance/), [FindSpanningTree](../../graphs/FindSpanningTree/)
 
 - Source: [`src/graph/edgeweight.c`](https://github.com/stblake/mathilda/blob/main/src/graph/edgeweight.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

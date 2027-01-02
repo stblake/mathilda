@@ -20,23 +20,89 @@ FileExtension gives the extension that appears after the last . in a file name. 
 
 </details>
 
-## Examples (2)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (2)
+### Applications (9)
+
+The part after the last dot, without the dot
 
 ```mathematica
-In[1]:= FileExtension["report.txt"]
+In[1]:= FileExtension["/tmp/data/report.txt"]
 Out[1]= "txt"
+```
 
-In[2]:= FileExtension["/tmp/data/report.txt"]
-Out[2]= "txt"
+Only the last one
+
+```mathematica
+In[2]:= FileExtension["archive.tar.gz"]
+Out[2]= "gz"
+```
+
+An empty string when there is none
+
+```mathematica
+In[3]:= FileExtension["README"]
+Out[3]= ""
+```
+
+A dot at the start or the end does not count
+
+```mathematica
+In[4]:= {FileExtension[".bashrc"], FileExtension["notes."]}
+Out[4]= {"", ""}
+```
+
+Dots in directory names are ignored
+
+```mathematica
+In[5]:= FileExtension["/home/v1.2/data"]
+Out[5]= ""
+```
+
+The case is kept
+
+```mathematica
+In[6]:= FileExtension["photo.JPG"]
+Out[6]= "JPG"
+```
+
+File wrappers are accepted
+
+```mathematica
+In[7]:= FileExtension[File["/tmp/a.csv"]]
+Out[7]= "csv"
+```
+
+Pick the files of one type
+
+```mathematica
+In[8]:= Select[{"a.m", "b.txt", "c.m", "d"}, FileExtension[#] === "m" &]
+Out[8]= {"a.m", "c.m"}
+```
+
+Sort names by type
+
+```mathematica
+In[9]:= GroupBy[{"a.m", "b.txt", "c.m"}, FileExtension]
+Out[9]= <|"m" -> {"a.m", "c.m"}, "txt" -> {"b.txt"}|>
 ```
 
 ## Implementation notes
 
-`builtin_fileextension` is pure string manipulation (no filesystem access). It isolates the filename component (after the last `/`, via `filename_component`) and finds the extension start with `extension_offset`: the offset just past the last `.` that is neither the first nor the last character of the component (so `.bashrc` and `file.` have no extension). It returns the substring from that offset — i.e. the suffix without the dot — as an `EXPR_STRING`, or `""` when there is no extension. `ATTR_PROTECTED`.
+**Algorithm.** `builtin_fileextension` takes the name from a string or `File["name"]`
+(`file_arg_name`) and never touches the file system. `filename_component` returns the text
+after the last `/`, so dots in directory names play no part. `extension_offset` scans that
+component backwards for a `.` that is neither its first nor its last character and returns
+the position after it, or the length of the component when there is no such dot. The result
+is the text from that position on: the extension without its dot, or `""`.
+
+**Data structures.** None beyond the returned string.
+
+**Complexity / limits.** Linear in the length of the name. The separator is `/` only.
+`FileBaseName` uses the same two helpers, so the two functions always split a name at the same
+dot. An argument of another type leaves the call unevaluated. `Protected`, not `Listable`.
 
 - `Protected`.
 - Pure string operation — does not touch the filesystem.
@@ -48,6 +114,8 @@ Out[2]= "txt"
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
@@ -57,4 +125,9 @@ Out[2]= "txt"
 
 ### Notes
 
-`FileExtension` returns the extension (without the dot), taken after the final dot in the file name.
+`FileExtension` works on the text of the name; the file need not exist and its contents are
+not looked at. To compare extensions without regard to case, apply `ToLowerCase` first. It
+does not thread over lists; use `Map`.
+
+Related functions: `FileBaseName` for the name without the extension, `FileNameTake`,
+`DirectoryName`.

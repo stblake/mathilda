@@ -97,7 +97,7 @@ Out[10]= d0 + b d1 + b^2 d2
 
 ## References
 
-**See also:** [RealDigits](../../arithmetic/RealDigits/), [IntegerDigits](../../arithmetic/IntegerDigits/), [IntegerString](../../arithmetic/IntegerString/)
+**See also:** [RealDigits](../../arithmetic/RealDigits/), [$Failed](../../control-flow/$Failed/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [IntegerDigits](../../arithmetic/IntegerDigits/), [IntegerString](../../arithmetic/IntegerString/)
 
 - Source: [`src/int.c`](https://github.com/stblake/mathilda/blob/main/src/int.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

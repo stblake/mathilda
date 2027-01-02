@@ -86,7 +86,7 @@ Out[11]= <|a -> 1, b -> 2|>
 
 ## References
 
-**See also:** [Sort](../../data-structures/Sort/), [SortBy](../../data-structures/SortBy/), [Total](../../arithmetic/Total/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [Greater](../../comparisons/Greater/)
+**See also:** [Sort](../../data-structures/Sort/), [SortBy](../../data-structures/SortBy/), [Total](../../arithmetic/Total/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [False](../../control-flow/False/), [Greater](../../comparisons/Greater/)
 
 - Source: [`src/list/list_init.c`](https://github.com/stblake/mathilda/blob/main/src/list/list_init.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)

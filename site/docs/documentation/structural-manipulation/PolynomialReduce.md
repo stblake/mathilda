@@ -202,7 +202,7 @@ combinations decline with a note. A symbolic head — no packed/NDArray or
 
 ## References
 
-**See also:** [Variables](../../algebra/Variables/), [GroebnerBasis](../../algebra/GroebnerBasis/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Expand](../../algebra/Expand/), [Modulus](../../other-advanced/Modulus/)
+**See also:** [Variables](../../algebra/Variables/), [Protected](../../expression-information/Protected/), [GroebnerBasis](../../algebra/GroebnerBasis/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Expand](../../algebra/Expand/), [Rationals](../../expression-information/Rationals/), [Modulus](../../algebra/Modulus/)
 
 - D. Cox, J. Little and D. O'Shea, *Ideals, Varieties, and Algorithms*, 4th ed. (Springer, 2015), ch. 2 §3 — the multivariate division algorithm.
 - Source: [`src/poly/polynomialreduce.c`](https://github.com/stblake/mathilda/blob/main/src/poly/polynomialreduce.c)

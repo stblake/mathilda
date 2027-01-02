@@ -134,7 +134,7 @@ across the list), `Protected`; bounded by the degree cap
 
 ## References
 
-**See also:** [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Root](../../solutions-of-equations/Root/), [AlgebraicNumber](../../algebra/AlgebraicNumber/)
+**See also:** [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Root](../../solutions-of-equations/Root/), [AlgebraicNumber](../../algebra/AlgebraicNumber/), [Automatic](../../expression-information/Automatic/)
 
 - H. Cohen, *A Course in Computational Algebraic Number Theory*, GTM 138 (Springer, 1993), §4.3 (norm and trace of algebraic numbers; transitivity in a tower).
 - The FLINT library (https://flintlib.org), `qqbar` module — minimal polynomial and field membership.

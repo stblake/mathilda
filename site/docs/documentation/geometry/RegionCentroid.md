@@ -9,7 +9,7 @@
 
 gives the centroid {cx, cy} of a simple 2D polygon with nonzero area. Exact coordinates give an exact result; Real coordinates give a machine-precision result. Disk and Annulus sectors, Rectangle, Triangle and multi-polygons are accepted.
 
-## Examples (4)
+## Examples (13)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -23,50 +23,100 @@ In[2]:= RegionCentroid[Polygon[{{0, 0}, {4, 0}, {4, 4}, {2, 1}, {0, 4}}]]
 Out[2]= {2, 7/5}
 ```
 
-### Applications (2)
+### Applications (11)
 
-The centroid of a unit right triangle
+The centroid of a right triangle; exact input gives an exact result
 
 ```mathematica
 In[3]:= RegionCentroid[Polygon[{{0, 0}, {1, 0}, {0, 1}}]]
 Out[3]= {1/3, 1/3}
 ```
 
-Area-weighted, and exact
+A polygon that is not convex, weighted by area
 
 ```mathematica
 In[4]:= RegionCentroid[Polygon[{{0, 0}, {4, 0}, {4, 4}, {2, 1}, {0, 4}}]]
 Out[4]= {2, 7/5}
 ```
 
+Approximate coordinates give an approximate result
+
+```mathematica
+In[5]:= RegionCentroid[Polygon[{{0., 0.}, {1., 0.}, {0., 1.}}]]
+Out[5]= {0.333333, 0.333333}
+```
+
+Other region heads
+
+```mathematica
+In[6]:= RegionCentroid[Rectangle[{0, 0}, {2, 4}]]
+Out[6]= {1, 2}
+```
+
+The upper half disk: height 4/(3 Pi)
+
+```mathematica
+In[7]:= RegionCentroid[Disk[{0, 0}, 1, {0, Pi}]]
+Out[7]= {0, 4/(3 Pi)}
+```
+
+Two polygons: the larger one counts for more
+
+```mathematica
+In[8]:= RegionCentroid[Polygon[{{{0, 0}, {1, 0}, {1, 1}, {0, 1}}, {{4, 0}, {6, 0}, {6, 1}, {4, 1}}}]]
+Out[8]= {7/2, 1/2}
+```
+
+A plate with a rectangular hole
+
+```mathematica
+In[9]:= RegionCentroid[Polygon[{{0, 0}, {4, 0}, {4, 4}, {0, 4}} -> {{{2, 1}, {3, 1}, {3, 3}, {2, 3}}}]]
+Out[9]= {27/14, 2}
+```
+
+Application: the balance point of an L-shaped plate
+
+```mathematica
+In[10]:= plate = Polygon[{{0, 0}, {6, 0}, {6, 1}, {1, 1}, {1, 5}, {0, 5}}]; RegionCentroid[plate]
+Out[10]= {2, 3/2}
+```
+
+It lies outside the plate
+
+```mathematica
+In[11]:= RegionMember[plate, RegionCentroid[plate]]
+Out[11]= False
+```
+
+The definition: the mean value of x over the triangle
+
+```mathematica
+In[12]:= Integrate[x, {x, 0, 1}, {y, 0, 1 - x}]/Area[Polygon[{{0, 0}, {1, 0}, {0, 1}}]]
+Out[12]= 1/3
+```
+
+A polygon of zero area stays unevaluated
+
+```mathematica
+In[13]:= RegionCentroid[Polygon[{{0, 0}, {1, 1}, {2, 2}}]]
+Out[13]= RegionCentroid[Polygon[{{0, 0}, {1, 1}, {2, 2}}]]
+```
+
 ## Implementation notes
 
-**Algorithm.** `builtin_region_centroid` unwraps `Polygon[pts]`, reads and dedups the vertices,
-and declines (returns `NULL`, leaving the call unevaluated) for fewer than 3 distinct
-vertices. The polygon centroid uses the standard shoelace-weighted formula
-`c_x = Sum_i (x_i + x_{i+1}) cross_i / (6A)`, `c_y = Sum_i (y_i + y_{i+1}) cross_i / (6A)`,
-where `cross_i = x_i y_{i+1} - x_{i+1} y_i` and `2A` is the signed shoelace area:
+**Algorithm.** `builtin_region_centroid` tries three readers in turn. `geom_curved_centroid` (`geometry_curves.c`) answers `Disk` and `Annulus`: the center, or a closed formula for a sector. The polygon kernel `builtin_region_centroid_core` uses the shoelace sums: with `w_i = x_i y_(i+1) - x_(i+1) y_i` and `2A` the sum of the `w_i`, the centroid is `Sum (x_i + x_(i+1)) w_i/(6A)` and the same with `y`. `geom_region_extra` (`geometry_regions.c`) turns `Rectangle` and `Triangle` into polygons, adds several polygons weighted by area, subtracts holes, and handles exact coordinates that are not rational.
 
-- **exact path** — `geom_signed_area2_q` gives `2A`; if it is zero the polygon is degenerate
-  and `RegionCentroid` **declines** (a documented deviation from WL, which returns the
-  lower-dimensional measure centroid). Otherwise the two weighted sums are accumulated in GMP
-  `mpq_t`, divided by `6A` (built as `3 * 2A`), and each component is canonicalised with
-  `make_rational_mpz`, so `RegionCentroid[Polygon[{{0,0},{1,0},{0,1}}]]` is `{1/3, 1/3}`.
-- **machine path** — the same formula in `double`, declining when the `double` signed area is
-  exactly `0.0`.
+Rational coordinates are summed in exact arithmetic. Any machine number switches the whole sum to `double`.
 
-**Data structures.** A `GeomPoints` with parallel `mpq_t`/`double` coordinate arrays; a block
-of seven `mpq_t` temporaries (`a2`, `sx`, `sy`, `cr`, `t1`, `t2`, `six`) initialised once per
-call on the exact path. The result is a two-element `List` built by `geom_list2`.
+**Data structures.** `GeomPoints` holds the vertices as GMP rationals and as doubles. Repeated neighbouring vertices are removed first (`geom_dedup_consecutive`).
 
-**Complexity / limits.** `O(n)` in the vertex count, plus GMP cost on the exact path. Simple
-polygons only; `Protected`, not `Listable`. Declines on zero area, and (machine path) on a
-coordinate too large for a `double`. Gates use exact comparisons — the zero-area test compares
-to exactly `0.0`, no epsilon.
+**Complexity / limits.** Linear in the number of vertices. Fewer than three different vertices, or an area that is exactly zero, leave the call unevaluated. A polygon that crosses itself is summed with signed areas. `Protected`, not `Listable`.
 
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [Polygon](../../graphics/Polygon/)
 
 - Source: [`src/geometry.c`](https://github.com/stblake/mathilda/blob/main/src/geometry.c)
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)
@@ -77,12 +127,8 @@ to exactly `0.0`, no epsilon.
 
 ### Notes
 
-`RegionCentroid[Polygon[{{x1, y1}, …}]]` is the area centroid `{cx, cy}` of a simple 2D
-polygon, from the shoelace-weighted formula. Exact coordinates give an exact `{cx, cy}`; any
-`Real` coordinate gives a machine result (contagion).
+`RegionCentroid[region]` gives the mean position of the points of a plane region. Supported regions are `Polygon` (also several polygons, or an outer polygon with holes as `outer -> {hole1, ...}`), `Rectangle`, `Triangle`, `Disk` and `Annulus`, with their sectors.
 
-It requires a polygon of **nonzero area**. A degenerate (zero-area) polygon makes
-`RegionCentroid` **decline** and stay unevaluated — a deliberate deviation from the Wolfram
-Language, which returns the lower-dimensional measure centroid (e.g. a segment midpoint). It
-also declines on fewer than three distinct vertices. The zero-area gate is an exact comparison
-(no epsilon). `Protected`, not `Listable`.
+Exact coordinates give exact results, and one approximate coordinate makes the result approximate. A polygon with fewer than three different vertices, or with zero area, has no area centroid and stays unevaluated.
+
+See also: `Area`, `RegionMember`, `Mean`.

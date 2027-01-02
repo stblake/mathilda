@@ -356,6 +356,23 @@ static void test_internal_helper_attributes_docs(void) {
     }
 }
 
+/* Symbols that are not functions have help text too (src/info_symbols.c), and
+ * asking for it does not change them. */
+static void test_symbol_docstrings(void) {
+    const char* names[] = { "True", "False", "Null", "None", "All", "Automatic", "Infinity", "MachinePrecision",
+        "$Aborted", "$Failed", "Integers", "Rationals", "Reals", "Complexes", "Integer", "Pattern", "PatternTest",
+        "Condition", "Alternatives", "OptionsPattern", "Protected", "Listable", "NumericFunction", "Temporary",
+        "Method", "Assumptions", "TimeConstraint", "IgnoreCase", "Overlaps", "ChessboardDistance", "DiracDelta",
+        "PaddedForm", "DisplayForm", "Interpretation", "InterpretationBox", "RawBoxes", "TemplateBox", "Tooltip",
+        "TooltipBox", "ShortTimeFourierData" };
+    char buf[256];
+    for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+        snprintf(buf, sizeof buf, "StringStartsQ[Information[\"%s\", LongForm -> False], \"%s\"]", names[i], names[i]);
+        audit_chk("Information#symbols", buf, "True");
+    }
+    audit_chk("Information#symbols", "{True && False, Infinity, 2 /. _Integer -> Null}", "{False, Infinity, Null}");
+}
+
 int main(void) {
     audit_init();
     TEST(test_issue142_quick_and_long_help);
@@ -368,5 +385,6 @@ int main(void) {
     TEST(test_wave5_g4_expression);
     TEST(test_wave6_g1_expression);
     TEST(test_internal_helper_attributes_docs);
+    TEST(test_symbol_docstrings);
     return audit_finish("audit_expression_information");
 }

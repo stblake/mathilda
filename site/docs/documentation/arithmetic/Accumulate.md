@@ -94,7 +94,7 @@ all-exact list is accumulated exactly, as without the option.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Plus](../../arithmetic/Plus/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

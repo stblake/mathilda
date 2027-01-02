@@ -183,7 +183,7 @@ Out[14]= Indeterminate
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Total](../../arithmetic/Total/), [Times](../../arithmetic/Times/), [Sum](../../calculus/Sum/), [Power](../../arithmetic/Power/), [Exp](../../elementary-functions/Exp/), [Rational](../../arithmetic/Rational/)
+**See also:** [Flat](../../expression-information/Flat/), [Orderless](../../expression-information/Orderless/), [Listable](../../expression-information/Listable/), [Infinity](../../mathematical-constants/Infinity/), [Total](../../arithmetic/Total/), [Times](../../arithmetic/Times/), [Sum](../../calculus/Sum/), [Power](../../arithmetic/Power/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on arbitrary-precision integer addition.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), on normal forms for sums.

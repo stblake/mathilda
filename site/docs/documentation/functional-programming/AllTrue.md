@@ -94,7 +94,7 @@ call unevaluated, so partially-symbolic input flows through unchanged.
 
 ## References
 
-**See also:** [AnyTrue](../../functional-programming/AnyTrue/), [NoneTrue](../../functional-programming/NoneTrue/), [Level](../../structural-manipulation/Level/)
+**See also:** [AnyTrue](../../functional-programming/AnyTrue/), [NoneTrue](../../functional-programming/NoneTrue/), [Level](../../structural-manipulation/Level/), [True](../../control-flow/True/), [False](../../control-flow/False/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/functional-programming.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/functional-programming.md)

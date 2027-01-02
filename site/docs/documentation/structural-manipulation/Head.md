@@ -20,7 +20,7 @@ For atoms, Head returns Integer, Real, Rational, Complex, Symbol, or String (an 
 
 </details>
 
-## Examples (7)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -37,7 +37,7 @@ In[3]:= Head[a + b, f]
 Out[3]= f[Plus]
 ```
 
-### Applications (4)
+### Applications (8)
 
 The symbol applied as the head
 
@@ -67,9 +67,39 @@ In[7]:= Head[a + b, f]
 Out[7]= f[Plus]
 ```
 
+A head can itself be an expression
+
+```mathematica
+In[8]:= Head[f[x][y]]
+Out[8]= f[x]
+```
+
+Heads of the basic kinds of object
+
+```mathematica
+In[9]:= Map[Head, {1, 2.5, 3/4, 1 + I, "text", x, a -> b}]
+Out[9]= {Integer, Real, Rational, Complex, String, Symbol, Rule}
+```
+
+Quotients are products and differences are sums internally
+
+```mathematica
+In[10]:= {Head[a/b], Head[a - b]}
+Out[10]= {Times, Plus}
+```
+
+The pattern _h matches expressions with head h
+
+```mathematica
+In[11]:= Cases[{1, 2.5, x, "text", 3}, _Integer]
+Out[11]= {1, 3}
+```
+
 ## Implementation notes
 
-`builtin_head` (in `src/part.c`) returns the head of its argument via `expr_head` — `f` for `f[...]`, and the type symbol (`Integer`, `Symbol`, `List`, etc.) for atoms. The 2-arg form `Head[expr, h]` wraps the result as `h[Head[expr]]`, leaving the outer application for the evaluator to reduce.
+**Algorithm.** `builtin_head` calls `expr_head`, which returns the head of a compound expression (itself any expression, as `f[x]` is for `f[x][y]`) and a type symbol for an atom: `Integer` for integers of any size, `Real` for machine and arbitrary-precision numbers, `Rational`, `Complex`, `String`, `Symbol`, and `List` or `NDArray` for an array stored in a buffer, depending on how the array presents itself. `Head[expr, h]` wraps the answer as `h[Head[expr]]` and leaves the evaluator to apply `h`.
+
+**Complexity / limits.** Constant time; a packed array is not unpacked. The argument is evaluated first, so `Head[1 + 1]` is `Integer`; use `Head[Unevaluated[1 + 1]]` for the head before evaluation. Calls with no argument or more than two stay unevaluated. Attribute: `Protected`.
 
 - For functions, returns the symbol or expression acting as the head.
 - For atoms, returns the symbolic type name: `Integer`, `Real`, `Rational`, `Complex`, `Symbol`, or `String`.
@@ -81,7 +111,7 @@ Out[7]= f[Plus]
 
 ## References
 
-**See also:** [Real](../../other-advanced/Real/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Symbol](../../expression-information/Symbol/), [String](../../other-advanced/String/), [SparseArray](../../data-structures/SparseArray/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
+**See also:** [Integer](../../expression-information/Integer/), [Real](../../expression-information/Real/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [Symbol](../../expression-information/Symbol/), [String](../../string-operations/String/), [SparseArray](../../data-structures/SparseArray/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/part.c`](https://github.com/stblake/mathilda/blob/main/src/part.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

@@ -230,7 +230,7 @@ declines; `"NeighborsNumber"` on any non-k-NN method is refused, not ignored.
 
 ## References
 
-**See also:** [ClassifierFunction](../../other-advanced/ClassifierFunction/), [List](../../other-advanced/List/), [InputForm](../../expression-information/InputForm/), [Predict](../../machine-learning/Predict/), [FindClusters](../../lists-and-iteration/FindClusters/)
+**See also:** [ClassifierFunction](../../machine-learning/ClassifierFunction/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [InputForm](../../expression-information/InputForm/), [Predict](../../machine-learning/Predict/), [FindClusters](../../lists-and-iteration/FindClusters/)
 
 - L. Breiman, J. H. Friedman, R. A. Olshen and C. J. Stone, *Classification and Regression Trees* (Wadsworth, 1984).
 - L. Breiman, *Random Forests*, Machine Learning **45** (2001) 5-32.

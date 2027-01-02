@@ -189,7 +189,7 @@ file be parsed field by field. Pure ANSI C99. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Get](../../file-io/Get/), [Byte](../../other-advanced/Byte/), [Character](../../other-advanced/Character/), [Word](../../other-advanced/Word/), [Record](../../other-advanced/Record/), [String](../../other-advanced/String/), [Number](../../other-advanced/Number/)
+**See also:** [List](../../lists-and-iteration/List/), [Get](../../file-io/Get/), [Byte](../../file-io/Byte/), [Character](../../file-io/Character/), [Word](../../file-io/Word/), [Record](../../file-io/Record/), [String](../../string-operations/String/), [Number](../../file-io/Number/)
 
 - Source: [`src/io/readlist.c`](https://github.com/stblake/mathilda/blob/main/src/io/readlist.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

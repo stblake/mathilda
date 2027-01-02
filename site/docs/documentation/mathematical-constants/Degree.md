@@ -84,7 +84,7 @@ its digits are produced on demand by `N`.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Catalan](../../mathematical-constants/Catalan/), [GoldenRatio](../../mathematical-constants/GoldenRatio/)
+**See also:** [Protected](../../expression-information/Protected/), [True](../../control-flow/True/), [N](../../arithmetic/N/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Catalan](../../mathematical-constants/Catalan/), [GoldenRatio](../../mathematical-constants/GoldenRatio/)
 
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)
 - Specification: [`docs/spec/builtins/mathematical-constants.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/mathematical-constants.md)

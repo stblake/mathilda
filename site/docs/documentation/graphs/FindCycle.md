@@ -118,7 +118,7 @@ Out[13]= {{1 <-> 2, 2 <-> 3, 3 <-> 1}, {1 <-> 2, 2 <-> 3, 3 <-> 4, 4 <-> 1}}
 
 ## References
 
-**See also:** [TimeConstrained](../../time-and-date/TimeConstrained/), [FindPath](../../graphs/FindPath/), [FindEulerianCycle](../../graphs/FindEulerianCycle/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [All](../../expression-information/All/), [Protected](../../expression-information/Protected/), [TimeConstrained](../../time-and-date/TimeConstrained/), [FindPath](../../graphs/FindPath/), [FindEulerianCycle](../../graphs/FindEulerianCycle/)
 
 - Source: [`src/graph/gops_cycles.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_cycles.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

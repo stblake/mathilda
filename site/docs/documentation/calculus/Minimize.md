@@ -28,7 +28,7 @@ Minimize finds a GLOBAL minimum and returns {f\_min, {x -\> x\_min, ...}}.  Exac
 
 </details>
 
-## Examples (29)
+## Examples (33)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -88,111 +88,139 @@ Out[13]= {275, {x -> 25}}
 In[14]:= Minimize[x^2+Abs[x-2], x]
 Out[14]= {7/4, {x -> 1/2}}
 
-In[15]:= Minimize[{x+y, x^2+y^2==25}, {x,y}, Integers]
-Out[15]= {-7, {x -> -4, y -> -3}}
+In[15]:= Minimize[{Abs[x-1]+Abs[x-2]+Abs[x-6], -20<=x<=20}, x]
+Out[15]= {5, {x -> 2}}
 
-In[16]:= Minimize[{x^2+y^2, x+y>=3 && 0<=x<=5 && 0<=y<=5}, {x,y}, Integers]
-Out[16]= {5, {x -> 2, y -> 1}}
+In[16]:= Maximize[{Abs[x^2-4]+x, -3<=x<=3}, x]
+Out[16]= {8, {x -> 3}}
 
-In[17]:= Maximize[{60a+100b+120c, 10a+20b+30c<=50 && 0<=a<=1 && 0<=b<=1 && 0<=c<=1}, {a,b,c}, Integers]
-Out[17]= {220, {a -> 0, b -> 1, c -> 1}}
+In[17]:= Minimize[{Abs[x], x<=-2 || x>=1}, x]
+Out[17]= {1, {x -> 1}}
 
-In[18]:= Minimize[(x y - 3)^2 + 1, {x, y}]
-Out[18]= {1, {x -> -1, y -> -3}}
+In[18]:= Maximize[{Abs[x], x>=0}, x]
+Out[18]= {Infinity, {x -> Indeterminate}}
 
-In[19]:= Minimize[{(x^2+1)/(x+1), x > -1}, x]
-Out[19]= {-2 + 2 Sqrt[2], {x -> -1 + Sqrt[2]}}
+In[19]:= Minimize[{x+y, x^2+y^2==25}, {x,y}, Integers]
+Out[19]= {-7, {x -> -4, y -> -3}}
 ```
 
-### Applications (10)
+### Applications (14)
 
-A quartic with two wells: the global minimiser is the least real root of the cubic f' = 0, kept exact as a Root object
+The minimum value and a point where it is reached
 
 ```mathematica
-In[20]:= Minimize[x^4 - 3 x^2 + x, x]
-Out[20]= {Root[1 - 6 #1 + 4 #1^3 &, 1] - 3 Root[1 - 6 #1 + 4 #1^3 &, 1]^2 + Root[1 - 6 #1 + 4 #1^3 &, 1]^4, {x -> Root[1 - 6 #1 + 4 #1^3 &, 1]}}
+In[20]:= Minimize[x^2 - 4 x + 1, x]
+Out[20]= {-3, {x -> 2}}
 ```
 
-Numerically -3.51391 at x = -1.30084, the deeper well; FindMinimum started at x = 2 stops in the shallower well at -1.07023
+With a constraint
 
 ```mathematica
-In[21]:= N[Minimize[x^4 - 3 x^2 + x, x]]
-Out[21]= {-3.51391, {x -> -1.30084}}
+In[21]:= Minimize[{x^2 + y^2, x + 2 y == 5}, {x, y}]
+Out[21]= {5, {x -> 1, y -> 2}}
 ```
 
-Mixed equality and inequality constraints: AM-GM on the simplex
+Nearest point of a disk to the origin, in exact form
 
 ```mathematica
-In[22]:= Maximize[{x y z, x + y + z == 3 && x >= 0 && y >= 0 && z >= 0}, {x, y, z}]
-Out[22]= {1, {x -> 1, y -> 1, z -> 1}}
+In[22]:= Minimize[{x^2 + y^2, (x - 2)^2 + (y - 3)^2 <= 1}, {x, y}]
+Out[22]= {14 - 2 Sqrt[13], {x -> 2 - 2/Sqrt[13], y -> 3 - 3/Sqrt[13]}}
 ```
 
-Squared distance from the origin to a circle, (Sqrt[13] - 1)^2; the raw value is an unsimplified radical sum
+Over the integers
 
 ```mathematica
-In[23]:= Simplify[First[Minimize[{x^2 + y^2, (x - 2)^2 + (y - 3)^2 == 1}, {x, y}]]]
-Out[23]= 14 - 2 Sqrt[13]
+In[23]:= Minimize[{x + y, x^2 + y^2 == 25}, {x, y}, Integers]
+Out[23]= {-7, {x -> -4, y -> -3}}
 ```
 
-Rational objective: the denominator is proved positive on the region, giving 2 Sqrt[5] - 4 at x = Sqrt[5] - 2
+The global minimum of a curve with two wells
 
 ```mathematica
-In[24]:= Minimize[{(x^2 + 1)/(x + 2), x >= 0}, x]
-Out[24]= {-4 + 2 Sqrt[5], {x -> -2 + Sqrt[5]}}
+In[24]:= N[Minimize[x^4 - 3 x^2 + x, x]]
+Out[24]= {-3.51391, {x -> -1.30084}}
 ```
 
-Piecewise-linear objective minimised exactly over its sign cells; every x in [25, 36] is optimal
+A sum of distances is smallest at the median
 
 ```mathematica
-In[25]:= Minimize[Sum[Abs[x - i^2], {i, 1, 10}], x]
-Out[25]= {275, {x -> 25}}
+In[25]:= Minimize[Abs[x - 1] + Abs[x - 4] + Abs[x - 6], x]
+Out[25]= {5, {x -> 4}}
 ```
 
-The Integers domain: lattice points on a circle, found with Solve over the integers
+A rational function
 
 ```mathematica
-In[26]:= Minimize[{x + y, x^2 + y^2 == 25}, {x, y}, Integers]
-Out[26]= {-7, {x -> -4, y -> -3}}
+In[26]:= Minimize[{(x^2 + 1)/(x + 2), x >= 0}, x]
+Out[26]= {-4 + 2 Sqrt[5], {x -> -2 + Sqrt[5]}}
 ```
 
-Unbounded below: proved with quantifier elimination, returns -Infinity and emits Minimize::natt
+A transcendental function of one variable
 
 ```mathematica
-In[27]:= Minimize[{x + y, x <= y^2}, {x, y}]
-Out[27]= {-Infinity, {x -> Indeterminate, y -> Indeterminate}}
+In[27]:= Minimize[Exp[x] + Exp[-x], x]
+Out[27]= {2, {x -> 0}}
 ```
 
-An empty region: Infinity with Indeterminate rules and Minimize::infeas
+Unbounded below: a message and -Infinity
 
 ```mathematica
-In[28]:= Minimize[{x + y, x^2 < -1}, {x, y}]
-Out[28]= {Infinity, {x -> Indeterminate, y -> Indeterminate}}
+In[28]:= Minimize[x^3, x]
+Out[28]= {-Infinity, {x -> Indeterminate}}
 ```
 
-Transcendental objectives are not handled yet, so the call stays unevaluated
+No point satisfies the constraint
 
 ```mathematica
-In[29]:= Minimize[Exp[x] - x, x]
-Out[29]= {1, {x -> 0}}
+In[29]:= Minimize[{x, x^2 + 1 <= 0}, x]
+Out[29]= {Infinity, {x -> Indeterminate}}
+```
+
+The lower bound 0 is not reached: the input is returned
+
+```mathematica
+In[30]:= Minimize[{x, x > 0}, x]
+Out[30]= Minimize[{x, x > 0}, x]
+```
+
+Inexact numbers: the answer comes from NMinimize
+
+```mathematica
+In[31]:= Minimize[2.5 x^2 - 3 x, x]
+Out[31]= {-0.9, {x -> 0.6}}
+```
+
+Give up after 5 seconds
+
+```mathematica
+In[32]:= Minimize[x^2 + y^2 + x y - 3 x, {x, y}, TimeConstraint -> 5]
+Out[32]= {-3, {x -> 2, y -> -1}}
+```
+
+Put the point back into the function
+
+```mathematica
+In[33]:= x^2 + y^2 /. Last[Minimize[{x^2 + y^2, x + 2 y == 5}, {x, y}]]
+Out[33]= 5
 ```
 
 ## Implementation notes
 
-**Algorithm.** `builtin_minimize` and `builtin_maximize` both enter `mz_run` (Maximize minimises `-f` and negates the value with `mz_negate_value`). `mz_run` splits `{f, cons...}` from a bare objective, reads the variable list (bare symbols only) and the domain (`Reals` by default, `Integers`, or `Complexes`, which stays unevaluated for exact input), and rewrites an `Element[{vars}, Integers]` covering every variable into the Integers domain (`mz_strip_domain_element`). Inexact input goes to `NMinimize`/`NMaximize` (`mz_numeric_fallback`), and this is the only path that may return an approximate answer. For exact input over the Reals the order is: (1) radicals and fractional powers are made polynomial by `mz_rad_walk`, which adds a real `u` with `u^q == g && u >= 0` for each `g^(p/q)`; (2) a rational objective `p/q` becomes `Minimize[w, cons && p - w q == 0]` once `q` has a strict sign on the closure (`mz_rational_solve`); (3) without constraints, `mz_unconstrained_min` runs: a univariate `Abs`-piecewise objective is minimised over its sign cells (`mz_univar_piecewise`); a univariate polynomial is decided by degree parity and the sign of the leading coefficient (`mz_univar_poly`, which reports `-Infinity` and `::natt` for an odd degree or a negative leading coefficient); a sum whose terms share no variables is split into blocks with union–find (`mz_separable_min`); then come isolated critical points (`mz_exact_poly`) and finally a flat valley, whose infimum is read off `Reduce[ForAll[vars, f >= b], {b}, Reals]` (`mz_qe_infimum`) and whose minimiser comes from `FindInstance` or a univariate slice; (4) with constraints, the steps are `mz_eliminate_solve` (substitute out any `v == h(others)`), then `mz_exact_poly`, then `mz_qe_infimum` over the region, all three sharing one deadline. `mz_exact_poly` solves the KKT system `∇f − Σ λ_c ∇z_c = 0, z_c = 0` with `Solve[..., Reals]` for every subset of active inequalities (at most `MZ_MAX_INEQ` = 6 inequalities, so at most 64 subsystems). It drops candidates outside the closure and picks the least one by exact comparison. If the closure is provably compact (`mz_bounded_region_cons`: `Resolve[Exists[vars, CL && Σx² > 2^20], Reals] === False`) and the Fritz–John singular points are added (`mz_add_singular_candidates`), the extreme-value theorem decides the minimum. Otherwise the Reduce certificate `closure ⇒ f ≥ f*` must be proved (`mz_prove_lower_bound`; radicals in `f*` are cleared to new variables with their defining relations). Finally the point must satisfy the original strict constraints. An empty region (`Reduce[cons] === False`) gives `{Infinity, {x -> Indeterminate, ...}}` and `::infeas`. For the Integers domain, `mz_integer_opt` tries `Solve[cons, vars, Integers]` (`mz_integer_solve`), then a coercive parametric Diophantine family (`mz_integer_parametric`), then an exact enumeration of a box bounded by the continuous relaxation (`mz_integer_box`).
+**Algorithm.** `mz_run` splits the function from the constraints and reads variables, domain and time limit. Inexact input goes to `NMinimize` (`mz_numeric_fallback`). Over the reals, `mz_rad_walk` replaces radicals by new variables and `mz_rational_solve` turns a quotient into a polynomial problem. Without constraints `mz_unconstrained_min` tries one-variable pieces (`mz_univar_piecewise`), one-variable polynomials (`mz_univar_poly`), separable sums (`mz_separable_min`), isolated critical points (`mz_exact_poly`) and quantifier elimination (`mz_qe_infimum`). With constraints it eliminates variables fixed by equations, then solves the Karush-Kuhn-Tucker system for each set of active inequalities. The best candidate must be a proved lower bound, by `Reduce` or because the region is compact. `mz_integer_opt` handles the integers.
 
-**Data structures.** Problems are `Expr` trees: a `vars` array of symbols, equality zero-expressions `EQ[]`, and inequalities `MzIneq{z, strict}` meaning `z <= 0` or `z < 0`. Gradient and Jacobian rows are `Expr**` arrays built with `D`. Candidate points are `Expr***` rows of exact values (Integer, Rational, radical, or `Root`) parsed from `Solve` output by `mz_parse_points`, which rejects any parametric or unclean solution set. Lagrange multipliers and auxiliary radical variables are fresh `Minimize$k` symbols that are removed from the reported rules (`mz_strip_aux_rules`). Candidates are ordered by the FLINT qqbar sign oracle `rru_sign_compare` / `rru_sign_of` (`src/solve/reduce_real_util.c`). When that oracle returns "undecided" (`-2`), the call stops and the expression is left unevaluated. The result is `{f_opt, {x -> x_opt, ...}}`.
+**Data structures.** Candidate points are rows of exact numbers from `Solve`. They are ordered by an exact sign test for algebraic numbers, `rru_sign_compare`. If it cannot decide, the call returns unevaluated.
 
-**Complexity / limits.** The cost is dominated by `Solve[..., Reals]` on the KKT systems (Gröbner/zero-dimensional) and by the CAD inside the `Reduce`/`Resolve` certificates. CAD is doubly exponential in the number of variables, so certificates and flat-valley quantifier elimination are reliable only for about two or three variables and modest degree. The active-set enumeration is `2^nin` and is capped at six inequalities. The integer box is capped at 2·10⁶ points. Every internal probe runs inside `TimeConstrained` with the time left of a per-call budget (`TimeConstraint -> t`, default 30 s, `Infinity` for no limit). The budget is measured with C `clock()`, which is CPU time. A problem that cannot be decided exactly, or that runs out of time, returns unevaluated. Results are never guessed. These cases decline: transcendental objectives, minima approached but not attained on a strict boundary, parametric (`Piecewise`) answers, mixed integer/continuous problems, vector objectives and indexed variables. The minimum value is returned exactly as the objective evaluates at the optimal point, so it can be an unreduced radical or `Root` expression; apply `Simplify` or `RootReduce` to get a canonical form. Minimize is symbolic, so it has no packed-array, NDArray or `Compile[]` surface. Numeric workloads should use `NMinimize`.
+**Complexity / limits.** Cylindrical decomposition is doubly exponential in the number of variables, so two or three variables of moderate degree are practical. At most 6 inequalities and 2 million integer points are examined. The attribute is `Protected`.
 
 **Attributes:** `Protected`.
 
 ## References
 
-**See also:** [Maximize](../../calculus/Maximize/), [ArgMin](../../other-advanced/ArgMin/), [ArgMax](../../other-advanced/ArgMax/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/), [Cos](../../elementary-functions/Cos/)
+**See also:** [Maximize](../../calculus/Maximize/), [ArgMin](../../calculus/ArgMin/), [ArgMax](../../calculus/ArgMax/), [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [Exp](../../elementary-functions/Exp/), [Sin](../../elementary-functions/Sin/)
 
-- H. W. Kuhn and A. W. Tucker, *Nonlinear programming*, Proc. Second Berkeley Symp. on Mathematical Statistics and Probability (1951) 481–492 — the KKT stationarity system enumerated per active set.
-- F. John, *Extremum problems with inequalities as subsidiary conditions*, in Studies and Essays Presented to R. Courant (Interscience, 1948) 187–204 — the singular (rank-deficient) candidates that complete the compact-region search.
-- G. E. Collins, *Quantifier elimination for real closed fields by cylindrical algebraic decomposition*, LNCS 33 (1975) 134–183 — the CAD behind the Reduce/Resolve certificates.
+- H. W. Kuhn, A. W. Tucker, Nonlinear programming, Proc. Second Berkeley Symp. on Mathematical Statistics and Probability (1951) 481-492.
+- F. John, Extremum problems with inequalities as subsidiary conditions, in Studies and Essays Presented to R. Courant (Interscience, 1948) 187-204.
+- G. E. Collins, Quantifier elimination for real closed fields by cylindrical algebraic decomposition, LNCS 33 (1975) 134-183.
 - Source: [`src/calculus/minimize.c`](https://github.com/stblake/mathilda/blob/main/src/calculus/minimize.c)
 - Specification: [`docs/spec/builtins/calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/calculus.md)
 - Tests: [`tests/test_audit_calculus.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_calculus.c)
@@ -202,14 +230,32 @@ Out[29]= {1, {x -> 0}}
 
 ## Notes & additional examples
 
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Method` | `Automatic` | Used only for inexact input, where it goes to `NMinimize`: `"NelderMead"`, `"DifferentialEvolution"`, `"SimulatedAnnealing"`, `"RandomSearch"` and so on. Exact input ignores it: the method follows from the form of the problem. |
+| `TimeConstraint` | `30` | CPU seconds for the whole call. When they are used up the input is returned. `Infinity` removes the limit. |
+| `WorkingPrecision` | `MachinePrecision` | Used only for inexact input, where it goes to `NMinimize`. |
+
+How an exact problem is solved:
+
+| Problem | Method |
+|---|---|
+| Polynomial in one variable | The sign of the leading term, and the real roots of the derivative. |
+| `Abs`, `Max`, `Min`, `Piecewise` in one variable | Each piece is solved on its own interval. |
+| Sine, cosine, exponential and similar, one variable | The real zeros of the derivative, and the limits at infinity. |
+| Sum of parts with no common variable | Each part on its own. |
+| Polynomial in several variables | The points where the gradient vanishes, and a proof with `Reduce` that the least value found is a lower bound. |
+| Polynomial constraints | The Karush-Kuhn-Tucker equations for every choice of active inequalities, at most 6 of them. |
+| Radicals or a quotient | New variables turn the problem into a polynomial one. |
+| `Integers` | `Solve` over the integers, or a search of a bounded box. |
+
 ### Notes
 
-- `Minimize[f, x]`, `Minimize[f, {x, y, ...}]`, `Minimize[{f, cons}, vars]` and `Minimize[..., dom]` return `{f_opt, {x -> x_opt, ...}}` with **exact** values (Integer, Rational, radical, or `Root`). Each result is checked with exact oracles: `Solve` over the Reals, exact algebraic sign comparison, and `Reduce`/`Resolve` certificates. If any oracle cannot decide, the call is left unevaluated. Minimize does not guess.
-- The minimum value is the objective evaluated at the minimiser. It can come back unreduced (for example a polynomial in a `Root`, or a sum of squared radicals), so wrap it in `Simplify` or `RootReduce` for a canonical form.
-- **Inexact input** (`Minimize[2.5 x^2 - 3 x, x]`) is passed straight to `NMinimize`. `NMinimize` is a stochastic global search over machine numbers that always returns *some* point. Minimize either proves its answer or declines. For example, `NMinimize[{x + y, x <= y^2}, {x, y}]` returns a large finite negative number, while Minimize proves the problem is unbounded below (`-Infinity`).
-- Special returns: unbounded gives `{-Infinity, {x -> Indeterminate, ...}}` with `Minimize::natt`; infeasible gives `{Infinity, {x -> Indeterminate, ...}}` with `Minimize::infeas`. Both messages go through the message funnel, so `Quiet` and `Check` see them. An infimum that is approached but not attained (for example `Minimize[{x, x > 0}, x]`) currently declines.
-- Domains: `Reals` (the default) and `Integers`. The Integers domain can also be written as `Element[{vars}, Integers]` among the constraints, but it must cover every variable; mixed integer/continuous problems decline. `Complexes` with exact input stays unevaluated.
-- Options: `TimeConstraint -> t` (seconds of CPU time, default 30; `Infinity` for no limit) bounds all internal `Solve`/`Reduce` probes together.
-- Attributes: `{Protected}`. Minimize is not `HoldAll`, as in Mathematica, so a variable that has a value is substituted before Minimize sees it.
-- Scaling: the CAD certificates are doubly exponential in the number of variables, and at most six inequality constraints are allowed. Problems in a few variables with moderate degree are the practical range.
-- See also: `Maximize`, `NMinimize`, `FindMinimum`, `Reduce`, `Solve`, `FindInstance`.
+- The result is `{fmin, {x -> x0, ...}}`. Constraints can be joined with `&&` or listed after the function.
+- An answer is given only when it is proved to be the global minimum. Otherwise the input is returned unevaluated.
+- If several points reach the minimum, one of them is returned.
+- An unbounded problem gives `-Infinity` with `Minimize::natt`. One without feasible points gives `Infinity` with `Minimize::infeas`. In both cases the variables are `Indeterminate`.
+- The domain is `Reals` (default) or `Integers`. A mixture of integer and real variables is not supported. Neither are symbolic parameters.
+- See also `Maximize`, `MinValue`, `ArgMin`, `NMinimize`, `FindMinimum`, `Reduce`.

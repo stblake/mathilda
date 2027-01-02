@@ -142,6 +142,8 @@ while the buffer path still serves the REPL.
 
 ## References
 
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
+
 - DLMF §13 — confluent hypergeometric functions (Kummer's 1F1); 13.7.2 for the large-|z| expansion.
 - M. Abramowitz and I. A. Stegun, Handbook of Mathematical Functions (1964), 13.1.27 — Kummer's transformation.
 - T. J. Dekker, A floating-point technique for extending the available precision, Numer. Math. 18 (1971) 224-242.

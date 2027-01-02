@@ -119,7 +119,7 @@ Out[12]= (-1 + x)/(1 + x)
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [Factor](../../algebra/Factor/)
+**See also:** [I](../../mathematical-constants/I/), [Factor](../../algebra/Factor/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - D. Y. Y. Yun, "On square-free decomposition algorithms", SYMSAC 1976.
 - K. O. Geddes, S. R. Czapor, G. Labahn, *Algorithms for Computer Algebra* (Kluwer, 1992).

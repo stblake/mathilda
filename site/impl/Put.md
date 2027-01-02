@@ -1,4 +1,18 @@
 ---
 source: src/readwrite.c
 ---
-`builtin_put` (and `builtin_putappend`) share `put_common`, which treats the **last** argument as the filename and writes every preceding expression to it, one per line. `Put` opens the file in `"w"` mode (truncating); each `expr_i` is serialized with `expr_to_string` (the standard printer) followed by `\n`. The single-argument form `Put["file"]` runs the loop zero times, leaving an empty file. Open failure prints `Put::noopen` and returns `$Failed`; success returns the symbol `Null`. The output is intended to be re-readable with `Get`. `ATTR_PROTECTED`. The infix `expr >> "file"` lowers to `Put[expr, "file"]`.
+**Algorithm.** `builtin_put` and `builtin_putappend` share `put_common`; they differ in the mode
+given to `fopen`, `"w"` or `"a"`. The last argument is the destination, a string or
+`File["name"]`. Every argument before it is wrapped in `InputForm`, printed with
+`expr_to_string`, and written with a newline. With no other argument the loop does nothing and an
+empty file is left. The parser turns `expr >> file` into the same call.
+
+When the destination is an `OutputStream`, `stream_by_handle` finds the open file. The text is
+written there and flushed, and the stream stays open. In that case `Put` and `PutAppend` do
+the same.
+
+**Data structures.** One string for each expression, freed after it is written.
+
+**Complexity / limits.** Linear in the size of the output. The result is `Null`. A file that cannot
+be opened gives `Put::noopen`, a closed stream `Put::openx`, both with the value `$Failed`. The
+file is written in place, so an interruption can leave part of it. `Protected`.

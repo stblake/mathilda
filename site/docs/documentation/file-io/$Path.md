@@ -5,26 +5,23 @@
 
 ## Description
 
-$Path is the list of directories (strings) that Get and Needs search, in order, for a relative file name or a package context. Default {"."}; extend it with AppendTo\[$Path, "dir"\].
+$Path is the list of directories (strings) that Get and Needs search, in order, for a relative file name or a package context. Default {".", $UserBaseDirectory, $BaseDirectory}, each base directory followed by its Applications folder; extend it with AppendTo\[$Path, "dir"\].
 
-## Examples (12)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (4)
+### Basic examples (3)
 
 ```mathematica
-In[1]:= $Path
-Out[1]= {"."}
+In[1]:= f = FileNameJoin[{$TemporaryDirectory, "mthdoc_spec_path.m"}]; WriteString[f, "Range[4]^2"]; Close[f]; Block[{$Path = {$TemporaryDirectory}}, Get["mthdoc_spec_path.m"]]
+Out[1]= {1, 4, 9, 16}
 
-In[2]:= f = FileNameJoin[{$TemporaryDirectory, "mthdoc_spec_path.m"}]; WriteString[f, "Range[4]^2"]; Close[f]; Block[{$Path = {$TemporaryDirectory}}, Get["mthdoc_spec_path.m"]]
-Out[2]= {1, 4, 9, 16}
+In[2]:= DeleteFile[f]; {First[$Path], FileExistsQ[f]}
+Out[2]= {".", False}
 
-In[3]:= DeleteFile[f]; {$Path, FileExistsQ[f]}
-Out[3]= {{"."}, False}
-
-In[4]:= Attributes[$Path]
-Out[4]= {}
+In[3]:= Attributes[$Path]
+Out[3]= {}
 ```
 
 ### Applications (8)
@@ -32,54 +29,54 @@ Out[4]= {}
 The default search path is just the working directory
 
 ```mathematica
-In[5]:= $Path
-Out[5]= {"."}
+In[4]:= $Path
+Out[4]= {".", "/Users/user/Library/Mathilda", "/Users/user/Library/Mathilda/Applications", "/Library/Mathilda", "/Library/Mathilda/Applications"}
 ```
 
 A file outside the working directory
 
 ```mathematica
-In[6]:= f = FileNameJoin[{$TemporaryDirectory, "mthdoc_path_b5.m"}]; WriteString[f, "Range[4]^2"]; Close[f];
+In[5]:= f = FileNameJoin[{$TemporaryDirectory, "mthdoc_path_b5.m"}]; WriteString[f, "Range[4]^2"]; Close[f];
 ```
 
 A bare name is not found with the default path
 
 ```mathematica
-In[7]:= Quiet[Get["mthdoc_path_b5.m"]]
-Out[7]= $Failed
+In[6]:= Quiet[Get["mthdoc_path_b5.m"]]
+Out[6]= $Failed
 ```
 
 Adding the temporary directory lets Get find it
 
 ```mathematica
-In[8]:= Block[{$Path = Append[$Path, $TemporaryDirectory]}, Get["mthdoc_path_b5.m"]]
-Out[8]= {1, 4, 9, 16}
+In[7]:= Block[{$Path = Append[$Path, $TemporaryDirectory]}, Get["mthdoc_path_b5.m"]]
+Out[7]= {1, 4, 9, 16}
 ```
 
 A one-line package file
 
 ```mathematica
-In[9]:= g = FileNameJoin[{$TemporaryDirectory, "MthDocPkgB5.m"}]; WriteString[g, "BeginPackage[\"MthDocPkgB5`\"]; mthDocB5Val = 99; EndPackage[];"]; Close[g];
+In[8]:= g = FileNameJoin[{$TemporaryDirectory, "MthDocPkgB5.m"}]; WriteString[g, "BeginPackage[\"MthDocPkgB5`\"]; mthDocB5Val = 99; EndPackage[];"]; Close[g];
 ```
 
 A context name maps to Name.m along the path
 
 ```mathematica
-In[10]:= Block[{$Path = {$TemporaryDirectory}}, Get["MthDocPkgB5`"]]; MthDocPkgB5`mthDocB5Val
-Out[10]= 99
+In[9]:= Block[{$Path = {$TemporaryDirectory}}, Get["MthDocPkgB5`"]]; MthDocPkgB5`mthDocB5Val
+Out[9]= 99
 ```
 
 Block restored the default
 
 ```mathematica
-In[11]:= $Path
-Out[11]= {"."}
+In[10]:= $Path
+Out[10]= {".", "/Users/user/Library/Mathilda", "/Users/user/Library/Mathilda/Applications", "/Library/Mathilda", "/Library/Mathilda/Applications"}
 ```
 
 Clean up
 
 ```mathematica
-In[12]:= DeleteFile[{f, g}]
+In[11]:= DeleteFile[{f, g}]
 ```
 
 ## Implementation notes
@@ -94,7 +91,7 @@ In[12]:= DeleteFile[{f, g}]
 
 ## References
 
-**See also:** [Get](../../file-io/Get/), [Needs](../../expression-information/Needs/), [List](../../other-advanced/List/), [Block](../../scoping-constructs/Block/)
+**See also:** [Get](../../file-io/Get/), [Needs](../../expression-information/Needs/), [$UserBaseDirectory](../../file-io/$UserBaseDirectory/), [$BaseDirectory](../../file-io/$BaseDirectory/), [List](../../lists-and-iteration/List/), [Block](../../scoping-constructs/Block/)
 
 - Source: [`src/readwrite.c`](https://github.com/stblake/mathilda/blob/main/src/readwrite.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

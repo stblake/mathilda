@@ -314,6 +314,25 @@ static bool sx_numeric(Expr* e) {
     return ok;
 }
 
+/* +1 for Infinity, -1 for -Infinity (Times[-1, Infinity]), 0 otherwise. */
+static int sx_infinity(const Expr* e) {
+    if (e->type == EXPR_SYMBOL) return e->data.symbol.name == SYM_Infinity;
+    if (e->type == EXPR_FUNCTION && e->data.function.head->type == EXPR_SYMBOL &&
+        e->data.function.head->data.symbol.name == SYM_Times && e->data.function.arg_count == 2) {
+        const Expr *c = e->data.function.args[0], *v = e->data.function.args[1];
+        if (c->type == EXPR_INTEGER && c->data.integer == -1 &&
+            v->type == EXPR_SYMBOL && v->data.symbol.name == SYM_Infinity) return -1;
+    }
+    return 0;
+}
+
+/* A machine number outside the open upper half-plane, where the modular
+ * functions are not defined. */
+static bool sx_not_upper(const Expr* t) {
+    double re, im; bool cplx;
+    return sx_machine(t, &re, &im, &cplx) && !(im > 0.0);
+}
+
 static Expr* sx_complex(double re, double im) {
     Expr* c = expr_new_function(expr_new_symbol(SYM_Complex),
                                 (Expr*[]){ expr_new_real(re), expr_new_real(im) }, 2);
@@ -396,8 +415,9 @@ Expr* builtin_gudermannian(Expr* res) {
     static const SxUnary d = { sfx_gudermannian_r, NULL, "Function[{x}, 2 ArcTan[Tanh[x/2]]]", NO_ARCTAN };
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count == 1) {
         Expr* x = res->data.function.args[0];
-        if (x->type == EXPR_SYMBOL && x->data.symbol.name == SYM_Infinity) {
-            Expr* h = parse_expression("Pi/2");
+        int s = sx_infinity(x);
+        if (s) {
+            Expr* h = parse_expression(s > 0 ? "Pi/2" : "-Pi/2");
             Expr* r = evaluate(h);
             expr_free(h);
             return r;
@@ -413,7 +433,7 @@ Expr* builtin_dawsonf(Expr* res) {
     static const SxUnary d = { sfx_dawson_r, sfx_dawson_c, "Function[{x}, Sqrt[Pi]/2 Exp[-x^2] Erfi[x]]", NO_ERFI };
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count == 1) {
         Expr* x = res->data.function.args[0];
-        if (x->type == EXPR_SYMBOL && x->data.symbol.name == SYM_Infinity) return expr_new_integer(0);
+        if (sx_infinity(x)) return expr_new_integer(0);
     }
     return sx_unary(res, &d);
 }
@@ -433,6 +453,8 @@ Expr* builtin_inverseellipticnomeq(Expr* res) {
     if (res->type == EXPR_FUNCTION && res->data.function.arg_count == 1) {
         Expr* q = res->data.function.args[0];
         if (q->type == EXPR_INTEGER && q->data.integer == 0) return expr_new_integer(0);
+        double re, im; bool cplx;                /* defined inside the unit disk */
+        if (sx_machine(q, &re, &im, &cplx) && !(hypot(re, im) < 1.0)) return NULL;
     }
     return sx_unary(res, &d);
 }
@@ -453,6 +475,7 @@ Expr* builtin_kleininvariantj(Expr* res) {
         Expr* t = res->data.function.args[0];
         if (sx_is_I(t)) return expr_new_integer(1);
         if (!sx_inexact(t)) return NULL;       /* other exact points stay symbolic */
+        if (sx_not_upper(t)) return NULL;
     }
     return sx_unary(res, &d);
 }
@@ -465,6 +488,7 @@ Expr* builtin_dedekindeta(Expr* res) {
         if (sx_is_I(t))
             return sx_template("Function[{t}, Gamma[1/4]/(2 Pi^(3/4))]", &t, 1);
         if (!sx_inexact(t)) return NULL;
+        if (sx_not_upper(t)) return NULL;
     }
     return sx_unary(res, &d);
 }
@@ -508,6 +532,26 @@ Expr* builtin_clebschgordan(Expr* res) {
  * s = -1 for m > 0 (the Condon-Shortley phase), 1 for m <= 0.  The result is
  * an explicit trigonometric expression, so array angles thread through the
  * elementary heads' own buffer kernels. */
+/* The theta factor Y_l^m(t, 0) at a machine real t, by the three-term recurrence
+ * in the degree of the fully normalised associated Legendre functions. It is
+ * stable; summing the coefficients of LegendreP[l, x] is not (they grow like
+ * 2.4^l and cancel: 4 digits were left at l = 40, none at 60). */
+static double sphharm_theta(int64_t l, int64_t m, double t) {
+    int64_t k = m < 0 ? -m : m;
+    double x = cos(t), s = sin(t);
+    double p = 0.28209479177387814347;                     /* 1/Sqrt[4 Pi] */
+    for (int64_t i = 1; i <= k; i++) p *= sqrt((2.0 * i + 1.0) / (2.0 * i)) * s;
+    if (m > 0 && (k & 1)) p = -p;                          /* Condon-Shortley */
+    double prev = 0.0, kk = (double)k * (double)k;
+    for (int64_t n = k + 1; n <= l; n++) {
+        double nn = (double)n * (double)n, q = (double)(n - 1) * (double)(n - 1);
+        double c = n - 1 > k ? sqrt((q - kk) / (4.0 * q - 1.0)) : 0.0;
+        double next = sqrt((4.0 * nn - 1.0) / (nn - kk)) * (x * p - c * prev);
+        prev = p; p = next;
+    }
+    return p;
+}
+
 Expr* builtin_sphericalharmonicy(Expr* res) {
     if (res->type != EXPR_FUNCTION || res->data.function.arg_count != 4) return NULL;
     Expr** A = res->data.function.args;
@@ -517,6 +561,19 @@ Expr* builtin_sphericalharmonicy(Expr* res) {
         if (l >= 0 && (m > l || m < -l)) return expr_new_integer(0);
         return NULL;
     }
+    if (A[2]->type == EXPR_REAL && isfinite(A[2]->data.real)) {
+        Expr* a[3] = { expr_new_real(sphharm_theta(l, m, A[2]->data.real)), A[1], A[3] };
+        Expr* r = sx_template("Function[{c, m, p}, c E^(I m p)]", a, 3);
+        expr_free(a[0]);
+        return r;
+    }
+#ifdef USE_MPFR
+    /* Other inexact angles: the same cancellation, so work from the exact value
+     * of the angle and let N carry the guard digits. */
+    if (sx_inexact(A[2]) && sx_numeric(A[2]))
+        return sx_template("Function[{l, m, t, p}, N[SphericalHarmonicY[l, m, SetPrecision[t, Infinity], 0],"
+                           " Precision[t]] E^(I m p)]", A, 4);
+#endif
     return sx_template(
         "Function[{l, m, t, p}, Module[{k = Abs[m], x},"
         " Sqrt[(2 l + 1)/(4 Pi) (l - k)!/(l + k)!] If[m > 0, (-1)^k, 1] Sin[t]^k *"

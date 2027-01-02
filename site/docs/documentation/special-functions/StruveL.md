@@ -7,12 +7,12 @@
 
 **`StruveL[nu, z]`**
 
-**`StruveL[nu, 0] = 0 for nu > -1. A half-odd-integer order reduces to`**
+**`StruveL[nu, 0] = 0 for nu > -1 and nu = -3/2, -5/2, ...; 2/Pi at nu = -1;`**
 
 <details>
 <summary>Notes</summary>
 
-The modified Struve function L\_nu(z), the particular solution of z^2 y'' + z y' - (z^2 + nu^2) y = 4 (z/2)^(nu+1)/(Sqrt\[Pi\] Gamma\[nu+1/2\]); L\_nu(z) = (z/2)^(nu+1) Sum\_k (z/2)^(2k)/(Gamma\[k+3/2\] Gamma\[k+nu+3/2\]). Sinh, Cosh and powers; a negative integer order -n to StruveL\[n, z\] plus a Laurent polynomial (StruveL\[-1, z\] = 2/Pi + StruveL\[1, z\]). Machine, arbitrary-precision and complex arguments; fast paths over packed arrays and in Compile\[\]. D\[StruveL\[nu, z\], z\] = ((z/2)^nu/(Sqrt\[Pi\] Gamma\[nu+3/2\]) + StruveL\[nu-1, z\] + StruveL\[nu+1, z\])/2.
+The modified Struve function L\_nu(z), the particular solution of z^2 y'' + z y' - (z^2 + nu^2) y = 4 (z/2)^(nu+1)/(Sqrt\[Pi\] Gamma\[nu+1/2\]); L\_nu(z) = (z/2)^(nu+1) Sum\_k (z/2)^(2k)/(Gamma\[k+3/2\] Gamma\[k+nu+3/2\]). ComplexInfinity for other nu \< -1. A half-odd-integer order reduces to Sinh, Cosh and powers; a negative integer order -n to StruveL\[n, z\] plus a Laurent polynomial (StruveL\[-1, z\] = 2/Pi + StruveL\[1, z\]). Machine, arbitrary-precision and complex arguments; a double kernel for real and complex z, over packed arrays and in Compile\[\]. D\[StruveL\[nu, z\], z\] = ((z/2)^nu/(Sqrt\[Pi\] Gamma\[nu+3/2\]) + StruveL\[nu-1, z\] + StruveL\[nu+1, z\])/2.
 
 </details>
 
@@ -126,7 +126,9 @@ Attributes: Listable, NumericFunction, Protected.
 
 **Complexity / limits.** A closed form with `O(n)` terms for a half-odd order `n + 1/2`. The arb 1F2 cost grows with `|z|` and with precision.
 
-- Exact value: `StruveL[nu, 0] = 0` for a real ν > −1 (a symbolic ν stays).
+- Exact value: `StruveL[nu, 0] = 0` for a real ν > −1 and ν = −3/2, −5/2, …;
+  `2/Pi` at ν = −1; `ComplexInfinity` for every other real ν < −1 (a symbolic ν
+  stays).
 - **Negative integer order**: as for StruveH, without the signs,
   `L_{−n}(z) = L_n(z) + Σ_{k=0}^{n−1} (z/2)^(2k−n+1)/(Γ(k+3/2) Γ(k−n+3/2))`:
   `StruveL[-1, x] = 2/Pi + StruveL[1, x]`, and
@@ -144,19 +146,23 @@ Attributes: Listable, NumericFunction, Protected.
   auto-compiled `Table`/`Sum`). For ν > −3/2 every series term has one sign, so
   the convergent series is cancellation-free at every real z (measured
   ≤ 1.2e-15 relative against 40-digit arb over ν ∈ [−2.3, 6], z ∈ (0, 100]);
-  for z > 30 it switches to `I_{−ν}(z)` plus the DLMF 11.6.2 asymptotic. It
-  declines where the value is complex (z < 0 with a non-integer ν) or the
-  series cancels (ν < −3/2), and the arb kernel answers at 53 bits
-  (`StruveL[0.5, -2.] = 0. − 1.5584 I`).
+  for z > 30 it switches to `I_{−ν}(z)` plus the DLMF 11.6.2 asymptotic; for
+  ν < −3/2, where the first terms alternate, the double-double series takes
+  over. A complex z, or a real z < 0 with a complex value, goes to the complex
+  machine kernel shared with StruveH, `L_ν(z) = e^(−(ν+1)πi/2) H_ν(i z)`
+  (DLMF 11.2.5) after reflection into Re z ≥ 0 (`StruveL[0.5, -2.] =
+  0. − 1.5584 I`; 0.6 µs a complex element, against 35 µs through arb).
 - **Arbitrary precision / complex**: arb's regularized
-  `(z/2)^(ν+1) ₁F̃₂(1; 3/2, ν+3/2; z²/4)`, entire in ν, whole complex plane, with
-  StruveH's cancellation allowance and ball ladder.
+  `(z/2)^(ν+1) ₁F̃₂(1; 3/2, ν+3/2; z²/4)`, entire in ν, whole complex plane,
+  with the cancellation allowance ~1.44·(|z| − |Re z|) bits and StruveH's ball
+  ladder; a large |z| off the positive axis goes through `H_ν(i z)` and
+  StruveH's complex-sector asymptotic (`N[StruveL[1/3, 10^6 I], 30]` in 0.1 ms).
 
 **Attributes:** `Listable`, `NumericFunction`, `Protected`.
 
 ## References
 
-**See also:** [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [NDArray](../../linear-algebra/NDArray/), [Table](../../lists-and-iteration/Table/), [Sum](../../calculus/Sum/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Sinh](../../elementary-functions/Sinh/), [Cosh](../../elementary-functions/Cosh/), [NDArray](../../linear-algebra/NDArray/), [Table](../../lists-and-iteration/Table/), [Sum](../../calculus/Sum/)
 
 - NIST Digital Library of Mathematical Functions, §11.2.2 (modified Struve function).
 - Source: [`src/special_functions/struvel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/struvel.c)
@@ -164,7 +170,7 @@ Attributes: Listable, NumericFunction, Protected.
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_integrate_roach.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_roach.c)
-- Tests: [`tests/test_struveh.c`](https://github.com/stblake/mathilda/blob/main/tests/test_struveh.c)
+- Tests: [`tests/test_integrate_wallis.c`](https://github.com/stblake/mathilda/blob/main/tests/test_integrate_wallis.c)
 
 ## Notes & additional examples
 

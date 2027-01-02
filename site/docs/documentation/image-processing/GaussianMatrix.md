@@ -69,7 +69,7 @@ capped at 512. `GaussianFilter[image, r]` is defined as
 
 ## References
 
-**See also:** [BoxMatrix](../../image-processing/BoxMatrix/)
+**See also:** [BoxMatrix](../../image-processing/BoxMatrix/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

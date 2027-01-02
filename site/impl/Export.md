@@ -5,6 +5,10 @@ source: src/imageio.c
 `Import[Export[f, img]]` is a one-expression round trip). The format comes from an explicit
 third-argument string, else from the path's extension.
 
+**Expressions.** The format `"MX"` is tried first: `mx_export` (`src/sciio/mx_builtins.c`) hands the
+expression, buffers and all, to the encoder described under `BinarySerialize` and writes the file
+beside its target, renaming it into place only when it is complete.
+
 **Scientific array formats** (HDF5, netCDF, GRIB, Parquet, Matrix Market) are offered first to
 `sciio_export` (`src/sciio/`). `Export` is packed-aware, nested-aware and int64-exact, so a packed
 list or `NDArray` -- at the top level or inside the rules / Association of a multi-dataset export --

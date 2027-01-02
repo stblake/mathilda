@@ -47,7 +47,7 @@ Out[5]= True
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [AlgebraicNumber](../../algebra/AlgebraicNumber/), [Rational](../../arithmetic/Rational/), [Complex](../../arithmetic/Complex/), [NumberQ](../../expression-information/NumberQ/), [AtomQ](../../expression-information/AtomQ/), [ExactNumberQ](../../other-advanced/ExactNumberQ/)
+**See also:** [True](../../control-flow/True/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [NumericFunction](../../expression-information/NumericFunction/), [AlgebraicNumber](../../algebra/AlgebraicNumber/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

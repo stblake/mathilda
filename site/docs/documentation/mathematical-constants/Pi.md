@@ -92,6 +92,8 @@ results; `NumericQ[Pi]` is `True` (the symbol is whitelisted in `is_numeric_quan
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/), [True](../../control-flow/True/)
+
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)
 - Specification: [`docs/spec/builtins/mathematical-constants.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/mathematical-constants.md)
 - Tests: [`tests/test_elliptic.c`](https://github.com/stblake/mathilda/blob/main/tests/test_elliptic.c)

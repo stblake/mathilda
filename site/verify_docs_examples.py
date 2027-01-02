@@ -54,13 +54,6 @@ EXEMPT = {
     "calculus/Integrate",                  # Integrate`VerificationStats[] reports wall-clock seconds
     # A multi-line Out[] containing a blank line, which extract_pairs ends at:
     "expression-information/Definition",   # attributes, blank line, then rules
-    # Rendered order/grouping != execution order (generator runs spec blocks in
-    # one session and in spec order; render_examples splits/reorders them):
-    "linear-algebra/Inverse",       # Options example reuses a matrix set in Basic
-    "linear-algebra/MatrixRank",    # Options examples depend on `m` set in Basic
-    "machine-learning/LearnDistribution",  # Basic uses `d` defined later in Options
-    "machine-learning/DimensionReduce",    # Options example reuses `d` set in Basic
-    "numerical-calculus/FindFit",          # Options examples reuse `d` set in Basic
 }
 
 

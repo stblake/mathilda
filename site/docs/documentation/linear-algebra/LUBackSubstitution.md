@@ -156,7 +156,7 @@ Ownership: standard builtin contract -- `res` is borrowed; every buffer allocate
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [LinearSolveFunction](../../linear-algebra/LinearSolveFunction/), [LUDecomposition](../../linear-algebra/LUDecomposition/)
+**See also:** [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [LinearSolveFunction](../../linear-algebra/LinearSolveFunction/), [LUDecomposition](../../linear-algebra/LUDecomposition/)
 
 - Source: [`src/linalg/lubacksub.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/lubacksub.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

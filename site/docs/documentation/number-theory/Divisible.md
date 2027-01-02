@@ -124,6 +124,8 @@ unevaluated.
 
 ## References
 
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/)
+
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — divisibility (Chapter I).
 - Source: [`src/numbertheory/divisible.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/divisible.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)

@@ -16,25 +16,59 @@ HoldAllComplete prevents argument evaluation, Sequence flattening inside argumen
 
 </details>
 
-## Examples (3)
+## Examples (5)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (5)
+
+Arguments are not evaluated
 
 ```mathematica
-In[1]:= SetAttributes[h, HoldAllComplete]
+In[1]:= SetAttributes[h, HoldAllComplete]; h[1 + 1]
+Out[1]= h[1 + 1]
+```
 
-In[2]:= h[1+1]
-Out[2]= h[1 + 1]
+The builtin wrapper with this attribute
 
-In[3]:= Attributes[h]
-Out[3]= {HoldAllComplete}
+```mathematica
+In[2]:= Attributes[HoldComplete]
+Out[2]= {HoldAllComplete, Protected}
+```
+
+Evaluate works under HoldAll but not here
+
+```mathematica
+In[3]:= SetAttributes[g, HoldAll]; {g[Evaluate[1 + 1]], h[Evaluate[1 + 1]]}
+Out[3]= {g[2], h[Evaluate[1 + 1]]}
+```
+
+Sequence is not spliced either
+
+```mathematica
+In[4]:= {g[Sequence[a, b]], h[Sequence[a, b]]}
+Out[4]= {g[a, b], h[Sequence[a, b]]}
+```
+
+Count arguments exactly as typed
+
+```mathematica
+In[5]:= argc[x___] := Length[HoldComplete[x]]; SetAttributes[argc, HoldAllComplete]; argc[1/0, Sequence[a, b]]
+Out[5]= 2
 ```
 
 ## Implementation notes
 
-`HoldAllComplete` is an attribute name, not a function. It maps to the bitflag `ATTR_HOLDALLCOMPLETE` (`attr_name_to_flag` / `get_attributes` in `src/attr.c`); when set on a symbol the evaluator holds all arguments and additionally bypasses Sequence flattening, `Unevaluated` stripping, and upvalue lookup for that head.
+**What it is.** An attribute name. `string_to_attribute` in `src/attr.c` maps it to the flag
+`ATTR_HOLDALLCOMPLETE`, which is a separate bit and not a combination of `HoldFirst` and
+`HoldRest`. The builtin heads that carry it include `HoldComplete`, `Unevaluated`,
+`InterpretationBox` and the notation functions.
+
+**Where it is read.** `evaluate_step_core` in `src/eval.c` computes `hold_all_complete` from the
+flag. If it is set, all arguments are copied unevaluated, `Evaluate[...]` is not forced, the
+passes that splice `Sequence`, strip `Unevaluated` and flatten `Flat` calls are skipped, and
+upvalues of the arguments are not tried. Builtin functions and downvalues of the head are
+applied as usual, which is how such a head can do useful work.
 
 **Attributes:** `Protected`.
 
@@ -49,4 +83,7 @@ Out[3]= {HoldAllComplete}
 
 ### Notes
 
-`HoldAllComplete` is the strongest hold attribute: it not only suppresses argument evaluation but also blocks `Sequence` flattening, `Unevaluated` stripping, and `Evaluate`, so the arguments are passed through untouched.
+`HoldAllComplete` is an attribute. A function that has it receives its arguments exactly as
+they were written: they are not evaluated, `Evaluate` and `Sequence` have no effect in them,
+`Unevaluated` is not removed, and upvalues of the arguments are not used. Definitions of the
+function itself still apply. `HoldAll` is the weaker form that most control structures have.

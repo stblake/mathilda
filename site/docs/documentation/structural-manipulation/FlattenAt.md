@@ -95,7 +95,7 @@ construction, so it is deliberately never repacked. A structural head — not on
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [MapAt](../../data-structures/MapAt/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/), [HoldComplete](../../expression-information/HoldComplete/)
+**See also:** [List](../../lists-and-iteration/List/), [MapAt](../../data-structures/MapAt/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/), [Protected](../../expression-information/Protected/), [HoldComplete](../../expression-information/HoldComplete/)
 
 - Source: [`src/list/flatten_at.c`](https://github.com/stblake/mathilda/blob/main/src/list/flatten_at.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

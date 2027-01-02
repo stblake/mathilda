@@ -128,7 +128,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/), [Zeta](../../special-functions/Zeta/), [BernoulliB](../../special-functions/BernoulliB/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/), [Infinity](../../mathematical-constants/Infinity/), [Zeta](../../special-functions/Zeta/), [BernoulliB](../../special-functions/BernoulliB/), [NDArray](../../linear-algebra/NDArray/)
 
 - DLMF §25.11 — the Hurwitz zeta function and the relation H_n^{(r)} = ζ(r) - ζ(r, n+1).
 - DLMF §5.15 — the digamma function (H_n = γ + ψ(n+1)).

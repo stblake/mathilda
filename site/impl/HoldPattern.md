@@ -1,4 +1,12 @@
 ---
-source: src/attr.c
+source:
+  - src/match.c
+  - src/attr.c
 ---
-`HoldPattern` has no C handler; the attribute table in `src/attr.c` gives it `ATTR_HOLDALL | ATTR_PROTECTED` so its argument is not evaluated. In pattern matching it is transparent — `HoldPattern[p]` matches exactly as `p` does, letting `p` contain otherwise-evaluating constructs on a rule's left-hand side. `ReleaseHold` strips it.
+**What it is.** `HoldPattern` is a wrapper without a C handler. The attribute table in `attr.c` gives it `HoldAll` and `Protected`; the first is all that is needed to keep the argument unevaluated.
+
+**What reads it.** The matcher in `match.c` ignores the wrapper: a pattern `HoldPattern[p]` is matched as `p`. In an argument list `match_args_internal` removes the wrappers before it determines how many arguments each pattern can take, so a sequence such as `HoldPattern[__]` still matches several arguments.
+
+`DownValues`, `OwnValues` and the related functions wrap the left-hand sides they return in `HoldPattern`, so that the rules can be looked at without being applied. An assignment to `DownValues[f]` accepts rules in this form. `ReleaseHold` treats it like `Hold`.
+
+**Limits.** It is transparent only as part of a pattern. In the expression that is being matched it is an ordinary head. Attributes: `HoldAll`, `Protected`.

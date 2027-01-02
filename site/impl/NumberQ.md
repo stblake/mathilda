@@ -1,4 +1,14 @@
 ---
 source: src/core.c
 ---
-`builtin_numberq` (`src/core.c`) returns `True` for an explicit number — `EXPR_INTEGER`, `EXPR_REAL`, `EXPR_BIGINT`, `EXPR_MPFR` (under `USE_MPFR`), or a `Rational`/`Complex` head — and `False` otherwise. (Contrast `NumericQ`, whose `is_numeric_quantity` helper also accepts symbolic constants like `Pi` and numeric-function calls.)
+**Algorithm.** `builtin_numberq` inspects the type of its evaluated argument. The node types
+`EXPR_INTEGER`, `EXPR_BIGINT`, `EXPR_REAL` and `EXPR_MPFR` give `True`. A node with the head
+`Rational` or `Complex` gives `True` only if `core_is_number_node` confirms that it is a
+number: a rational of two integers, or a complex number with two explicit real parts. An
+unevaluated `Complex[x, 1]` therefore gives `False`. Everything else gives `False`.
+
+**Relation to NumericQ.** `NumericQ` uses a recursive test, `is_numeric_quantity`, which also
+accepts constants and calls of functions with the `NumericFunction` attribute.
+
+**Complexity / limits.** Constant time. A call without exactly one argument stays unevaluated.
+Attribute: `Protected`.

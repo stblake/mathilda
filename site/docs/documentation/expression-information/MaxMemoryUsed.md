@@ -9,7 +9,7 @@
 
 gives the peak number of bytes resident for the Mathilda process over its lifetime. The high-water mark comes from the operating system, so it catches spikes that occurred between two calls to MemoryInUse rather than only the largest value previously observed.
 
-## Examples (4)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -23,20 +23,62 @@ In[2]:= MaxMemoryUsed[] > 0
 Out[2]= True
 ```
 
-### Applications (2)
+### Applications (8)
 
-An Integer count of bytes
+A number of bytes
 
 ```mathematica
-In[3]:= Head[MaxMemoryUsed[]]
-Out[3]= Integer
+In[3]:= IntegerQ[MaxMemoryUsed[]]
+Out[3]= True
 ```
 
-A positive high-water mark
+The program itself needs some megabytes
 
 ```mathematica
-In[4]:= MaxMemoryUsed[] > 0
+In[4]:= MaxMemoryUsed[] > 10^6
 Out[4]= True
+```
+
+Work that needs a large temporary list
+
+```mathematica
+In[5]:= m0 = MaxMemoryUsed[]; Total[N[Range[10^7]]]
+Out[5]= 5.0*^13
+```
+
+The peak has risen, although the list is gone
+
+```mathematica
+In[6]:= MaxMemoryUsed[] > m0
+Out[6]= True
+```
+
+It never goes down
+
+```mathematica
+In[7]:= m1 = MaxMemoryUsed[]; Total[Range[100]]; MaxMemoryUsed[] >= m1
+Out[7]= True
+```
+
+Compared with the memory of the computer
+
+```mathematica
+In[8]:= MaxMemoryUsed[] < $SystemMemory
+Out[8]= True
+```
+
+A function that reports megabytes
+
+```mathematica
+In[9]:= peak[] := Round[MaxMemoryUsed[]/2.^20]; Head[peak[]]
+Out[9]= Integer
+```
+
+No argument is accepted, so this stays as it is, with the argument evaluated
+
+```mathematica
+In[10]:= MaxMemoryUsed[1 + 1]
+Out[10]= MaxMemoryUsed[2]
 ```
 
 ## Options & behaviour
@@ -89,31 +131,15 @@ _DARWIN_C_SOURCE for the BSD fields, _DEFAULT_SOURCE plus _XOPEN_SOURCE for glib
 
 ## Implementation notes
 
-**Algorithm.** `builtin_maxmemoryused` (`src/meminfo.c`) returns the peak resident
-bytes over the life of the process, read by `meminfo_peak` from `getrusage`'s
-`ru_maxrss`. It is a genuine OS high-water mark, **not** the largest value some
-earlier `MemoryInUse[]` call happened to observe: a polled maximum misses any
-spike falling between two polls, and a once-a-second status bar would miss nearly
-every spike worth knowing about. The peak and the current RSS come from two
-different OS counters (`getrusage` here versus the per-task resident size in
-`MemoryInUse[]`), so the two are not guaranteed to agree to the byte at a given
-instant — near startup the `ru_maxrss` peak can read a page below the mach current
-RSS.
+**Algorithm.** `builtin_maxmemoryused` returns the peak resident set size of the process, which `meminfo_peak` reads from the field
+`ru_maxrss` of `getrusage(RUSAGE_SELF)`. The operating system updates that field itself, so the value is a true maximum and not the
+largest value that earlier calls happened to see.
 
-**Data structures.** None of its own — one `getrusage(RUSAGE_SELF, ...)` call
-filling a `uint64_t`, returned as an `EXPR_INTEGER`. Takes no arguments; a
-non-empty call returns `NULL` (stays unevaluated).
+**Platforms.** The unit of `ru_maxrss` is bytes on macOS and kilobytes on Linux; the Linux value is multiplied by 1024. The current value
+reported by `MemoryInUse[]` comes from another counter, so the two need not agree to the byte.
 
-**Complexity / limits.** `O(1)`. Two portability traps are handled explicitly.
-`ru_maxrss` is **bytes on Darwin but kilobytes on Linux**, so the Linux path
-scales by 1024 — an unconverted use is wrong by that factor on one platform while
-looking plausible on both. And its feature-test guard runs *opposite* to every
-other file: `ru_maxrss` is a BSD extension (not POSIX), so `_XOPEN_SOURCE` would
-*hide* the field on Darwin; the file defines `_DARWIN_C_SOURCE` on macOS and
-`_DEFAULT_SOURCE` + `_XOPEN_SOURCE` on glibc, each before any `#include`. **The
-value changes from run to run**, so examples assert only structure
-(`Head[MaxMemoryUsed[]]` is `Integer`, `MaxMemoryUsed[] > 0`), never a literal byte
-count. Attributes `Protected`.
+**Complexity / limits.** Constant time, one system call. The peak covers the whole life of the process and cannot be reset. If the platform
+offers no way to ask, the call stays unevaluated. Arguments are not accepted. Attribute: `Protected`.
 
 - `Protected`.
 - A genuine high-water mark from the operating system (`getrusage`'s `ru_maxrss`), not the
@@ -138,7 +164,7 @@ count. Attributes `Protected`.
 
 ## References
 
-**See also:** [MemoryInUse](../../expression-information/MemoryInUse/)
+**See also:** [Protected](../../expression-information/Protected/), [MemoryInUse](../../expression-information/MemoryInUse/)
 
 - Source: [`src/meminfo.c`](https://github.com/stblake/mathilda/blob/main/src/meminfo.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
@@ -149,16 +175,9 @@ count. Attributes `Protected`.
 
 ### Notes
 
-`MaxMemoryUsed[]` gives the peak number of bytes resident for the Mathilda process
-over its lifetime. The actual figure **changes from run to run**, so examples check
-only its shape (`Head[MaxMemoryUsed[]]` is `Integer`, `MaxMemoryUsed[] > 0`) rather
-than a literal byte count.
+`MaxMemoryUsed[]` gives the largest number of bytes of physical memory that the Mathilda process has occupied since it was started. The
+operating system keeps this record, so short peaks between two calls are included. It cannot be reset. The value changes from run to
+run, so the examples show comparisons and not the number.
 
-The value is a genuine high-water mark from the operating system (`getrusage`'s
-`ru_maxrss`), not the largest figure some earlier `MemoryInUse[]` call happened to
-observe. That distinction is the point: a polled maximum would miss any spike
-falling between two polls, and a status bar polling once a second would miss nearly
-every spike worth knowing about. Because the peak and the current figure are read
-from two different OS counters (`getrusage` versus the per-task resident size),
-`MaxMemoryUsed[]` and `MemoryInUse[]` are not guaranteed to agree to the byte at a
-given instant — near startup the peak can even read a page below the current RSS.
+To find out how much one computation adds, compare the value before and after it in a fresh session. `MemoryInUse[]` gives the
+current value; the two come from different system counters and can differ slightly.

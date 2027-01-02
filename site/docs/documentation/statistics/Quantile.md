@@ -163,7 +163,7 @@ first.
 
 ## References
 
-**See also:** [NormalDistribution](../../other-advanced/NormalDistribution/), [UniformDistribution](../../other-advanced/UniformDistribution/), [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/), [Sort](../../data-structures/Sort/), [E](../../mathematical-constants/E/), [Pi](../../mathematical-constants/Pi/), [Median](../../data-structures/Median/), [Quartiles](../../statistics/Quartiles/)
+**See also:** [NormalDistribution](../../statistics/NormalDistribution/), [UniformDistribution](../../statistics/UniformDistribution/), [SmoothKernelDistribution](../../machine-learning/SmoothKernelDistribution/), [Protected](../../expression-information/Protected/), [Sort](../../data-structures/Sort/), [E](../../mathematical-constants/E/), [Pi](../../mathematical-constants/Pi/), [Median](../../data-structures/Median/)
 
 - R. J. Hyndman and Y. Fan, *Sample quantiles in statistical packages*, The American Statistician **50** (1996) 361–365.
 - Source: [`src/stats/quantile.c`](https://github.com/stblake/mathilda/blob/main/src/stats/quantile.c)

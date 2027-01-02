@@ -104,7 +104,7 @@ Diagnostics are StringTakeDrop's own (Mathematica): ::strse for a subject that i
 
 ## References
 
-**See also:** [StringTake](../../string-operations/StringTake/)
+**See also:** [StringTake](../../string-operations/StringTake/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/stringtakedrop.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringtakedrop.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

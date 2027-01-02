@@ -13,32 +13,32 @@ fits a distribution to data and returns a LearnedDistribution, usable with PDF. 
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Basic examples (1)
+### Basic examples (2)
 
 ```mathematica
-In[1]:= {PDF[d, "r"], PDF[d, "b"], PDF[d, "g"]}
-Out[1]= {0.75, 0.25, 0.0}
+In[1]:= d = LearnDistribution[{"r", "r", "r", "b"}, Method -> "ContingencyTable"]
+Out[1]= LearnedDistribution["ContingencyTable", <>]
+
+In[2]:= {PDF[d, "r"], PDF[d, "b"], PDF[d, "g"]}
+Out[2]= {0.75, 0.25, 0.0}
 ```
 
 ### Scope (3)
 
 ```mathematica
-In[2]:= m = LearnDistribution[{1., 2., 3., 4., 5., 6.}]
-Out[2]= LearnedDistribution["Multinormal", <>]
+In[3]:= m = LearnDistribution[{1., 2., 3., 4., 5., 6.}]
+Out[3]= LearnedDistribution["Multinormal", <>]
 
-In[3]:= {PDF[m, {3.5}], PDF[NormalDistribution[Mean[{1.,2.,3.,4.,5.,6.}], StandardDeviation[{1.,2.,3.,4.,5.,6.}]], 3.5]}
-Out[3]= {0.213244, 0.213244}
+In[4]:= {PDF[m, {3.5}], PDF[NormalDistribution[Mean[{1.,2.,3.,4.,5.,6.}], StandardDeviation[{1.,2.,3.,4.,5.,6.}]], 3.5]}
+Out[4]= {0.213244, 0.213244}
 
-In[4]:= PDF[LearnDistribution[{{1.,2.},{2.,3.},{3.,5.},{4.,4.},{5.,7.},{6.,8.}}], {{3.5, 4.8}, {50., 50.}}]
-Out[4]= {0.113186, 3.6193*^-169}
+In[5]:= PDF[LearnDistribution[{{1.,2.},{2.,3.},{3.,5.},{4.,4.},{5.,7.},{6.,8.}}], {{3.5, 4.8}, {50., 50.}}]
+Out[5]= {0.113186, 3.6193*^-169}
 ```
 
-### Options (2)
+### Options (1)
 
 ```mathematica
-In[5]:= d = LearnDistribution[{"r", "r", "r", "b"}, Method -> "ContingencyTable"]
-Out[5]= LearnedDistribution["ContingencyTable", <>]
-
 In[6]:= Last[LearnDistribution[{1.4, 1.4, 1.3, 1.5, 1.4, 1.7, 1.4, 1.5, 1.4, 1.5, 1.5, 1.6, 1.4, 1.1, 1.2, 4.7, 4.5, 4.9, 4., 4.6, 4.5, 4.7, 3.3, 4.6, 3.9, 3.5, 4.2, 4., 4.7, 3.6, 6., 5.1, 5.9, 5.6, 5.8, 6.6, 4.5, 6.3, 5.8, 6.1, 5.1, 5.3, 5.5, 5., 5.1}, Method -> "GaussianMixture"]]
 Out[6]= 2
 ```
@@ -183,7 +183,7 @@ unlike `PrincipalComponents`.
 
 ## References
 
-**See also:** [LearnedDistribution](../../other-advanced/LearnedDistribution/), [PDF](../../machine-learning/PDF/), [PrincipalComponents](../../machine-learning/PrincipalComponents/), [Variance](../../data-structures/Variance/), [StandardDeviation](../../data-structures/StandardDeviation/), [FullForm](../../expression-information/FullForm/), [FindClusters](../../lists-and-iteration/FindClusters/)
+**See also:** [LearnedDistribution](../../machine-learning/LearnedDistribution/), [PDF](../../machine-learning/PDF/), [Protected](../../expression-information/Protected/), [PrincipalComponents](../../machine-learning/PrincipalComponents/), [Variance](../../data-structures/Variance/), [StandardDeviation](../../data-structures/StandardDeviation/), [FullForm](../../expression-information/FullForm/), [FindClusters](../../lists-and-iteration/FindClusters/)
 
 - A. P. Dempster, N. M. Laird and D. B. Rubin, *Maximum likelihood from incomplete data via the EM algorithm*, J. Roy. Statist. Soc. B **39** (1977) 1-38.
 - G. Schwarz, *Estimating the dimension of a model*, Ann. Statist. **6** (1978) 461-464 (BIC).

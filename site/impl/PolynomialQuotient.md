@@ -13,3 +13,5 @@ extracted with `get_coeff_expanded` against the already-expanded divisor.
 
 **Data structures.** `Expr` polynomial trees in expanded form; quotient and remainder are
 returned through `out_Q`/`out_R` pointers.
+
+**Options.** `Modulus -> m` is read by `poly_modulus_option` and handled by `poly_divrem_modulus`: a word-size prime goes to FLINT's `nmod_poly` division (`flint_nmod_poly_divrem`); any other `m >= 2`, including one beyond 64 bits, goes to `poly_divrem_mod_classical`, which reduces both polynomials modulo `m`, requires the leading coefficient of the divisor to be coprime to `m`, divides, and reduces the result with `PolynomialMod`. Without options a dense univariate division over the rationals is done by `poly_dense_q_divrem`, and a dividend that is a rational function in `x` by `polydiv_rational_dividend`. A non-polynomial argument gives `PolynomialQuotient::poly`.

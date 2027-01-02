@@ -162,15 +162,15 @@ A two-argument `Expand[expr, patt]` only expands subexpressions that *contain* `
 
 ## References
 
-**See also:** [Modulus](../../other-advanced/Modulus/), [Times](../../arithmetic/Times/), [List](../../other-advanced/List/), [Interval](../../other-advanced/Interval/), [SeriesData](../../power-series/SeriesData/), [ConditionalExpression](../../control-flow/ConditionalExpression/), [Plus](../../arithmetic/Plus/), [Power](../../arithmetic/Power/)
+**See also:** [Protected](../../expression-information/Protected/), [Modulus](../../algebra/Modulus/), [Times](../../arithmetic/Times/), [NumericFunction](../../expression-information/NumericFunction/), [List](../../lists-and-iteration/List/), [Interval](../../arithmetic/Interval/), [SeriesData](../../power-series/SeriesData/), [ConditionalExpression](../../control-flow/ConditionalExpression/)
 
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 3 (normal forms and the distributive expansion of polynomials).
 - Source: [`src/expand.c`](https://github.com/stblake/mathilda/blob/main/src/expand.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
+- Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_alg_curves_nf.c`](https://github.com/stblake/mathilda/blob/main/tests/test_alg_curves_nf.c)
 - Tests: [`tests/test_algebraicnumber.c`](https://github.com/stblake/mathilda/blob/main/tests/test_algebraicnumber.c)
 - Tests: [`tests/test_appell.c`](https://github.com/stblake/mathilda/blob/main/tests/test_appell.c)
-- Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 
 ## Notes & additional examples
 

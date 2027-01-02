@@ -110,7 +110,7 @@ returns unevaluated.
 
 ## References
 
-**See also:** [Graph](../../graphs/Graph/), [FindGraphIsomorphism](../../graphs/FindGraphIsomorphism/), [CanonicalGraph](../../graphs/CanonicalGraph/), [GraphAutomorphismGroup](../../graphs/GraphAutomorphismGroup/), [FindVertexCover](../../graphs/FindVertexCover/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/), [Graph](../../graphs/Graph/), [FindGraphIsomorphism](../../graphs/FindGraphIsomorphism/), [CanonicalGraph](../../graphs/CanonicalGraph/), [GraphAutomorphismGroup](../../graphs/GraphAutomorphismGroup/), [FindVertexCover](../../graphs/FindVertexCover/)
 
 - B. D. McKay and A. Piperno, *Practical graph isomorphism, II*, J. Symbolic Comput. **60** (2014) 94-112.
 - R. Paige and R. E. Tarjan, *Three partition refinement algorithms*, SIAM J. Comput. **16** (1987) 973-989.

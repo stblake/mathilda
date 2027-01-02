@@ -108,7 +108,7 @@ unevaluated.
 
 ## References
 
-**See also:** [FindVertexCut](../../graphs/FindVertexCut/)
+**See also:** [FindVertexCut](../../graphs/FindVertexCut/), [Protected](../../expression-information/Protected/)
 
 - S. Even, *An algorithm for determining whether the connectivity of a graph is at least k*, SIAM J. Comput. **4** (1975) 393-396.
 - A. H. Esfahanian and S. L. Hakimi, *On computing the connectivities of graphs and digraphs*, Networks **14** (1984) 355-366.

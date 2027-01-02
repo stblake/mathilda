@@ -73,14 +73,14 @@ Out[6]= True
 
 ## References
 
-**See also:** [SameQ](../../comparisons/SameQ/), [Compile](../../control-flow/Compile/)
+**See also:** [True](../../control-flow/True/), [SameQ](../../comparisons/SameQ/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Compile](../../control-flow/Compile/)
 
 - Source: [`src/list/setops.c`](https://github.com/stblake/mathilda/blob/main/src/list/setops.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_flint_polymat.c`](https://github.com/stblake/mathilda/blob/main/tests/test_flint_polymat.c)
 - Tests: [`tests/test_implicit3d.c`](https://github.com/stblake/mathilda/blob/main/tests/test_implicit3d.c)
 - Tests: [`tests/test_linkedlist_sets.c`](https://github.com/stblake/mathilda/blob/main/tests/test_linkedlist_sets.c)
-- Tests: [`tests/test_setpredicates.c`](https://github.com/stblake/mathilda/blob/main/tests/test_setpredicates.c)
+- Tests: [`tests/test_nsolve_bnp.c`](https://github.com/stblake/mathilda/blob/main/tests/test_nsolve_bnp.c)
 
 ## Notes & additional examples
 

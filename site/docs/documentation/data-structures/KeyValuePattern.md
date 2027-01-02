@@ -77,6 +77,8 @@ variables, which is small in practice. The subject must have head `Association` 
 
 ## References
 
+**See also:** [Alternatives](../../pattern-matching/Alternatives/), [Condition](../../pattern-matching/Condition/), [True](../../control-flow/True/)
+
 - Source: [`src/match.c`](https://github.com/stblake/mathilda/blob/main/src/match.c)
 - Specification: [`docs/spec/builtins/data-structures.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/data-structures.md)
 - Tests: [`tests/test_assoc_atomicity.c`](https://github.com/stblake/mathilda/blob/main/tests/test_assoc_atomicity.c)

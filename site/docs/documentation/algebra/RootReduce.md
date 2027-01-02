@@ -208,7 +208,7 @@ relation unevaluated rather than guessing. `Listable`, `Protected`; option
 
 ## References
 
-**See also:** [Power](../../arithmetic/Power/), [Root](../../solutions-of-equations/Root/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Cancel](../../algebra/Cancel/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [Less](../../comparisons/Less/)
+**See also:** [Power](../../arithmetic/Power/), [Root](../../solutions-of-equations/Root/), [Re](../../arithmetic/Re/), [Im](../../arithmetic/Im/), [Cancel](../../algebra/Cancel/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Equal](../../comparisons/Equal/)
 
 - H. Cohen, *A Course in Computational Algebraic Number Theory*, GTM 138 (Springer, 1993), ch. 4 (algebraic numbers, minimal polynomials, number fields).
 - The FLINT library (https://flintlib.org), `qqbar` module — exact real and complex algebraic numbers via minimal polynomial plus isolating enclosure, with no numeric zero oracle.

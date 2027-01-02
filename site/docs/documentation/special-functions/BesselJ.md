@@ -140,7 +140,7 @@ Out[16]= 0.0000738531
 
 ## References
 
-**See also:** [BesselY](../../special-functions/BesselY/), [BesselI](../../special-functions/BesselI/), [BesselK](../../special-functions/BesselK/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Real](../../other-advanced/Real/), [Complex](../../arithmetic/Complex/), [Gamma](../../special-functions/Gamma/)
+**See also:** [BesselY](../../special-functions/BesselY/), [BesselI](../../special-functions/BesselI/), [BesselK](../../special-functions/BesselK/), [N](../../arithmetic/N/), [NDArray](../../linear-algebra/NDArray/), [Real](../../expression-information/Real/), [Complex](../../arithmetic/Complex/), [Gamma](../../special-functions/Gamma/)
 
 - DLMF §10.2.2 — power series J_nu(z) = Sum_k (-1)^k (z/2)^{nu+2k}/(k! Gamma(nu+k+1)).
 - DLMF §10.17.3 — the large-argument asymptotic expansion of J_nu(z).

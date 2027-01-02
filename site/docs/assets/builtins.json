@@ -1,11 +1,27 @@
 [
   {
+    "name": "$Aborted",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "$Aborted",
+    "url": "documentation/control-flow/$Aborted/"
+  },
+  {
     "name": "$AddOnsDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$AddOnsDirectory",
-    "url": "documentation/other-advanced/$AddOnsDirectory/"
+    "url": "documentation/file-io/$AddOnsDirectory/"
+  },
+  {
+    "name": "$AllowInternet",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "$AllowInternet",
+    "url": "documentation/file-io/$AllowInternet/"
   },
   {
     "name": "$Assumptions",
@@ -17,19 +33,19 @@
   },
   {
     "name": "$AutoArrayPacking",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Packed arrays",
+    "slug": "packed-arrays",
     "status": "Stable",
     "summary": "$AutoArrayPacking",
-    "url": "documentation/other-advanced/$AutoArrayPacking/"
+    "url": "documentation/packed-arrays/$AutoArrayPacking/"
   },
   {
     "name": "$AutoCompilation",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Functional Programming",
+    "slug": "functional-programming",
     "status": "Stable",
     "summary": "$AutoCompilation",
-    "url": "documentation/other-advanced/$AutoCompilation/"
+    "url": "documentation/functional-programming/$AutoCompilation/"
   },
   {
     "name": "$BaseDirectory",
@@ -41,19 +57,19 @@
   },
   {
     "name": "$BasePacletsDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$BasePacletsDirectory",
-    "url": "documentation/other-advanced/$BasePacletsDirectory/"
+    "url": "documentation/file-io/$BasePacletsDirectory/"
   },
   {
     "name": "$BertrandCascadeBudget",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Calculus",
+    "slug": "calculus",
     "status": "Experimental",
     "summary": "$BertrandCascadeBudget is the CPU-time budget in seconds (default 10) of the Bertrand stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one square root. Past it, or on a decline, Trager runs as before. Infinity removes the budget. An explicit Method -> \"Bertrand\" is unbudgeted.",
-    "url": "documentation/other-advanced/$BertrandCascadeBudget/"
+    "url": "documentation/calculus/$BertrandCascadeBudget/"
   },
   {
     "name": "$BronsteinCascadeBudget",
@@ -65,11 +81,11 @@
   },
   {
     "name": "$CacheBaseDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$CacheBaseDirectory",
-    "url": "documentation/other-advanced/$CacheBaseDirectory/"
+    "url": "documentation/file-io/$CacheBaseDirectory/"
   },
   {
     "name": "$CloudEvaluation",
@@ -112,6 +128,14 @@
     "url": "documentation/control-flow/$Epilog/"
   },
   {
+    "name": "$Failed",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "$Failed",
+    "url": "documentation/control-flow/$Failed/"
+  },
+  {
     "name": "$FrontEnd",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -121,11 +145,11 @@
   },
   {
     "name": "$GuntherCascadeBudget",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Calculus",
+    "slug": "calculus",
     "status": "Stable",
     "summary": "$GuntherCascadeBudget is the CPU-time budget in seconds (default 2) of the GeneralisedGunther stage of the Automatic Integrate cascade, which runs just before Trager on integrands with one radicand. Past it, or on a decline, Trager runs as before; a found answer is then presented under a budget of its own. Infinity removes the budget. An explicit Method -> \"GeneralisedGunther\" uses Integrate`$GeneralisedGuntherBudget.",
-    "url": "documentation/other-advanced/$GuntherCascadeBudget/"
+    "url": "documentation/calculus/$GuntherCascadeBudget/"
   },
   {
     "name": "$HomeDirectory",
@@ -145,11 +169,11 @@
   },
   {
     "name": "$InitialDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$InitialDirectory",
-    "url": "documentation/other-advanced/$InitialDirectory/"
+    "url": "documentation/file-io/$InitialDirectory/"
   },
   {
     "name": "$Input",
@@ -201,11 +225,11 @@
   },
   {
     "name": "$LaunchDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$LaunchDirectory",
-    "url": "documentation/other-advanced/$LaunchDirectory/"
+    "url": "documentation/file-io/$LaunchDirectory/"
   },
   {
     "name": "$MachineEpsilon",
@@ -321,19 +345,19 @@
   },
   {
     "name": "$PlotLegendData",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Stable",
     "summary": "$PlotLegendData[{color1, label1}, ...]",
-    "url": "documentation/other-advanced/$PlotLegendData/"
+    "url": "documentation/graphics/$PlotLegendData/"
   },
   {
     "name": "$PlotResample",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "$PlotResample[var, {f...}, {plotPoints, maxRecursion, maxPlotPoints, mesh, regionFunction, exclusions, colorFunction, colorFunctionScaling, filling, fillingStyle}]",
-    "url": "documentation/other-advanced/$PlotResample/"
+    "url": "documentation/graphics/$PlotResample/"
   },
   {
     "name": "$Post",
@@ -385,11 +409,11 @@
   },
   {
     "name": "$RaylibVerbose",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "$RaylibVerbose",
-    "url": "documentation/other-advanced/$RaylibVerbose/"
+    "url": "documentation/graphics/$RaylibVerbose/"
   },
   {
     "name": "$RecursionLimit",
@@ -401,11 +425,11 @@
   },
   {
     "name": "$RootDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "$RootDirectory",
-    "url": "documentation/other-advanced/$RootDirectory/"
+    "url": "documentation/file-io/$RootDirectory/"
   },
   {
     "name": "$SimplifyDebug",
@@ -417,11 +441,11 @@
   },
   {
     "name": "$StreamColorBar",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Stable",
     "summary": "$StreamColorBar[speed_min, speed_max]",
-    "url": "documentation/other-advanced/$StreamColorBar/"
+    "url": "documentation/graphics/$StreamColorBar/"
   },
   {
     "name": "$System",
@@ -473,11 +497,11 @@
   },
   {
     "name": "$TopDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$TopDirectory",
-    "url": "documentation/other-advanced/$TopDirectory/"
+    "url": "documentation/file-io/$TopDirectory/"
   },
   {
     "name": "$TragerCascadeBudget",
@@ -489,11 +513,11 @@
   },
   {
     "name": "$UserAddOnsDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$UserAddOnsDirectory",
-    "url": "documentation/other-advanced/$UserAddOnsDirectory/"
+    "url": "documentation/file-io/$UserAddOnsDirectory/"
   },
   {
     "name": "$UserBaseDirectory",
@@ -505,11 +529,11 @@
   },
   {
     "name": "$UserBasePacletsDirectory",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "$UserBasePacletsDirectory",
-    "url": "documentation/other-advanced/$UserBasePacletsDirectory/"
+    "url": "documentation/file-io/$UserBasePacletsDirectory/"
   },
   {
     "name": "$UserDocumentsDirectory",
@@ -576,6 +600,14 @@
     "url": "documentation/signal-processing/AbsoluteCorrelationFunction/"
   },
   {
+    "name": "AbsoluteDashing",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "AbsoluteDashing[{d1, d2, ...}]",
+    "url": "documentation/graphics/AbsoluteDashing/"
+  },
+  {
     "name": "AbsoluteFileName",
     "category": "File I/O",
     "slug": "file-io",
@@ -590,6 +622,22 @@
     "status": "Stable",
     "summary": "AbsoluteOptions[expr]",
     "url": "documentation/graphics/AbsoluteOptions/"
+  },
+  {
+    "name": "AbsolutePointSize",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "AbsolutePointSize[d]",
+    "url": "documentation/graphics/AbsolutePointSize/"
+  },
+  {
+    "name": "AbsoluteThickness",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "AbsoluteThickness[d]",
+    "url": "documentation/graphics/AbsoluteThickness/"
   },
   {
     "name": "AbsoluteTime",
@@ -625,11 +673,11 @@
   },
   {
     "name": "AccuracyGoal",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
     "status": "Stable",
     "summary": "AccuracyGoal",
-    "url": "documentation/other-advanced/AccuracyGoal/"
+    "url": "documentation/numerical-calculus/AccuracyGoal/"
   },
   {
     "name": "Activate",
@@ -697,11 +745,27 @@
   },
   {
     "name": "AiryAiPrime",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Special Functions",
+    "slug": "special-functions",
     "status": "Stable",
     "summary": "AiryAiPrime[z]",
-    "url": "documentation/other-advanced/AiryAiPrime/"
+    "url": "documentation/special-functions/AiryAiPrime/"
+  },
+  {
+    "name": "AiryAiPrimeZero",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AiryAiPrimeZero[k]",
+    "url": "documentation/special-functions/AiryAiPrimeZero/"
+  },
+  {
+    "name": "AiryAiZero",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AiryAiZero[k]",
+    "url": "documentation/special-functions/AiryAiZero/"
   },
   {
     "name": "AiryBi",
@@ -713,11 +777,27 @@
   },
   {
     "name": "AiryBiPrime",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Special Functions",
+    "slug": "special-functions",
     "status": "Stable",
     "summary": "AiryBiPrime[z]",
-    "url": "documentation/other-advanced/AiryBiPrime/"
+    "url": "documentation/special-functions/AiryBiPrime/"
+  },
+  {
+    "name": "AiryBiPrimeZero",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AiryBiPrimeZero[k]",
+    "url": "documentation/special-functions/AiryBiPrimeZero/"
+  },
+  {
+    "name": "AiryBiZero",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "AiryBiZero[k]",
+    "url": "documentation/special-functions/AiryBiZero/"
   },
   {
     "name": "AlgebraicCurve",
@@ -824,6 +904,14 @@
     "url": "documentation/algebra/AlgebraicNumberTrace/"
   },
   {
+    "name": "All",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "All",
+    "url": "documentation/expression-information/All/"
+  },
+  {
     "name": "AllTrue",
     "category": "Functional Programming",
     "slug": "functional-programming",
@@ -848,6 +936,14 @@
     "url": "documentation/string-operations/Alphabet/"
   },
   {
+    "name": "Alternatives",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
+    "status": "Stable",
+    "summary": "Alternatives[p1, p2, ...], written p1 | p2 | ...",
+    "url": "documentation/pattern-matching/Alternatives/"
+  },
+  {
     "name": "AnalyticSignal",
     "category": "Signal Processing",
     "slug": "signal-processing",
@@ -868,7 +964,7 @@
     "category": "Special Functions",
     "slug": "special-functions",
     "status": "Stable",
-    "summary": "AngerJ[nu, z]",
+    "summary": "AngerJ[nu, z] or AngerJ[nu, mu, z]",
     "url": "documentation/special-functions/AngerJ/"
   },
   {
@@ -878,6 +974,38 @@
     "status": "Stable",
     "summary": "Animate[expr, {t, tmin, tmax}, opts...]",
     "url": "documentation/graphics/Animate/"
+  },
+  {
+    "name": "AnimationDirection",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "AnimationDirection",
+    "url": "documentation/graphics/AnimationDirection/"
+  },
+  {
+    "name": "AnimationRate",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "AnimationRate",
+    "url": "documentation/graphics/AnimationRate/"
+  },
+  {
+    "name": "AnimationRepetitions",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "AnimationRepetitions",
+    "url": "documentation/graphics/AnimationRepetitions/"
+  },
+  {
+    "name": "AnimationRunning",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "AnimationRunning",
+    "url": "documentation/graphics/AnimationRunning/"
   },
   {
     "name": "Annulus",
@@ -902,6 +1030,14 @@
     "status": "Stable",
     "summary": "Apart[expr]",
     "url": "documentation/algebra/Apart/"
+  },
+  {
+    "name": "AppearanceElements",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "AppearanceElements",
+    "url": "documentation/graphics/AppearanceElements/"
   },
   {
     "name": "AppellF1",
@@ -1089,19 +1225,19 @@
   },
   {
     "name": "ArgMax",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Calculus",
+    "slug": "calculus",
     "status": "Stable",
     "summary": "ArgMax[f, x] / ArgMax[{f, cons}, {x, y, ...}]",
-    "url": "documentation/other-advanced/ArgMax/"
+    "url": "documentation/calculus/ArgMax/"
   },
   {
     "name": "ArgMin",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Calculus",
+    "slug": "calculus",
     "status": "Stable",
     "summary": "ArgMin[f, x] / ArgMin[{f, cons}, {x, y, ...}]",
-    "url": "documentation/other-advanced/ArgMin/"
+    "url": "documentation/calculus/ArgMin/"
   },
   {
     "name": "Array",
@@ -1176,12 +1312,20 @@
     "url": "documentation/data-structures/ArrayRules/"
   },
   {
+    "name": "Arrow",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Arrow[{{x1,y1}, {x2,y2}, ...}]",
+    "url": "documentation/graphics/Arrow/"
+  },
+  {
     "name": "AspectRatio",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Stable",
     "summary": "AspectRatio",
-    "url": "documentation/other-advanced/AspectRatio/"
+    "url": "documentation/graphics/AspectRatio/"
   },
   {
     "name": "Assert",
@@ -1248,6 +1392,14 @@
     "url": "documentation/simplification/Assuming/"
   },
   {
+    "name": "Assumptions",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Assumptions",
+    "url": "documentation/expression-information/Assumptions/"
+  },
+  {
     "name": "AtomQ",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -1262,6 +1414,22 @@
     "status": "Stable",
     "summary": "Attributes[s] gives the list of attributes for s.",
     "url": "documentation/expression-information/Attributes/"
+  },
+  {
+    "name": "Automatic",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Automatic",
+    "url": "documentation/expression-information/Automatic/"
+  },
+  {
+    "name": "Backward",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "Backward",
+    "url": "documentation/graphics/Backward/"
   },
   {
     "name": "Band",
@@ -1297,11 +1465,11 @@
   },
   {
     "name": "BarSpacing",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "BarSpacing",
-    "url": "documentation/other-advanced/BarSpacing/"
+    "url": "documentation/graphics/BarSpacing/"
   },
   {
     "name": "BarnesG",
@@ -1424,6 +1592,14 @@
     "url": "documentation/special-functions/Beta/"
   },
   {
+    "name": "BetaDistribution",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "BetaDistribution[a, b] represents the beta distribution on [0, 1] with shape parameters a, b > 0: PDF x^(a-1) (1-x)^(b-1)/Beta[a, b], CDF BetaRegularized[x, a, b], Quantile InverseBetaRegularized[q, a, b], Mean a/(a+b), Variance a b/((a+b)^2 (1+a+b)). Supported by PDF, CDF, Quantile, InverseCDF, Mean, Median, Variance and RandomVariate.",
+    "url": "documentation/statistics/BetaDistribution/"
+  },
+  {
     "name": "BetaRegularized",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -1456,6 +1632,22 @@
     "url": "documentation/image-processing/Binarize/"
   },
   {
+    "name": "BinaryDeserialize",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "BinaryDeserialize[bytes]",
+    "url": "documentation/file-io/BinaryDeserialize/"
+  },
+  {
+    "name": "BinarySerialize",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "BinarySerialize[expr]",
+    "url": "documentation/file-io/BinarySerialize/"
+  },
+  {
     "name": "Binomial",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -1465,11 +1657,11 @@
   },
   {
     "name": "BinomialDistribution",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Statistics",
+    "slug": "statistics",
     "status": "Stable",
     "summary": "BinomialDistribution[n, p] represents the binomial distribution of the number of successes in n >= 0 trials of probability p: PDF Binomial[n, k] p^k (1-p)^(n-k), Mean n p, Variance n p (1-p). Supported by PDF, CDF (a step function), Quantile (least k with CDF >= q) and InverseCDF.",
-    "url": "documentation/other-advanced/BinomialDistribution/"
+    "url": "documentation/statistics/BinomialDistribution/"
   },
   {
     "name": "BipartiteGraphQ",
@@ -1561,11 +1753,11 @@
   },
   {
     "name": "Black",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Black",
-    "url": "documentation/other-advanced/Black/"
+    "url": "documentation/graphics/Black/"
   },
   {
     "name": "BlackmanHarrisWindow",
@@ -1620,7 +1812,7 @@
     "category": "Scoping Constructs",
     "slug": "scoping-constructs",
     "status": "Stable",
-    "summary": "Block[{x, y, ...}, expr] evaluates expr with local values for x, y, ....",
+    "summary": "Block[{x, y, ...}, expr] evaluates expr with local values for x, y, .... Block[{x = x0, ...}, expr] gives x the value x0 for the duration; Block[{x := x0, ...}, expr] the delayed value x0.",
     "url": "documentation/scoping-constructs/Block/"
   },
   {
@@ -1633,11 +1825,11 @@
   },
   {
     "name": "Blue",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Blue",
-    "url": "documentation/other-advanced/Blue/"
+    "url": "documentation/graphics/Blue/"
   },
   {
     "name": "BohmanWindow",
@@ -1680,6 +1872,14 @@
     "url": "documentation/control-flow/BooleanTable/"
   },
   {
+    "name": "BoundaryStyle",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "BoundaryStyle",
+    "url": "documentation/graphics/BoundaryStyle/"
+  },
+  {
     "name": "BoxMatrix",
     "category": "Image Processing",
     "slug": "image-processing",
@@ -1697,11 +1897,11 @@
   },
   {
     "name": "Brown",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Brown",
-    "url": "documentation/other-advanced/Brown/"
+    "url": "documentation/graphics/Brown/"
   },
   {
     "name": "ButterworthFilterModel",
@@ -1713,11 +1913,11 @@
   },
   {
     "name": "Byte",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "Byte",
-    "url": "documentation/other-advanced/Byte/"
+    "url": "documentation/file-io/Byte/"
   },
   {
     "name": "ByteCount",
@@ -1726,6 +1926,14 @@
     "status": "Stable",
     "summary": "ByteCount[expr] gives the number of bytes used internally by Mathilda to store expr.",
     "url": "documentation/expression-information/ByteCount/"
+  },
+  {
+    "name": "C",
+    "category": "Solutions of Equations",
+    "slug": "solutions-of-equations",
+    "status": "Stable",
+    "summary": "C[i]",
+    "url": "documentation/solutions-of-equations/C/"
   },
   {
     "name": "CDF",
@@ -1857,11 +2065,11 @@
   },
   {
     "name": "Character",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "Character",
-    "url": "documentation/other-advanced/Character/"
+    "url": "documentation/file-io/Character/"
   },
   {
     "name": "CharacterRange",
@@ -1889,19 +2097,19 @@
   },
   {
     "name": "ChartLabels",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "ChartLabels",
-    "url": "documentation/other-advanced/ChartLabels/"
+    "url": "documentation/graphics/ChartLabels/"
   },
   {
     "name": "ChartStyle",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "ChartStyle",
-    "url": "documentation/other-advanced/ChartStyle/"
+    "url": "documentation/graphics/ChartStyle/"
   },
   {
     "name": "Chebyshev1FilterModel",
@@ -1952,12 +2160,20 @@
     "url": "documentation/control-flow/CheckAbort/"
   },
   {
+    "name": "ChessboardDistance",
+    "category": "Image Processing",
+    "slug": "image-processing",
+    "status": "Stable",
+    "summary": "ChessboardDistance",
+    "url": "documentation/image-processing/ChessboardDistance/"
+  },
+  {
     "name": "ChiSquareDistribution",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Statistics",
+    "slug": "statistics",
     "status": "Stable",
     "summary": "ChiSquareDistribution[nu] represents the chi-square distribution with nu > 0 degrees of freedom: PDF x^(nu/2-1) E^(-x/2)/(2^(nu/2) Gamma[nu/2]) for x > 0, CDF GammaRegularized[nu/2, 0, x/2], Mean nu, Variance 2 nu. Quantile and InverseCDF give 2 InverseGammaRegularized[nu/2, 0, q].",
-    "url": "documentation/other-advanced/ChiSquareDistribution/"
+    "url": "documentation/statistics/ChiSquareDistribution/"
   },
   {
     "name": "ChineseRemainder",
@@ -2000,6 +2216,14 @@
     "url": "documentation/elementary-functions/Chop/"
   },
   {
+    "name": "Circle",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Circle[{x,y}, r]",
+    "url": "documentation/graphics/Circle/"
+  },
+  {
     "name": "CirculantGraph",
     "category": "Graphs",
     "slug": "graphs",
@@ -2009,11 +2233,11 @@
   },
   {
     "name": "ClassifierFunction",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
     "status": "Stable",
     "summary": "ClassifierFunction[method, parameters, featureCount, k] is the fitted classifier Classify returns. Apply it to a feature vector to get a class, or to a feature vector and \"Probabilities\" to get one rule per class, \"TopProbabilities\" (or {\"TopProbabilities\", n}) for those of nonzero probability most likely first, or \"Decision\" for the class.",
-    "url": "documentation/other-advanced/ClassifierFunction/"
+    "url": "documentation/machine-learning/ClassifierFunction/"
   },
   {
     "name": "Classify",
@@ -2046,6 +2270,14 @@
     "status": "Stable",
     "summary": "ClearAttributes[s, attr] removes attr from the list of attributes of s.",
     "url": "documentation/expression-information/ClearAttributes/"
+  },
+  {
+    "name": "ClebschGordan",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "ClebschGordan[{j1, m1}, {j2, m2}, {j, m}]",
+    "url": "documentation/special-functions/ClebschGordan/"
   },
   {
     "name": "Clip",
@@ -2153,11 +2385,11 @@
   },
   {
     "name": "CombinerFunction",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "String Operations",
+    "slug": "string-operations",
     "status": "Experimental",
     "summary": "CombinerFunction",
-    "url": "documentation/other-advanced/CombinerFunction/"
+    "url": "documentation/string-operations/CombinerFunction/"
   },
   {
     "name": "Commonest",
@@ -2273,11 +2505,19 @@
   },
   {
     "name": "ComplexQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Experimental",
     "summary": "ComplexQ[expr]",
-    "url": "documentation/other-advanced/ComplexQ/"
+    "url": "documentation/expression-information/ComplexQ/"
+  },
+  {
+    "name": "Complexes",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Complexes",
+    "url": "documentation/expression-information/Complexes/"
   },
   {
     "name": "ComposeList",
@@ -2318,6 +2558,14 @@
     "status": "Stable",
     "summary": "expr1; expr2; ... evaluates its arguments in sequence, returning the last result.",
     "url": "documentation/assignment-and-rules/CompoundExpression/"
+  },
+  {
+    "name": "Condition",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
+    "status": "Stable",
+    "summary": "Condition[patt, test], written patt /; test",
+    "url": "documentation/pattern-matching/Condition/"
   },
   {
     "name": "ConditionalExpression",
@@ -2409,11 +2657,11 @@
   },
   {
     "name": "ContourLabels",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "ContourLabels",
-    "url": "documentation/other-advanced/ContourLabels/"
+    "url": "documentation/graphics/ContourLabels/"
   },
   {
     "name": "ContourPlot",
@@ -2433,27 +2681,35 @@
   },
   {
     "name": "ContourShading",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "ContourShading",
-    "url": "documentation/other-advanced/ContourShading/"
+    "url": "documentation/graphics/ContourShading/"
   },
   {
     "name": "ContourStyle",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "ContourStyle",
-    "url": "documentation/other-advanced/ContourStyle/"
+    "url": "documentation/graphics/ContourStyle/"
   },
   {
     "name": "Contours",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Contours",
-    "url": "documentation/other-advanced/Contours/"
+    "url": "documentation/graphics/Contours/"
+  },
+  {
+    "name": "ControlPlacement",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "ControlPlacement",
+    "url": "documentation/graphics/ControlPlacement/"
   },
   {
     "name": "Convergents",
@@ -2697,11 +2953,11 @@
   },
   {
     "name": "Cyan",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Cyan",
-    "url": "documentation/other-advanced/Cyan/"
+    "url": "documentation/graphics/Cyan/"
   },
   {
     "name": "CycleGraph",
@@ -2760,12 +3016,36 @@
     "url": "documentation/graphics/Darker/"
   },
   {
+    "name": "Dashed",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Dashed",
+    "url": "documentation/graphics/Dashed/"
+  },
+  {
+    "name": "Dashing",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Dashing[{r1, r2, ...}]",
+    "url": "documentation/graphics/Dashing/"
+  },
+  {
+    "name": "DataRange",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "DataRange",
+    "url": "documentation/graphics/DataRange/"
+  },
+  {
     "name": "DataType",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Packed arrays",
+    "slug": "packed-arrays",
     "status": "Stable",
     "summary": "DataType[a]",
-    "url": "documentation/other-advanced/DataType/"
+    "url": "documentation/packed-arrays/DataType/"
   },
   {
     "name": "DateList",
@@ -2790,6 +3070,14 @@
     "status": "Stable",
     "summary": "DaubechiesWavelet[n] represents the Daubechies wavelet with n vanishing moments",
     "url": "documentation/special-functions/DaubechiesWavelet/"
+  },
+  {
+    "name": "DawsonF",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "DawsonF[z]",
+    "url": "documentation/special-functions/DawsonF/"
   },
   {
     "name": "Decapitalize",
@@ -2832,12 +3120,28 @@
     "url": "documentation/assignment-and-rules/Decrement/"
   },
   {
+    "name": "DedekindEta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "DedekindEta[tau]",
+    "url": "documentation/special-functions/DedekindEta/"
+  },
+  {
     "name": "Default",
     "category": "Pattern Matching",
     "slug": "pattern-matching",
     "status": "Stable",
     "summary": "Default[f]",
     "url": "documentation/pattern-matching/Default/"
+  },
+  {
+    "name": "DefaultDuration",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "DefaultDuration",
+    "url": "documentation/graphics/DefaultDuration/"
   },
   {
     "name": "DefaultValues",
@@ -3048,6 +3352,14 @@
     "url": "documentation/arithmetic/Differences/"
   },
   {
+    "name": "DigitCharacter",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "DigitCharacter",
+    "url": "documentation/string-operations/DigitCharacter/"
+  },
+  {
     "name": "DigitCount",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -3089,11 +3401,11 @@
   },
   {
     "name": "DimensionReducerFunction",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
     "status": "Stable",
     "summary": "DimensionReducerFunction[method, {means, loadings...}, featureCount, reducedDimension] is the reusable reducer DimensionReduction returns. Apply it to a feature vector, or to a matrix of them, to project into the reduced space.",
-    "url": "documentation/other-advanced/DimensionReducerFunction/"
+    "url": "documentation/machine-learning/DimensionReducerFunction/"
   },
   {
     "name": "DimensionReduction",
@@ -3110,6 +3422,14 @@
     "status": "Stable",
     "summary": "Dimensions[expr]",
     "url": "documentation/structural-manipulation/Dimensions/"
+  },
+  {
+    "name": "DiracDelta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "DiracDelta[x]",
+    "url": "documentation/special-functions/DiracDelta/"
   },
   {
     "name": "DirectedGraph",
@@ -3134,6 +3454,14 @@
     "status": "Stable",
     "summary": "DirectedInfinity[z] represents an infinite quantity in the direction of the complex number z; it evaluates to the canonical Infinity, -Infinity or c Infinity with c = z/Abs[z], and DirectedInfinity[] (or [0]) to ComplexInfinity.",
     "url": "documentation/arithmetic/DirectedInfinity/"
+  },
+  {
+    "name": "Directive",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Directive[g1, g2, ...]",
+    "url": "documentation/graphics/Directive/"
   },
   {
     "name": "Directory",
@@ -3224,12 +3552,28 @@
     "url": "documentation/algebra/Discriminant/"
   },
   {
+    "name": "Disk",
+    "category": "Computational geometry",
+    "slug": "geometry",
+    "status": "Stable",
+    "summary": "Disk[{x,y}, r]",
+    "url": "documentation/geometry/Disk/"
+  },
+  {
     "name": "Dispatch",
     "category": "Assignment and Rules",
     "slug": "assignment-and-rules",
     "status": "Stable",
     "summary": "Dispatch[{lhs1 -> rhs1, lhs2 -> rhs2, ...}]",
     "url": "documentation/assignment-and-rules/Dispatch/"
+  },
+  {
+    "name": "DisplayForm",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "DisplayForm[boxes]",
+    "url": "documentation/expression-information/DisplayForm/"
   },
   {
     "name": "DistanceTransform",
@@ -3328,6 +3672,22 @@
     "url": "documentation/linear-algebra/Dot/"
   },
   {
+    "name": "DotDashed",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "DotDashed",
+    "url": "documentation/graphics/DotDashed/"
+  },
+  {
+    "name": "Dotted",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Dotted",
+    "url": "documentation/graphics/Dotted/"
+  },
+  {
     "name": "DownValues",
     "category": "Assignment and Rules",
     "slug": "assignment-and-rules",
@@ -3358,6 +3718,14 @@
     "status": "Stable",
     "summary": "Dt[f] gives the total derivative of f.",
     "url": "documentation/calculus/Dt/"
+  },
+  {
+    "name": "DumpSave",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "DumpSave[\"file.mx\", symbol]",
+    "url": "documentation/file-io/DumpSave/"
   },
   {
     "name": "DuplicateFreeQ",
@@ -3592,6 +3960,14 @@
     "url": "documentation/special-functions/EllipticK/"
   },
   {
+    "name": "EllipticNomeQ",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "EllipticNomeQ[m]",
+    "url": "documentation/special-functions/EllipticNomeQ/"
+  },
+  {
     "name": "EllipticPi",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -3633,11 +4009,27 @@
   },
   {
     "name": "EndOfFile",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "EndOfFile",
-    "url": "documentation/other-advanced/EndOfFile/"
+    "url": "documentation/file-io/EndOfFile/"
+  },
+  {
+    "name": "EndOfLine",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "EndOfLine",
+    "url": "documentation/string-operations/EndOfLine/"
+  },
+  {
+    "name": "EndOfString",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "EndOfString",
+    "url": "documentation/string-operations/EndOfString/"
   },
   {
     "name": "EndPackage",
@@ -3702,6 +4094,14 @@
     "status": "Stable",
     "summary": "Erfi[z]",
     "url": "documentation/special-functions/Erfi/"
+  },
+  {
+    "name": "ErlangDistribution",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "ErlangDistribution[k, l] represents the Erlang distribution with integer shape k > 0 and rate l > 0 (GammaDistribution[k, 1/l]): CDF GammaRegularized[k, 0, l x], Quantile InverseGammaRegularized[k, 0, q]/l, Mean k/l, Variance k/l^2.",
+    "url": "documentation/statistics/ErlangDistribution/"
   },
   {
     "name": "Erosion",
@@ -3777,11 +4177,11 @@
   },
   {
     "name": "ExactNumberQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "ExactNumberQ[expr]",
-    "url": "documentation/other-advanced/ExactNumberQ/"
+    "url": "documentation/expression-information/ExactNumberQ/"
   },
   {
     "name": "Exists",
@@ -3897,11 +4297,11 @@
   },
   {
     "name": "Expression",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "Expression",
-    "url": "documentation/other-advanced/Expression/"
+    "url": "documentation/file-io/Expression/"
   },
   {
     "name": "ExtendedGCD",
@@ -4144,6 +4544,14 @@
     "url": "documentation/flint/Zeta/"
   },
   {
+    "name": "FRatioDistribution",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "FRatioDistribution[n, m] represents the F-ratio distribution with n, m > 0 degrees of freedom: CDF BetaRegularized[n x/(m + n x), n/2, m/2], Quantile m (-1 + 1/InverseBetaRegularized[1, -q, m/2, n/2])/n.",
+    "url": "documentation/statistics/FRatioDistribution/"
+  },
+  {
     "name": "Factor",
     "category": "Algebra",
     "slug": "algebra",
@@ -4224,6 +4632,14 @@
     "url": "documentation/arithmetic/FactorialPower/"
   },
   {
+    "name": "False",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "False",
+    "url": "documentation/control-flow/False/"
+  },
+  {
     "name": "Fibonacci",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -4233,11 +4649,11 @@
   },
   {
     "name": "File",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "File[\"name\"]",
-    "url": "documentation/other-advanced/File/"
+    "url": "documentation/file-io/File/"
   },
   {
     "name": "FileBaseName",
@@ -4326,6 +4742,22 @@
     "status": "Stable",
     "summary": "FilterRules[rules, spec]",
     "url": "documentation/assignment-and-rules/FilterRules/"
+  },
+  {
+    "name": "FindArgMax",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "FindArgMax[f, {x, x0}] gives the position {x*} of a local maximum of f found from x = x0; FindArgMax[f, {{x, x0}, {y, y0}, ...}] the list {x*, y*, ...}; FindArgMax[{f, cons}, vars] subject to constraints.  The position part of FindMaximum[...], always a list, taking the same variable specifications and options.",
+    "url": "documentation/numerical-calculus/FindArgMax/"
+  },
+  {
+    "name": "FindArgMin",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "FindArgMin[f, {x, x0}] gives the position {x*} of a local minimum of f found from x = x0; FindArgMin[f, {{x, x0}, {y, y0}, ...}] the list {x*, y*, ...}; FindArgMin[{f, cons}, vars] subject to constraints.  The position part of FindMinimum[...], always a list, taking the same variable specifications and options; messages carry FindArgMin.",
+    "url": "documentation/numerical-calculus/FindArgMin/"
   },
   {
     "name": "FindClique",
@@ -4448,6 +4880,14 @@
     "url": "documentation/graphs/FindKClique/"
   },
   {
+    "name": "FindMaxValue",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "FindMaxValue[f, {x, x0}] gives the value of f at a local maximum found from x = x0; FindMaxValue[{f, cons}, vars] subject to constraints.  The value part of FindMaximum[...], taking the same variable specifications and options.",
+    "url": "documentation/numerical-calculus/FindMaxValue/"
+  },
+  {
     "name": "FindMaximum",
     "category": "Numerical Calculus",
     "slug": "numerical-calculus",
@@ -4462,6 +4902,14 @@
     "status": "Stable",
     "summary": "FindMaximumFlow[g, s, t] gives the value of a maximum flow from s to t (s and t may be lists of sources and sinks). FindMaximumFlow[g, s, t, \"prop\"] gives \"FlowValue\", \"FlowMatrix\" (dense n x n matrix of edge flows) or \"EdgeList\" (edges carrying flow, oriented along it). Capacities come from the EdgeCapacity -> {c1, ...} option (EdgeList order), else from g's own EdgeCapacity, else 1; EdgeWeight is ignored; VertexCapacity -> {c1, ...} caps the flow through each vertex. Undirected edges carry flow either way. Dinic's algorithm; exact for integer capacities.",
     "url": "documentation/graphs/FindMaximumFlow/"
+  },
+  {
+    "name": "FindMinValue",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "FindMinValue[f, {x, x0}] gives the value of f at a local minimum found from x = x0; FindMinValue[{f, cons}, vars] subject to constraints.  The value part of FindMinimum[...], taking the same variable specifications and options.",
+    "url": "documentation/numerical-calculus/FindMinValue/"
   },
   {
     "name": "FindMinimum",
@@ -4744,6 +5192,22 @@
     "url": "documentation/expression-information/FortranForm/"
   },
   {
+    "name": "Forward",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "Forward",
+    "url": "documentation/graphics/Forward/"
+  },
+  {
+    "name": "ForwardBackward",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "ForwardBackward",
+    "url": "documentation/graphics/ForwardBackward/"
+  },
+  {
     "name": "Fourier",
     "category": "Fourier Transforms",
     "slug": "fourier-transforms",
@@ -4777,11 +5241,11 @@
   },
   {
     "name": "FourierParameters",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Fourier Transforms",
+    "slug": "fourier-transforms",
     "status": "Experimental",
     "summary": "FourierParameters is an option for Fourier and InverseFourier that",
-    "url": "documentation/other-advanced/FourierParameters/"
+    "url": "documentation/fourier-transforms/FourierParameters/"
   },
   {
     "name": "FourierResample",
@@ -4817,27 +5281,27 @@
   },
   {
     "name": "Frame",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Stable",
     "summary": "Frame",
-    "url": "documentation/other-advanced/Frame/"
+    "url": "documentation/graphics/Frame/"
   },
   {
     "name": "FrameStyle",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "FrameStyle",
-    "url": "documentation/other-advanced/FrameStyle/"
+    "url": "documentation/graphics/FrameStyle/"
   },
   {
     "name": "FrameTicks",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "FrameTicks",
-    "url": "documentation/other-advanced/FrameTicks/"
+    "url": "documentation/graphics/FrameTicks/"
   },
   {
     "name": "FreeQ",
@@ -4944,6 +5408,14 @@
     "url": "documentation/expression-information/FullForm/"
   },
   {
+    "name": "FullSimplify",
+    "category": "Simplification",
+    "slug": "simplification",
+    "status": "Stable",
+    "summary": "FullSimplify[expr] tries a wide range of transformations on expr involving elementary and special functions and returns the simplest form it finds. FullSimplify[expr, assum] simplifies using the assumptions assum. It yields at least as simple a form as Simplify. Options: ComplexityFunction, TransformationFunctions, and TimeConstraint -> {tLoc, tTot}.",
+    "url": "documentation/simplification/FullSimplify/"
+  },
+  {
     "name": "Function",
     "category": "Functional Programming",
     "slug": "functional-programming",
@@ -4960,6 +5432,14 @@
     "url": "documentation/special-functions/FunctionExpand/"
   },
   {
+    "name": "FunctionInterpolation",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "FunctionInterpolation[expr, {x, xmin, xmax}] evaluates expr at numeric x, refining the sample grid adaptively, and returns an InterpolatingFunction approximating expr on [xmin, xmax].",
+    "url": "documentation/numerical-calculus/FunctionInterpolation/"
+  },
+  {
     "name": "GCD",
     "category": "Number Theory",
     "slug": "number-theory",
@@ -4974,6 +5454,14 @@
     "status": "Stable",
     "summary": "Gamma[z]",
     "url": "documentation/special-functions/Gamma/"
+  },
+  {
+    "name": "GammaDistribution",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "GammaDistribution[a, b] represents the gamma distribution with shape a > 0 and scale b > 0: PDF x^(a-1) E^(-x/b)/(b^a Gamma[a]) for x > 0, CDF GammaRegularized[a, 0, x/b], Quantile b InverseGammaRegularized[a, 0, q], Mean a b, Variance a b^2. Supported by PDF, CDF, Quantile, InverseCDF, Mean, Median, Variance and RandomVariate.",
+    "url": "documentation/statistics/GammaDistribution/"
   },
   {
     "name": "GammaRegularized",
@@ -5264,6 +5752,22 @@
     "url": "documentation/graphs/GraphUnion/"
   },
   {
+    "name": "Graphics",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Graphics[primitives, opts...]",
+    "url": "documentation/graphics/Graphics/"
+  },
+  {
+    "name": "Graphics3D",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Graphics3D[primitives, opts...]",
+    "url": "documentation/graphics/Graphics3D/"
+  },
+  {
     "name": "GraphicsArray",
     "category": "Graphics",
     "slug": "graphics",
@@ -5297,11 +5801,19 @@
   },
   {
     "name": "Gray",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Gray",
-    "url": "documentation/other-advanced/Gray/"
+    "url": "documentation/graphics/Gray/"
+  },
+  {
+    "name": "GrayLevel",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "GrayLevel[g]",
+    "url": "documentation/graphics/GrayLevel/"
   },
   {
     "name": "Greater",
@@ -5321,11 +5833,11 @@
   },
   {
     "name": "Green",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Green",
-    "url": "documentation/other-advanced/Green/"
+    "url": "documentation/graphics/Green/"
   },
   {
     "name": "GridGraph",
@@ -5376,6 +5888,14 @@
     "url": "documentation/lists-and-iteration/GroupOrder/"
   },
   {
+    "name": "Gudermannian",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "Gudermannian[z]",
+    "url": "documentation/elementary-functions/Gudermannian/"
+  },
+  {
     "name": "HITSCentrality",
     "category": "Graphs",
     "slug": "graphs",
@@ -5414,6 +5934,22 @@
     "status": "Stable",
     "summary": "HammingWindow[x] gives the HammingWindow window function of x: 25/46 + 21/46 Cos[2 Pi x] for |x| <= 1/2, 0 outside.",
     "url": "documentation/signal-processing/HammingWindow/"
+  },
+  {
+    "name": "HankelH1",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "HankelH1[nu, z]",
+    "url": "documentation/special-functions/HankelH1/"
+  },
+  {
+    "name": "HankelH2",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "HankelH2[nu, z]",
+    "url": "documentation/special-functions/HankelH2/"
   },
   {
     "name": "HankelMatrix",
@@ -5472,6 +6008,14 @@
     "url": "documentation/expression-information/Hash/"
   },
   {
+    "name": "Haversine",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "Haversine[z]",
+    "url": "documentation/elementary-functions/Haversine/"
+  },
+  {
     "name": "Head",
     "category": "Structural Manipulation",
     "slug": "structural-manipulation",
@@ -5494,6 +6038,14 @@
     "status": "Stable",
     "summary": "HeavisidePi[x]",
     "url": "documentation/elementary-functions/HeavisidePi/"
+  },
+  {
+    "name": "HeavisideTheta",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "HeavisideTheta[x] represents the Heaviside theta function, 0 for x < 0 and 1 for x > 0; HeavisideTheta[0] has no value and stays unevaluated. HeavisideTheta[x1, x2, ...] is the multidimensional theta function, 1 only when every xi is positive. D[HeavisideTheta[x], x] = DiracDelta[x].",
+    "url": "documentation/special-functions/HeavisideTheta/"
   },
   {
     "name": "HermiteDecomposition",
@@ -5526,6 +6078,14 @@
     "status": "Stable",
     "summary": "HessenbergDecomposition[m]",
     "url": "documentation/linear-algebra/HessenbergDecomposition/"
+  },
+  {
+    "name": "HexadecimalCharacter",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "HexadecimalCharacter",
+    "url": "documentation/string-operations/HexadecimalCharacter/"
   },
   {
     "name": "HighpassFilter",
@@ -5593,11 +6153,11 @@
   },
   {
     "name": "HoldFirst",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Experimental",
     "summary": "HoldFirst",
-    "url": "documentation/other-advanced/HoldFirst/"
+    "url": "documentation/expression-information/HoldFirst/"
   },
   {
     "name": "HoldForm",
@@ -5617,11 +6177,11 @@
   },
   {
     "name": "HoldRest",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Experimental",
     "summary": "HoldRest",
-    "url": "documentation/other-advanced/HoldRest/"
+    "url": "documentation/expression-information/HoldRest/"
   },
   {
     "name": "HolomorphicDifferentials",
@@ -5654,6 +6214,14 @@
     "status": "Stable",
     "summary": "HornerForm[poly]",
     "url": "documentation/algebra/HornerForm/"
+  },
+  {
+    "name": "Hue",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Hue[h]",
+    "url": "documentation/graphics/Hue/"
   },
   {
     "name": "HurwitzZeta",
@@ -5728,6 +6296,14 @@
     "url": "documentation/special-functions/Hypergeometric0F1/"
   },
   {
+    "name": "Hypergeometric0F1Regularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "Hypergeometric0F1Regularized[b, z]",
+    "url": "documentation/special-functions/Hypergeometric0F1Regularized/"
+  },
+  {
     "name": "Hypergeometric1F1",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -5736,12 +6312,28 @@
     "url": "documentation/special-functions/Hypergeometric1F1/"
   },
   {
+    "name": "Hypergeometric1F1Regularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "Hypergeometric1F1Regularized[a, b, z]",
+    "url": "documentation/special-functions/Hypergeometric1F1Regularized/"
+  },
+  {
     "name": "Hypergeometric2F1",
     "category": "Special Functions",
     "slug": "special-functions",
     "status": "Stable",
     "summary": "Hypergeometric2F1[a, b, c, z]",
     "url": "documentation/special-functions/Hypergeometric2F1/"
+  },
+  {
+    "name": "Hypergeometric2F1Regularized",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "Hypergeometric2F1Regularized[a, b, c, z]",
+    "url": "documentation/special-functions/Hypergeometric2F1Regularized/"
   },
   {
     "name": "HypergeometricPFQ",
@@ -5936,6 +6528,14 @@
     "url": "documentation/control-flow/If/"
   },
   {
+    "name": "IgnoreCase",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "IgnoreCase",
+    "url": "documentation/string-operations/IgnoreCase/"
+  },
+  {
     "name": "Im",
     "category": "Arithmetic",
     "slug": "arithmetic",
@@ -6097,11 +6697,11 @@
   },
   {
     "name": "ImageSize",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "ImageSize",
-    "url": "documentation/other-advanced/ImageSize/"
+    "url": "documentation/graphics/ImageSize/"
   },
   {
     "name": "ImageType",
@@ -6126,6 +6726,14 @@
     "status": "Stable",
     "summary": "Import[\"file\"] reads a raster image file (PNG, JPEG, BMP, GIF, TGA, PSD, HDR, PNM) and returns an Image. Import[\"file\", \"Image\"] is the same. Samples are scaled by 1/255 into the unit interval, so the result is a \"Real\" image whatever the file's bit depth, and the file's channel count is preserved -- grey stays 1 channel, RGBA keeps its alpha. Gives $Failed for a missing or malformed file.",
     "url": "documentation/file-io/Import/"
+  },
+  {
+    "name": "ImportString",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "ImportString[\"data\", \"format\"] imports data in the given format from a string, as Import does from a file: \"Text\", \"String\", \"Lines\", \"Words\", \"Table\", \"Package\" (evaluates the string), \"Image\", \"MTX\", \"HDF5\" and the other formats and elements of Import.",
+    "url": "documentation/file-io/ImportString/"
   },
   {
     "name": "Inactive",
@@ -6193,11 +6801,27 @@
   },
   {
     "name": "InexactNumberQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "InexactNumberQ[expr]",
-    "url": "documentation/other-advanced/InexactNumberQ/"
+    "url": "documentation/expression-information/InexactNumberQ/"
+  },
+  {
+    "name": "Infinity",
+    "category": "Mathematical Constants",
+    "slug": "mathematical-constants",
+    "status": "Stable",
+    "summary": "Infinity",
+    "url": "documentation/mathematical-constants/Infinity/"
+  },
+  {
+    "name": "InfixNotation",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "InfixNotation[token, head] reads a named infix character as head[a,b] and prints it between a and b.",
+    "url": "documentation/expression-information/InfixNotation/"
   },
   {
     "name": "Information",
@@ -6206,6 +6830,14 @@
     "status": "Stable",
     "summary": "Information[symbol] or ??symbol gives the usage message of symbol, then its",
     "url": "documentation/expression-information/Information/"
+  },
+  {
+    "name": "InitializationValue",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "InitializationValue[$name]",
+    "url": "documentation/file-io/InitializationValue/"
   },
   {
     "name": "Inner",
@@ -6225,11 +6857,11 @@
   },
   {
     "name": "InputStream",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "InputStream[\"name\", n]",
-    "url": "documentation/other-advanced/InputStream/"
+    "url": "documentation/file-io/InputStream/"
   },
   {
     "name": "Insert",
@@ -6241,11 +6873,19 @@
   },
   {
     "name": "InsertionFunction",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "String Operations",
+    "slug": "string-operations",
     "status": "Experimental",
     "summary": "InsertionFunction",
-    "url": "documentation/other-advanced/InsertionFunction/"
+    "url": "documentation/string-operations/InsertionFunction/"
+  },
+  {
+    "name": "Integer",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Integer",
+    "url": "documentation/expression-information/Integer/"
   },
   {
     "name": "IntegerDigits",
@@ -6320,6 +6960,14 @@
     "url": "documentation/arithmetic/IntegerString/"
   },
   {
+    "name": "Integers",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Integers",
+    "url": "documentation/expression-information/Integers/"
+  },
+  {
     "name": "IntegralBasis",
     "category": "Algebraic Curves",
     "slug": "algebraic-curves",
@@ -6360,6 +7008,22 @@
     "url": "documentation/functional-programming/Interpolation/"
   },
   {
+    "name": "Interpretation",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Interpretation[e, expr]",
+    "url": "documentation/expression-information/Interpretation/"
+  },
+  {
+    "name": "InterpretationBox",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "InterpretationBox[boxes, expr]",
+    "url": "documentation/expression-information/InterpretationBox/"
+  },
+  {
     "name": "InterquartileRange",
     "category": "Statistics",
     "slug": "statistics",
@@ -6385,35 +7049,35 @@
   },
   {
     "name": "Interval",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
     "status": "Stable",
     "summary": "Interval[{min, max}] represents the range of real values between min and max, inclusive. Interval[{a1,b1}, {a2,b2}, ...] is the union of the ranges. Arithmetic and elementary functions thread through intervals, producing rigorous enclosures; exact endpoints are kept exact.",
-    "url": "documentation/other-advanced/Interval/"
+    "url": "documentation/arithmetic/Interval/"
   },
   {
     "name": "IntervalIntersection",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
     "status": "Stable",
     "summary": "IntervalIntersection[i1, i2, ...] gives the interval representing the intersection of the intervals ij (Interval[] if they are disjoint).",
-    "url": "documentation/other-advanced/IntervalIntersection/"
+    "url": "documentation/arithmetic/IntervalIntersection/"
   },
   {
     "name": "IntervalMemberQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
     "status": "Stable",
     "summary": "IntervalMemberQ[interval, x] gives True if x lies within interval, and False otherwise. IntervalMemberQ[interval, other] tests whether the interval other is wholly contained in interval.",
-    "url": "documentation/other-advanced/IntervalMemberQ/"
+    "url": "documentation/arithmetic/IntervalMemberQ/"
   },
   {
     "name": "IntervalUnion",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Arithmetic",
+    "slug": "arithmetic",
     "status": "Stable",
     "summary": "IntervalUnion[i1, i2, ...] gives the interval representing the union of the intervals ij.",
-    "url": "documentation/other-advanced/IntervalUnion/"
+    "url": "documentation/arithmetic/IntervalUnion/"
   },
   {
     "name": "Inverse",
@@ -6446,6 +7110,14 @@
     "status": "Experimental",
     "summary": "InverseComplexCepstrum[xhat, nd] inverts ComplexCepstrum (icceps).",
     "url": "documentation/signal-processing/InverseComplexCepstrum/"
+  },
+  {
+    "name": "InverseEllipticNomeQ",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "InverseEllipticNomeQ[q]",
+    "url": "documentation/special-functions/InverseEllipticNomeQ/"
   },
   {
     "name": "InverseErf",
@@ -6520,6 +7192,46 @@
     "url": "documentation/special-functions/InverseGammaRegularized/"
   },
   {
+    "name": "InverseGudermannian",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "InverseGudermannian[z]",
+    "url": "documentation/elementary-functions/InverseGudermannian/"
+  },
+  {
+    "name": "InverseHaversine",
+    "category": "Elementary Functions",
+    "slug": "elementary-functions",
+    "status": "Stable",
+    "summary": "InverseHaversine[z]",
+    "url": "documentation/elementary-functions/InverseHaversine/"
+  },
+  {
+    "name": "InverseJacobiCN",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "InverseJacobiCN[v, m]",
+    "url": "documentation/special-functions/InverseJacobiCN/"
+  },
+  {
+    "name": "InverseJacobiDN",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "InverseJacobiDN[v, m]",
+    "url": "documentation/special-functions/InverseJacobiDN/"
+  },
+  {
+    "name": "InverseJacobiSN",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "InverseJacobiSN[v, m]",
+    "url": "documentation/special-functions/InverseJacobiSN/"
+  },
+  {
     "name": "InverseLaplaceTransform",
     "category": "Calculus",
     "slug": "calculus",
@@ -6568,12 +7280,116 @@
     "url": "documentation/algebraic-curves/JInvariant/"
   },
   {
+    "name": "JacobiAmplitude",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiAmplitude[u, m]",
+    "url": "documentation/special-functions/JacobiAmplitude/"
+  },
+  {
+    "name": "JacobiCD",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiCD[u, m]",
+    "url": "documentation/special-functions/JacobiCD/"
+  },
+  {
+    "name": "JacobiCN",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiCN[u, m]",
+    "url": "documentation/special-functions/JacobiCN/"
+  },
+  {
+    "name": "JacobiCS",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiCS[u, m]",
+    "url": "documentation/special-functions/JacobiCS/"
+  },
+  {
+    "name": "JacobiDC",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiDC[u, m]",
+    "url": "documentation/special-functions/JacobiDC/"
+  },
+  {
+    "name": "JacobiDN",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiDN[u, m]",
+    "url": "documentation/special-functions/JacobiDN/"
+  },
+  {
+    "name": "JacobiDS",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiDS[u, m]",
+    "url": "documentation/special-functions/JacobiDS/"
+  },
+  {
+    "name": "JacobiNC",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiNC[u, m]",
+    "url": "documentation/special-functions/JacobiNC/"
+  },
+  {
+    "name": "JacobiND",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiND[u, m]",
+    "url": "documentation/special-functions/JacobiND/"
+  },
+  {
+    "name": "JacobiNS",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiNS[u, m]",
+    "url": "documentation/special-functions/JacobiNS/"
+  },
+  {
     "name": "JacobiP",
     "category": "Special Functions",
     "slug": "special-functions",
     "status": "Stable",
     "summary": "JacobiP[n, a, b, x]",
     "url": "documentation/special-functions/JacobiP/"
+  },
+  {
+    "name": "JacobiSC",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiSC[u, m]",
+    "url": "documentation/special-functions/JacobiSC/"
+  },
+  {
+    "name": "JacobiSD",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiSD[u, m]",
+    "url": "documentation/special-functions/JacobiSD/"
+  },
+  {
+    "name": "JacobiSN",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "JacobiSN[u, m]",
+    "url": "documentation/special-functions/JacobiSN/"
   },
   {
     "name": "JacobiSymbol",
@@ -6606,6 +7422,14 @@
     "status": "Stable",
     "summary": "JoinAcross[{a1, ...}, {b1, ...}, spec]",
     "url": "documentation/data-structures/JoinAcross/"
+  },
+  {
+    "name": "Joined",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "Joined",
+    "url": "documentation/graphics/Joined/"
   },
   {
     "name": "JordanDecomposition",
@@ -6654,6 +7478,38 @@
     "status": "Stable",
     "summary": "KatzCentrality[g, a] gives the Katz centrality x = a A^T x + 1 of each vertex; KatzCentrality[g, a, b] uses b (a number or a list) in place of 1. Edge weights are ignored.",
     "url": "documentation/graphs/KatzCentrality/"
+  },
+  {
+    "name": "KelvinBei",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "KelvinBei[z] or KelvinBei[nu, z]",
+    "url": "documentation/special-functions/KelvinBei/"
+  },
+  {
+    "name": "KelvinBer",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "KelvinBer[z] or KelvinBer[nu, z]",
+    "url": "documentation/special-functions/KelvinBer/"
+  },
+  {
+    "name": "KelvinKei",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "KelvinKei[z] or KelvinKei[nu, z]",
+    "url": "documentation/special-functions/KelvinKei/"
+  },
+  {
+    "name": "KelvinKer",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "KelvinKer[z] or KelvinKer[nu, z]",
+    "url": "documentation/special-functions/KelvinKer/"
   },
   {
     "name": "Kernels",
@@ -6816,6 +7672,14 @@
     "url": "documentation/graphs/KirchhoffMatrix/"
   },
   {
+    "name": "KleinInvariantJ",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "KleinInvariantJ[tau]",
+    "url": "documentation/special-functions/KleinInvariantJ/"
+  },
+  {
     "name": "KroneckerDelta",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -6888,6 +7752,14 @@
     "url": "documentation/special-functions/LaguerreL/"
   },
   {
+    "name": "LambertW",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "LambertW[z] is ProductLog[z], the principal branch of the Lambert W function (the solution w of z == w E^w); LambertW[k, z] is the k-th branch ProductLog[k, z]. Evaluates to the ProductLog form.",
+    "url": "documentation/special-functions/LambertW/"
+  },
+  {
     "name": "LanczosWindow",
     "category": "Signal Processing",
     "slug": "signal-processing",
@@ -6896,12 +7768,28 @@
     "url": "documentation/signal-processing/LanczosWindow/"
   },
   {
+    "name": "LaplaceTransform",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "LaplaceTransform[f, t, s] gives the one-sided Laplace transform Integrate[f E^(-s t), {t, 0, Infinity}] of f as a function of s. Linear; threads over lists; an exponential factor E^(a t) shifts s -> s - a. LaplaceTransform[f, t, s, Assumptions -> a] uses the assumptions a.",
+    "url": "documentation/calculus/LaplaceTransform/"
+  },
+  {
     "name": "Laplacian",
     "category": "Calculus",
     "slug": "calculus",
     "status": "Stable",
     "summary": "Laplacian[f, {x1, ..., xn}]",
     "url": "documentation/calculus/Laplacian/"
+  },
+  {
+    "name": "Large",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Partial",
+    "summary": "Large",
+    "url": "documentation/graphics/Large/"
   },
   {
     "name": "Last",
@@ -6953,11 +7841,11 @@
   },
   {
     "name": "LearnedDistribution",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
     "status": "Stable",
     "summary": "LearnedDistribution[method, parameters, dimension, extra] is the fitted distribution LearnDistribution returns. Use it with PDF. Unlike a SPECIFIED distribution such as NormalDistribution[mu, sigma], it prints elided, because its parameters are derived rather than user-supplied.",
-    "url": "documentation/other-advanced/LearnedDistribution/"
+    "url": "documentation/machine-learning/LearnedDistribution/"
   },
   {
     "name": "LeastSquares",
@@ -7032,6 +7920,14 @@
     "url": "documentation/comparisons/LessEqual/"
   },
   {
+    "name": "LetterCharacter",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "LetterCharacter",
+    "url": "documentation/string-operations/LetterCharacter/"
+  },
+  {
     "name": "LetterQ",
     "category": "String Operations",
     "slug": "string-operations",
@@ -7057,91 +7953,91 @@
   },
   {
     "name": "LightBlue",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightBlue",
-    "url": "documentation/other-advanced/LightBlue/"
+    "url": "documentation/graphics/LightBlue/"
   },
   {
     "name": "LightBrown",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightBrown",
-    "url": "documentation/other-advanced/LightBrown/"
+    "url": "documentation/graphics/LightBrown/"
   },
   {
     "name": "LightCyan",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightCyan",
-    "url": "documentation/other-advanced/LightCyan/"
+    "url": "documentation/graphics/LightCyan/"
   },
   {
     "name": "LightGray",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightGray",
-    "url": "documentation/other-advanced/LightGray/"
+    "url": "documentation/graphics/LightGray/"
   },
   {
     "name": "LightGreen",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightGreen",
-    "url": "documentation/other-advanced/LightGreen/"
+    "url": "documentation/graphics/LightGreen/"
   },
   {
     "name": "LightMagenta",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightMagenta",
-    "url": "documentation/other-advanced/LightMagenta/"
+    "url": "documentation/graphics/LightMagenta/"
   },
   {
     "name": "LightOrange",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightOrange",
-    "url": "documentation/other-advanced/LightOrange/"
+    "url": "documentation/graphics/LightOrange/"
   },
   {
     "name": "LightPink",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightPink",
-    "url": "documentation/other-advanced/LightPink/"
+    "url": "documentation/graphics/LightPink/"
   },
   {
     "name": "LightPurple",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightPurple",
-    "url": "documentation/other-advanced/LightPurple/"
+    "url": "documentation/graphics/LightPurple/"
   },
   {
     "name": "LightRed",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightRed",
-    "url": "documentation/other-advanced/LightRed/"
+    "url": "documentation/graphics/LightRed/"
   },
   {
     "name": "LightYellow",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "LightYellow",
-    "url": "documentation/other-advanced/LightYellow/"
+    "url": "documentation/graphics/LightYellow/"
   },
   {
     "name": "Lighter",
@@ -7153,11 +8049,11 @@
   },
   {
     "name": "Lighting",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Lighting",
-    "url": "documentation/other-advanced/Lighting/"
+    "url": "documentation/graphics/Lighting/"
   },
   {
     "name": "Limit",
@@ -7166,6 +8062,14 @@
     "status": "Stable",
     "summary": "Limit[f, x -> a]",
     "url": "documentation/calculus/Limit/"
+  },
+  {
+    "name": "Line",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Line[{{x1,y1}, {x2,y2}, ...}]",
+    "url": "documentation/graphics/Line/"
   },
   {
     "name": "LineGraph",
@@ -7225,11 +8129,11 @@
   },
   {
     "name": "List",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
     "status": "Stable",
     "summary": "{e1, e2, ...} or List[e1, e2, ...]",
-    "url": "documentation/other-advanced/List/"
+    "url": "documentation/lists-and-iteration/List/"
   },
   {
     "name": "ListConvolve",
@@ -7278,6 +8182,14 @@
     "status": "Stable",
     "summary": "ListQ[expr] gives True if expr is a list (head List), False otherwise.",
     "url": "documentation/expression-information/ListQ/"
+  },
+  {
+    "name": "Listable",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Listable",
+    "url": "documentation/expression-information/Listable/"
   },
   {
     "name": "Literal",
@@ -7441,11 +8353,11 @@
   },
   {
     "name": "MachineIntegerQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "MachineIntegerQ[expr]",
-    "url": "documentation/other-advanced/MachineIntegerQ/"
+    "url": "documentation/expression-information/MachineIntegerQ/"
   },
   {
     "name": "MachineNumberQ",
@@ -7456,12 +8368,20 @@
     "url": "documentation/expression-information/MachineNumberQ/"
   },
   {
+    "name": "MachinePrecision",
+    "category": "Mathematical Constants",
+    "slug": "mathematical-constants",
+    "status": "Stable",
+    "summary": "MachinePrecision",
+    "url": "documentation/mathematical-constants/MachinePrecision/"
+  },
+  {
     "name": "Magenta",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Magenta",
-    "url": "documentation/other-advanced/Magenta/"
+    "url": "documentation/graphics/Magenta/"
   },
   {
     "name": "MakeBoxes",
@@ -7473,11 +8393,11 @@
   },
   {
     "name": "MakeExpression",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "MakeExpression[boxes, form] reads boxes into HoldComplete[expr].",
-    "url": "documentation/other-advanced/MakeExpression/"
+    "url": "documentation/expression-information/MakeExpression/"
   },
   {
     "name": "MangoldtLambda",
@@ -7681,11 +8601,11 @@
   },
   {
     "name": "MaxValue",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Calculus",
+    "slug": "calculus",
     "status": "Stable",
     "summary": "MaxValue[f, x] / MaxValue[{f, cons}, vars]",
-    "url": "documentation/other-advanced/MaxValue/"
+    "url": "documentation/calculus/MaxValue/"
   },
   {
     "name": "MaximalBy",
@@ -7768,6 +8688,14 @@
     "url": "documentation/image-processing/MedianFilter/"
   },
   {
+    "name": "Medium",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Medium",
+    "url": "documentation/graphics/Medium/"
+  },
+  {
     "name": "MeijerG",
     "category": "Special Functions",
     "slug": "special-functions",
@@ -7832,6 +8760,14 @@
     "url": "documentation/expression-information/MessageName/"
   },
   {
+    "name": "Method",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Method",
+    "url": "documentation/expression-information/Method/"
+  },
+  {
     "name": "Min",
     "category": "Data Structures",
     "slug": "data-structures",
@@ -7849,11 +8785,11 @@
   },
   {
     "name": "MinValue",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Calculus",
+    "slug": "calculus",
     "status": "Stable",
     "summary": "MinValue[f, x] / MinValue[{f, cons}, vars]",
-    "url": "documentation/other-advanced/MinValue/"
+    "url": "documentation/calculus/MinValue/"
   },
   {
     "name": "MinimalBy",
@@ -7948,16 +8884,16 @@
     "category": "Scoping Constructs",
     "slug": "scoping-constructs",
     "status": "Stable",
-    "summary": "Module[{x, y, ...}, expr] specifies that x, y, ... are local variables.",
+    "summary": "Module[{x, y, ...}, expr] specifies that x, y, ... are local variables. Module[{x = x0, ...}, expr] gives x the initial value x0; Module[{x := x0, ...}, expr] the delayed value x0, evaluated at each use (referring to the symbols outside the Module).",
     "url": "documentation/scoping-constructs/Module/"
   },
   {
     "name": "Modulus",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Algebra",
+    "slug": "algebra",
     "status": "Stable",
     "summary": "Modulus is an option for Solve.  Solve[poly == 0, x, Modulus -> p]",
-    "url": "documentation/other-advanced/Modulus/"
+    "url": "documentation/algebra/Modulus/"
   },
   {
     "name": "MoebiusMu",
@@ -8064,6 +9000,22 @@
     "url": "documentation/arithmetic/N/"
   },
   {
+    "name": "NArgMax",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NArgMax[f, x] gives a position x* at which f is (numerically) globally maximised; NArgMax[f, {x, y, ...}] the list {x*, y*, ...}; NArgMax[{f, cons}, vars] or NArgMax[f, cons, vars] subject to constraints.  The position part of NMaximize[...], with the same options; a scalar for a single variable, Indeterminate (with ::nsol or ::ubnd) when there is no maximum.",
+    "url": "documentation/numerical-calculus/NArgMax/"
+  },
+  {
+    "name": "NArgMin",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NArgMin[f, x] gives a position x* at which f is (numerically) globally minimised; NArgMin[f, {x, y, ...}] the list {x*, y*, ...}; NArgMin[{f, cons}, vars] or NArgMin[f, cons, vars] subject to constraints (x \\[Element] Integers for an integer variable).  The position part of NMinimize[...], with the same options; a scalar for a single variable, Indeterminate (with ::nsol or ::ubnd) when there is no minimum.",
+    "url": "documentation/numerical-calculus/NArgMin/"
+  },
+  {
     "name": "ND",
     "category": "Numerical Calculus",
     "slug": "numerical-calculus",
@@ -8081,11 +9033,11 @@
   },
   {
     "name": "NDArrayQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Packed arrays",
+    "slug": "packed-arrays",
     "status": "Stable",
     "summary": "NDArrayQ[expr]",
-    "url": "documentation/other-advanced/NDArrayQ/"
+    "url": "documentation/packed-arrays/NDArrayQ/"
   },
   {
     "name": "NDEigensystem",
@@ -8136,12 +9088,28 @@
     "url": "documentation/numerical-calculus/NLimit/"
   },
   {
+    "name": "NMaxValue",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NMaxValue[f, x] gives the (numerical) global maximum value of f over x; NMaxValue[f, {x, y, ...}], NMaxValue[{f, cons}, vars] or NMaxValue[f, cons, vars] over several variables or subject to constraints.  The value part of NMaximize[...], with the same options; -Infinity when the constraints cannot be met (::nsol), Infinity when f is unbounded above (::ubnd).",
+    "url": "documentation/numerical-calculus/NMaxValue/"
+  },
+  {
     "name": "NMaximize",
     "category": "Numerical Calculus",
     "slug": "numerical-calculus",
     "status": "Stable",
     "summary": "NMaximize[f, x]",
     "url": "documentation/numerical-calculus/NMaximize/"
+  },
+  {
+    "name": "NMinValue",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
+    "status": "Stable",
+    "summary": "NMinValue[f, x] gives the (numerical) global minimum value of f over x; NMinValue[f, {x, y, ...}], NMinValue[{f, cons}, vars] or NMinValue[f, cons, vars] over several variables or subject to constraints.  The value part of NMinimize[...], with the same options; Infinity when the constraints cannot be met (::nsol), -Infinity when f is unbounded below (::ubnd).",
+    "url": "documentation/numerical-calculus/NMinValue/"
   },
   {
     "name": "NMinimize",
@@ -8344,6 +9312,14 @@
     "url": "documentation/expression-information/NonPositive/"
   },
   {
+    "name": "None",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "None",
+    "url": "documentation/expression-information/None/"
+  },
+  {
     "name": "NoneTrue",
     "category": "Functional Programming",
     "slug": "functional-programming",
@@ -8377,11 +9353,11 @@
   },
   {
     "name": "NormalDistribution",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Statistics",
+    "slug": "statistics",
     "status": "Stable",
     "summary": "NormalDistribution[mu, sigma] represents a normal distribution; NormalDistribution[] is the standard normal. Unlike a fitted model it prints its parameters in full, because they are what the user specified rather than an implementation detail.",
-    "url": "documentation/other-advanced/NormalDistribution/"
+    "url": "documentation/statistics/NormalDistribution/"
   },
   {
     "name": "Normalize",
@@ -8408,6 +9384,14 @@
     "url": "documentation/solutions-of-equations/NotElement/"
   },
   {
+    "name": "Notation",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Notation[boxes \u27fa expr] declares a literal RowBox pattern and its expression.",
+    "url": "documentation/expression-information/Notation/"
+  },
+  {
     "name": "NotchFilterModel",
     "category": "Signal Processing",
     "slug": "signal-processing",
@@ -8424,12 +9408,20 @@
     "url": "documentation/lists-and-iteration/Nothing/"
   },
   {
+    "name": "Null",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "Null",
+    "url": "documentation/control-flow/Null/"
+  },
+  {
     "name": "NullRecords",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "NullRecords",
-    "url": "documentation/other-advanced/NullRecords/"
+    "url": "documentation/file-io/NullRecords/"
   },
   {
     "name": "NullSpace",
@@ -8441,19 +9433,19 @@
   },
   {
     "name": "NullWords",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "NullWords",
-    "url": "documentation/other-advanced/NullWords/"
+    "url": "documentation/file-io/NullWords/"
   },
   {
     "name": "Number",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "Number",
-    "url": "documentation/other-advanced/Number/"
+    "url": "documentation/file-io/Number/"
   },
   {
     "name": "NumberFieldIntegralBasis",
@@ -8480,12 +9472,28 @@
     "url": "documentation/expression-information/NumberQ/"
   },
   {
+    "name": "NumberString",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "NumberString",
+    "url": "documentation/string-operations/NumberString/"
+  },
+  {
     "name": "Numerator",
     "category": "Algebra",
     "slug": "algebra",
     "status": "Stable",
     "summary": "Numerator[expr]",
     "url": "documentation/algebra/Numerator/"
+  },
+  {
+    "name": "NumericFunction",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "NumericFunction",
+    "url": "documentation/expression-information/NumericFunction/"
   },
   {
     "name": "NumericQ",
@@ -8542,6 +9550,14 @@
     "status": "Experimental",
     "summary": "OneIdentity is an attribute that can be assigned to a symbol f to indicate that f[x], f[f[x]], etc. are all equivalent to x for the purpose of pattern matching.",
     "url": "documentation/expression-information/OneIdentity/"
+  },
+  {
+    "name": "Opacity",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Opacity[a]",
+    "url": "documentation/graphics/Opacity/"
   },
   {
     "name": "OpenAppend",
@@ -8608,6 +9624,14 @@
     "url": "documentation/assignment-and-rules/Options/"
   },
   {
+    "name": "OptionsPattern",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
+    "status": "Stable",
+    "summary": "OptionsPattern[]",
+    "url": "documentation/pattern-matching/OptionsPattern/"
+  },
+  {
     "name": "Or",
     "category": "Control Flow",
     "slug": "control-flow",
@@ -8617,11 +9641,11 @@
   },
   {
     "name": "Orange",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Orange",
-    "url": "documentation/other-advanced/Orange/"
+    "url": "documentation/graphics/Orange/"
   },
   {
     "name": "Order",
@@ -8697,11 +9721,11 @@
   },
   {
     "name": "OutputStream",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "OutputStream[\"name\", n]",
-    "url": "documentation/other-advanced/OutputStream/"
+    "url": "documentation/file-io/OutputStream/"
   },
   {
     "name": "Overflow",
@@ -8710,6 +9734,14 @@
     "status": "Stable",
     "summary": "Overflow[]",
     "url": "documentation/arithmetic/Overflow/"
+  },
+  {
+    "name": "Overlaps",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Stable",
+    "summary": "Overlaps",
+    "url": "documentation/string-operations/Overlaps/"
   },
   {
     "name": "OwnValues",
@@ -8721,11 +9753,11 @@
   },
   {
     "name": "PDEClassify",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Solutions of Equations",
+    "slug": "solutions-of-equations",
     "status": "Stable",
     "summary": "PDEClassify[eqn, u, {v1, v2}] classifies a second-order linear PDE by the discriminant \u0394 = B\u00b2 \u2212 4 A C of its principal part A u_{v1 v1} + B u_{v1 v2} + C u_{v2 v2}: \"Hyperbolic\" (\u0394 > 0, e.g. the wave equation), \"Parabolic\" (\u0394 == 0, e.g. the heat equation), or \"Elliptic\" (\u0394 < 0, e.g. Laplace's equation). Only the highest-order terms determine the type. A discriminant whose sign is not a decidable constant (a mixed-type / parameter-dependent equation such as Tricomi's y u_xx + u_yy == 0) leaves the call unevaluated.",
-    "url": "documentation/other-advanced/PDEClassify/"
+    "url": "documentation/solutions-of-equations/PDEClassify/"
   },
   {
     "name": "PDF",
@@ -8776,6 +9808,14 @@
     "url": "documentation/structural-manipulation/PadRight/"
   },
   {
+    "name": "PaddedForm",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "PaddedForm[expr, n]",
+    "url": "documentation/expression-information/PaddedForm/"
+  },
+  {
     "name": "PageRankCentrality",
     "category": "Graphs",
     "slug": "graphs",
@@ -8817,27 +9857,27 @@
   },
   {
     "name": "ParametricFunction",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
     "status": "Stable",
     "summary": "ParametricFunction[...] is the result of ParametricNDSolveValue: pf[v1, ...]",
-    "url": "documentation/other-advanced/ParametricFunction/"
+    "url": "documentation/numerical-calculus/ParametricFunction/"
   },
   {
     "name": "ParametricNDSolve",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
     "status": "Stable",
     "summary": "ParametricNDSolve[eqns, u, {t, tmin, tmax}, pars]",
-    "url": "documentation/other-advanced/ParametricNDSolve/"
+    "url": "documentation/numerical-calculus/ParametricNDSolve/"
   },
   {
     "name": "ParametricNDSolveValue",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
     "status": "Stable",
     "summary": "ParametricNDSolveValue[eqns, expr, {t, tmin, tmax}, pars]",
-    "url": "documentation/other-advanced/ParametricNDSolveValue/"
+    "url": "documentation/numerical-calculus/ParametricNDSolveValue/"
   },
   {
     "name": "ParametricPlot",
@@ -8920,12 +9960,28 @@
     "url": "documentation/graphs/PathGraphQ/"
   },
   {
+    "name": "Pattern",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
+    "status": "Partial",
+    "summary": "Pattern[x, patt], written x:patt",
+    "url": "documentation/pattern-matching/Pattern/"
+  },
+  {
     "name": "PatternSequence",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
     "status": "Stable",
     "summary": "PatternSequence[p1, p2, ...] is a pattern object that matches a sequence of arguments, each in turn matching p1, p2, ....",
-    "url": "documentation/other-advanced/PatternSequence/"
+    "url": "documentation/pattern-matching/PatternSequence/"
+  },
+  {
+    "name": "PatternTest",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
+    "status": "Stable",
+    "summary": "PatternTest[patt, test], written patt?test",
+    "url": "documentation/pattern-matching/PatternTest/"
   },
   {
     "name": "Pause",
@@ -9089,11 +10145,11 @@
   },
   {
     "name": "Pink",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Pink",
-    "url": "documentation/other-advanced/Pink/"
+    "url": "documentation/graphics/Pink/"
   },
   {
     "name": "PlanarGraphQ",
@@ -9120,6 +10176,14 @@
     "url": "documentation/graphics/Plot3D/"
   },
   {
+    "name": "PlotMarkers",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "PlotMarkers",
+    "url": "documentation/graphics/PlotMarkers/"
+  },
+  {
     "name": "PlotRange",
     "category": "Graphics",
     "slug": "graphics",
@@ -9144,12 +10208,28 @@
     "url": "documentation/special-functions/Pochhammer/"
   },
   {
+    "name": "Point",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Point[{x, y}]",
+    "url": "documentation/graphics/Point/"
+  },
+  {
+    "name": "PointSize",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "PointSize[d]",
+    "url": "documentation/graphics/PointSize/"
+  },
+  {
     "name": "PoissonDistribution",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Statistics",
+    "slug": "statistics",
     "status": "Stable",
     "summary": "PoissonDistribution[mu] represents the Poisson distribution with mean mu > 0: PDF E^-mu mu^k/k!, Mean and Variance mu. Supported by PDF, CDF (a step function), Quantile (least k with CDF >= q) and InverseCDF.",
-    "url": "documentation/other-advanced/PoissonDistribution/"
+    "url": "documentation/statistics/PoissonDistribution/"
   },
   {
     "name": "PoissonWindow",
@@ -9190,6 +10270,14 @@
     "status": "Stable",
     "summary": "PolyLog[n, z]",
     "url": "documentation/special-functions/PolyLog/"
+  },
+  {
+    "name": "Polygon",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Polygon[{{x1,y1}, {x2,y2}, ...}]",
+    "url": "documentation/graphics/Polygon/"
   },
   {
     "name": "PolynomialDeconvolve",
@@ -9393,11 +10481,11 @@
   },
   {
     "name": "PrecisionGoal",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Numerical Calculus",
+    "slug": "numerical-calculus",
     "status": "Experimental",
     "summary": "PrecisionGoal",
-    "url": "documentation/other-advanced/PrecisionGoal/"
+    "url": "documentation/numerical-calculus/PrecisionGoal/"
   },
   {
     "name": "Predict",
@@ -9409,11 +10497,11 @@
   },
   {
     "name": "PredictorFunction",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Machine Learning",
+    "slug": "machine-learning",
     "status": "Stable",
     "summary": "PredictorFunction[method, params, featureCount, extra] is the fitted object Predict returns: method \"LinearRegression\" (params the coefficients, intercept first; extra 0) or \"NearestNeighbors\" (params the training rows; extra the neighbour count). Apply it to a feature vector to get a prediction, or to \"Method\", \"Coefficients\", \"FeatureCount\" or \"Properties\" to read it (NearestNeighbors also \"NeighborCount\" and \"TrainingData\"). A one-feature model also accepts a bare scalar.",
-    "url": "documentation/other-advanced/PredictorFunction/"
+    "url": "documentation/machine-learning/PredictorFunction/"
   },
   {
     "name": "Prepend",
@@ -9528,6 +10616,22 @@
     "url": "documentation/string-operations/PrintableASCIIQ/"
   },
   {
+    "name": "ProcessDirectory",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "ProcessDirectory",
+    "url": "documentation/file-io/ProcessDirectory/"
+  },
+  {
+    "name": "ProcessEnvironment",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Experimental",
+    "summary": "ProcessEnvironment",
+    "url": "documentation/file-io/ProcessEnvironment/"
+  },
+  {
     "name": "Product",
     "category": "Calculus",
     "slug": "calculus",
@@ -9568,6 +10672,14 @@
     "url": "documentation/assignment-and-rules/Protect/"
   },
   {
+    "name": "Protected",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Protected",
+    "url": "documentation/expression-information/Protected/"
+  },
+  {
     "name": "Pruning",
     "category": "Image Processing",
     "slug": "image-processing",
@@ -9592,12 +10704,20 @@
     "url": "documentation/algebraic-curves/PuiseuxSeries/"
   },
   {
+    "name": "PunctuationCharacter",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "PunctuationCharacter",
+    "url": "documentation/string-operations/PunctuationCharacter/"
+  },
+  {
     "name": "Purple",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Purple",
-    "url": "documentation/other-advanced/Purple/"
+    "url": "documentation/graphics/Purple/"
   },
   {
     "name": "Push",
@@ -9694,6 +10814,30 @@
     "status": "Stable",
     "summary": "QuotientRemainder[m, n]",
     "url": "documentation/arithmetic/QuotientRemainder/"
+  },
+  {
+    "name": "RGBColor",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "RGBColor[r, g, b]",
+    "url": "documentation/graphics/RGBColor/"
+  },
+  {
+    "name": "RSolve",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "RSolve[eqn, a[n], n]",
+    "url": "documentation/calculus/RSolve/"
+  },
+  {
+    "name": "RSolveValue",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "RSolveValue[eqn, a[n], n]",
+    "url": "documentation/calculus/RSolveValue/"
   },
   {
     "name": "Ramp",
@@ -9833,11 +10977,11 @@
   },
   {
     "name": "RatCanonPrototype",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Calculus",
+    "slug": "calculus",
     "status": "Stable",
     "summary": "RatCanonPrototype[expr] (Phase-1 prototype) reduces a rational function over the differential/algebraic tower of expr via one FLINT reduction.",
-    "url": "documentation/other-advanced/RatCanonPrototype/"
+    "url": "documentation/calculus/RatCanonPrototype/"
   },
   {
     "name": "Rational",
@@ -9849,11 +10993,11 @@
   },
   {
     "name": "RationalQ",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "RationalQ[expr]",
-    "url": "documentation/other-advanced/RationalQ/"
+    "url": "documentation/expression-information/RationalQ/"
   },
   {
     "name": "RationalResample",
@@ -9872,12 +11016,28 @@
     "url": "documentation/arithmetic/Rationalize/"
   },
   {
+    "name": "Rationals",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Rationals",
+    "url": "documentation/expression-information/Rationals/"
+  },
+  {
     "name": "Ratios",
     "category": "Arithmetic",
     "slug": "arithmetic",
     "status": "Stable",
     "summary": "Ratios[list]",
     "url": "documentation/arithmetic/Ratios/"
+  },
+  {
+    "name": "RawBoxes",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "RawBoxes[boxes]",
+    "url": "documentation/expression-information/RawBoxes/"
   },
   {
     "name": "Re",
@@ -9929,11 +11089,11 @@
   },
   {
     "name": "Real",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "Real",
-    "url": "documentation/other-advanced/Real/"
+    "url": "documentation/expression-information/Real/"
   },
   {
     "name": "RealDigits",
@@ -9952,28 +11112,44 @@
     "url": "documentation/arithmetic/RealExponent/"
   },
   {
+    "name": "Reals",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "Reals",
+    "url": "documentation/expression-information/Reals/"
+  },
+  {
     "name": "Reap",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
     "status": "Stable",
     "summary": "Reap[expr]",
-    "url": "documentation/other-advanced/Reap/"
+    "url": "documentation/lists-and-iteration/Reap/"
   },
   {
     "name": "Record",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Stable",
     "summary": "Record",
-    "url": "documentation/other-advanced/Record/"
+    "url": "documentation/file-io/Record/"
   },
   {
     "name": "RecordSeparators",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "RecordSeparators",
-    "url": "documentation/other-advanced/RecordSeparators/"
+    "url": "documentation/file-io/RecordSeparators/"
+  },
+  {
+    "name": "Rectangle",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Rectangle[{xmin,ymin}, {xmax,ymax}]",
+    "url": "documentation/graphics/Rectangle/"
   },
   {
     "name": "RecurrenceFilter",
@@ -9985,11 +11161,11 @@
   },
   {
     "name": "Red",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Stable",
     "summary": "Red",
-    "url": "documentation/other-advanced/Red/"
+    "url": "documentation/graphics/Red/"
   },
   {
     "name": "Reduce",
@@ -10006,6 +11182,14 @@
     "status": "Stable",
     "summary": "Refine[expr, assum]",
     "url": "documentation/simplification/Refine/"
+  },
+  {
+    "name": "RefreshRate",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Experimental",
+    "summary": "RefreshRate",
+    "url": "documentation/graphics/RefreshRate/"
   },
   {
     "name": "RegionCentroid",
@@ -10078,6 +11262,22 @@
     "status": "Stable",
     "summary": "RemoveAlphaChannel[image] drops the alpha channel. RemoveAlphaChannel[image, b] (a level or a colour) instead COMPOSITES over a background of brightness b, which is the difference between forgetting the transparency and resolving it: a half-transparent white pixel over black is grey, where dropping alpha would leave it white.",
     "url": "documentation/image-processing/RemoveAlphaChannel/"
+  },
+  {
+    "name": "RemoveInfixNotation",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "RemoveInfixNotation[token, head] restores the original named infix character.",
+    "url": "documentation/expression-information/RemoveInfixNotation/"
+  },
+  {
+    "name": "RemoveNotation",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "RemoveNotation[boxes \u27fa expr] removes the indicated directions of a declaration.",
+    "url": "documentation/expression-information/RemoveNotation/"
   },
   {
     "name": "Repeated",
@@ -10241,11 +11441,11 @@
   },
   {
     "name": "RevolutionAxis",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "RevolutionAxis",
-    "url": "documentation/other-advanced/RevolutionAxis/"
+    "url": "documentation/graphics/RevolutionAxis/"
   },
   {
     "name": "RevolutionPlot3D",
@@ -10416,6 +11616,22 @@
     "url": "documentation/assignment-and-rules/RuleDelayed/"
   },
   {
+    "name": "Run",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "Run[\"command\"]",
+    "url": "documentation/file-io/Run/"
+  },
+  {
+    "name": "RunProcess",
+    "category": "File I/O",
+    "slug": "file-io",
+    "status": "Stable",
+    "summary": "RunProcess[\"prog\"]",
+    "url": "documentation/file-io/RunProcess/"
+  },
+  {
     "name": "SameQ",
     "category": "Comparisons",
     "slug": "comparisons",
@@ -10457,11 +11673,11 @@
   },
   {
     "name": "ScalingFunctions",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "ScalingFunctions",
-    "url": "documentation/other-advanced/ScalingFunctions/"
+    "url": "documentation/graphics/ScalingFunctions/"
   },
   {
     "name": "Scan",
@@ -10680,6 +11896,14 @@
     "url": "documentation/signal-processing/ShortTimeFourier/"
   },
   {
+    "name": "ShortTimeFourierData",
+    "category": "Signal Processing",
+    "slug": "signal-processing",
+    "status": "Stable",
+    "summary": "ShortTimeFourierData[...]",
+    "url": "documentation/signal-processing/ShortTimeFourierData/"
+  },
+  {
     "name": "Shortest",
     "category": "Pattern Matching",
     "slug": "pattern-matching",
@@ -10864,6 +12088,14 @@
     "url": "documentation/functional-programming/SlotSequence/"
   },
   {
+    "name": "Small",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Small",
+    "url": "documentation/graphics/Small/"
+  },
+  {
     "name": "SmoothKernelDistribution",
     "category": "Machine Learning",
     "slug": "machine-learning",
@@ -10905,11 +12137,11 @@
   },
   {
     "name": "Sow",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Lists and Iteration",
+    "slug": "lists-and-iteration",
     "status": "Stable",
     "summary": "Sow[e]",
-    "url": "documentation/other-advanced/Sow/"
+    "url": "documentation/lists-and-iteration/Sow/"
   },
   {
     "name": "Span",
@@ -10942,6 +12174,46 @@
     "status": "Stable",
     "summary": "SpectrogramArray[list, n, d, w] gives the Fourier transforms of the partitions of length n starting every d samples (Ceiling[Length[list]/d] of them, the last padded with the final sample), each multiplied by the window w. Defaults: n = 2^Round[Log2[Length[list]]/2 + 1], d = Round[n/3], FourierParameters -> {1, -1}. Machine precision.",
     "url": "documentation/signal-processing/SpectrogramArray/"
+  },
+  {
+    "name": "SphericalBesselJ",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "SphericalBesselJ[n, z]",
+    "url": "documentation/special-functions/SphericalBesselJ/"
+  },
+  {
+    "name": "SphericalBesselY",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "SphericalBesselY[n, z]",
+    "url": "documentation/special-functions/SphericalBesselY/"
+  },
+  {
+    "name": "SphericalHankelH1",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "SphericalHankelH1[n, z]",
+    "url": "documentation/special-functions/SphericalHankelH1/"
+  },
+  {
+    "name": "SphericalHankelH2",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "SphericalHankelH2[n, z]",
+    "url": "documentation/special-functions/SphericalHankelH2/"
+  },
+  {
+    "name": "SphericalHarmonicY",
+    "category": "Special Functions",
+    "slug": "special-functions",
+    "status": "Stable",
+    "summary": "SphericalHarmonicY[l, m, theta, phi]",
+    "url": "documentation/special-functions/SphericalHarmonicY/"
   },
   {
     "name": "SphericalPlot3D",
@@ -10993,11 +12265,11 @@
   },
   {
     "name": "SplitBy",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
     "status": "Stable",
     "summary": "SplitBy[list, f]",
-    "url": "documentation/other-advanced/SplitBy/"
+    "url": "documentation/structural-manipulation/SplitBy/"
   },
   {
     "name": "Sqrt",
@@ -11072,6 +12344,22 @@
     "url": "documentation/graphs/StarGraph/"
   },
   {
+    "name": "StartOfLine",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "StartOfLine",
+    "url": "documentation/string-operations/StartOfLine/"
+  },
+  {
+    "name": "StartOfString",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "StartOfString",
+    "url": "documentation/string-operations/StartOfString/"
+  },
+  {
     "name": "StateSpaceModel",
     "category": "Signal Processing",
     "slug": "signal-processing",
@@ -11129,11 +12417,11 @@
   },
   {
     "name": "String",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "String Operations",
+    "slug": "string-operations",
     "status": "Stable",
     "summary": "String",
-    "url": "documentation/other-advanced/String/"
+    "url": "documentation/string-operations/String/"
   },
   {
     "name": "StringCases",
@@ -11185,11 +12473,11 @@
   },
   {
     "name": "StringExpression",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "String Operations",
+    "slug": "string-operations",
     "status": "Stable",
     "summary": "StringExpression[p1, p2, ...] or p1 ~~ p2 ~~ ...",
-    "url": "documentation/other-advanced/StringExpression/"
+    "url": "documentation/string-operations/StringExpression/"
   },
   {
     "name": "StringExtract",
@@ -11432,6 +12720,14 @@
     "url": "documentation/special-functions/StruveL/"
   },
   {
+    "name": "StudentTDistribution",
+    "category": "Statistics",
+    "slug": "statistics",
+    "status": "Stable",
+    "summary": "StudentTDistribution[n] represents Student's t distribution with n > 0 degrees of freedom: PDF (n/(n + x^2))^((n+1)/2)/(Sqrt[n] Beta[n/2, 1/2]), CDF through BetaRegularized, Quantile Sqrt[n] Sqrt[-1 + 1/InverseBetaRegularized[2 (1-q), n/2, 1/2]] above 1/2.",
+    "url": "documentation/statistics/StudentTDistribution/"
+  },
+  {
     "name": "SubValues",
     "category": "Expression Information",
     "slug": "expression-information",
@@ -11505,11 +12801,11 @@
   },
   {
     "name": "Subsets",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Structural Manipulation",
+    "slug": "structural-manipulation",
     "status": "Stable",
     "summary": "Subsets[list]",
-    "url": "documentation/other-advanced/Subsets/"
+    "url": "documentation/structural-manipulation/Subsets/"
   },
   {
     "name": "Subtract",
@@ -11531,9 +12827,17 @@
     "name": "Sum",
     "category": "Calculus",
     "slug": "calculus",
-    "status": "Partial",
+    "status": "Stable",
     "summary": "Sum[f, {i, imax}] gives the sum of f for i from 1 to imax. Sum[f, {i, imin, imax}], Sum[f, {i, imin, imax, di}] and Sum[f, {i, {i1, i2, ...}}] use the standard iterator forms; multiple iterators give nested sums. Sum[f, i] gives the indefinite sum (antidifference). Symbolic and infinite sums are evaluated in closed form via Method -> \"Polynomial\" | \"Geometric\" | \"Gosper\" | \"Zeilberger\" (creative telescoping with Hyper, for definite hypergeometric sums to a symbolic bound).",
     "url": "documentation/calculus/Sum/"
+  },
+  {
+    "name": "SumConvergence",
+    "category": "Calculus",
+    "slug": "calculus",
+    "status": "Stable",
+    "summary": "SumConvergence[f, n] gives the condition on the parameters of f for Sum[f, {n, n0, Infinity}] to converge: True, False, or a condition such as Re[p] > 1 or Abs[x] <= 1 && x != 1; the input is returned unevaluated when convergence cannot be decided. SumConvergence[f, {n, a, Infinity}] also requires every term from a on to be defined; {n, -Infinity, Infinity} covers both tails; SumConvergence[f, {n1, n2, ...}] treats the multiple sum (absolute convergence). Options: Assumptions, Direction -> -1 (the sum to -Infinity), Method -> Automatic | \"RatioTest\" | \"RootTest\" | \"RaabeTest\" | \"IntegralTest\".",
+    "url": "documentation/calculus/SumConvergence/"
   },
   {
     "name": "Surd",
@@ -11720,12 +13024,20 @@
     "url": "documentation/string-operations/TemplateApply/"
   },
   {
+    "name": "TemplateBox",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "TemplateBox[{b1, b2, ...}, \"tag\"]",
+    "url": "documentation/expression-information/TemplateBox/"
+  },
+  {
     "name": "TemplateExpression",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "String Operations",
+    "slug": "string-operations",
     "status": "Stable",
     "summary": "TemplateExpression[expr]",
-    "url": "documentation/other-advanced/TemplateExpression/"
+    "url": "documentation/string-operations/TemplateExpression/"
   },
   {
     "name": "TemplateObject",
@@ -11737,11 +13049,19 @@
   },
   {
     "name": "TemplateSlot",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "String Operations",
+    "slug": "string-operations",
     "status": "Stable",
     "summary": "TemplateSlot[n] or TemplateSlot[\"name\"]",
-    "url": "documentation/other-advanced/TemplateSlot/"
+    "url": "documentation/string-operations/TemplateSlot/"
+  },
+  {
+    "name": "Temporary",
+    "category": "Scoping Constructs",
+    "slug": "scoping-constructs",
+    "status": "Stable",
+    "summary": "Temporary",
+    "url": "documentation/scoping-constructs/Temporary/"
   },
   {
     "name": "TensorProduct",
@@ -11752,12 +13072,44 @@
     "url": "documentation/linear-algebra/TensorProduct/"
   },
   {
+    "name": "Text",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Text[expr, {x,y}]",
+    "url": "documentation/graphics/Text/"
+  },
+  {
     "name": "TextString",
     "category": "String Operations",
     "slug": "string-operations",
     "status": "Stable",
     "summary": "TextString[expr]",
     "url": "documentation/string-operations/TextString/"
+  },
+  {
+    "name": "Thick",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Thick",
+    "url": "documentation/graphics/Thick/"
+  },
+  {
+    "name": "Thickness",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Thickness[r]",
+    "url": "documentation/graphics/Thickness/"
+  },
+  {
+    "name": "Thin",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Thin",
+    "url": "documentation/graphics/Thin/"
   },
   {
     "name": "Thinning",
@@ -11800,6 +13152,14 @@
     "url": "documentation/time-and-date/TimeConstrained/"
   },
   {
+    "name": "TimeConstraint",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "TimeConstraint",
+    "url": "documentation/expression-information/TimeConstraint/"
+  },
+  {
     "name": "TimeUsed",
     "category": "Time and Date",
     "slug": "time-and-date",
@@ -11832,12 +13192,20 @@
     "url": "documentation/time-and-date/Timing/"
   },
   {
+    "name": "Tiny",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Tiny",
+    "url": "documentation/graphics/Tiny/"
+  },
+  {
     "name": "ToBoxes",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Expression Information",
+    "slug": "expression-information",
     "status": "Stable",
     "summary": "ToBoxes[expr, form] evaluates expr and constructs boxes.",
-    "url": "documentation/other-advanced/ToBoxes/"
+    "url": "documentation/expression-information/ToBoxes/"
   },
   {
     "name": "ToCharacterCode",
@@ -11961,11 +13329,27 @@
   },
   {
     "name": "TokenWords",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "TokenWords",
-    "url": "documentation/other-advanced/TokenWords/"
+    "url": "documentation/file-io/TokenWords/"
+  },
+  {
+    "name": "Tooltip",
+    "category": "Graphics",
+    "slug": "graphics",
+    "status": "Stable",
+    "summary": "Tooltip[expr, label]",
+    "url": "documentation/graphics/Tooltip/"
+  },
+  {
+    "name": "TooltipBox",
+    "category": "Expression Information",
+    "slug": "expression-information",
+    "status": "Stable",
+    "summary": "TooltipBox[boxes, label]",
+    "url": "documentation/expression-information/TooltipBox/"
   },
   {
     "name": "TopologicalSort",
@@ -12112,6 +13496,14 @@
     "url": "documentation/elementary-functions/TrigToExp/"
   },
   {
+    "name": "True",
+    "category": "Control Flow",
+    "slug": "control-flow",
+    "status": "Stable",
+    "summary": "True",
+    "url": "documentation/control-flow/True/"
+  },
+  {
     "name": "TrueQ",
     "category": "Control Flow",
     "slug": "control-flow",
@@ -12185,11 +13577,11 @@
   },
   {
     "name": "UniformDistribution",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Statistics",
+    "slug": "statistics",
     "status": "Stable",
     "summary": "UniformDistribution[{lo, hi}] represents a continuous uniform distribution; UniformDistribution[] is uniform on {0, 1}.",
-    "url": "documentation/other-advanced/UniformDistribution/"
+    "url": "documentation/statistics/UniformDistribution/"
   },
   {
     "name": "UniformHypergraphQ",
@@ -12409,11 +13801,11 @@
   },
   {
     "name": "VectorPoints",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "VectorPoints",
-    "url": "documentation/other-advanced/VectorPoints/"
+    "url": "documentation/graphics/VectorPoints/"
   },
   {
     "name": "VectorQ",
@@ -12425,27 +13817,27 @@
   },
   {
     "name": "VectorScale",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "VectorScale",
-    "url": "documentation/other-advanced/VectorScale/"
+    "url": "documentation/graphics/VectorScale/"
   },
   {
     "name": "VectorStyle",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "VectorStyle",
-    "url": "documentation/other-advanced/VectorStyle/"
+    "url": "documentation/graphics/VectorStyle/"
   },
   {
     "name": "Verbatim",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Pattern Matching",
+    "slug": "pattern-matching",
     "status": "Stable",
     "summary": "Verbatim[expr] is a pattern object that matches expr taken literally: the pattern constructs inside expr (Blank, Pattern, ...) are not interpreted, so Verbatim[x_] matches only the literal expression x_.",
-    "url": "documentation/other-advanced/Verbatim/"
+    "url": "documentation/pattern-matching/Verbatim/"
   },
   {
     "name": "VerifySolutions",
@@ -12596,7 +13988,7 @@
     "category": "Special Functions",
     "slug": "special-functions",
     "status": "Stable",
-    "summary": "WeberE[nu, z]",
+    "summary": "WeberE[nu, z] or WeberE[nu, mu, z]",
     "url": "documentation/special-functions/WeberE/"
   },
   {
@@ -12721,11 +14113,27 @@
   },
   {
     "name": "White",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "White",
-    "url": "documentation/other-advanced/White/"
+    "url": "documentation/graphics/White/"
+  },
+  {
+    "name": "Whitespace",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "Whitespace",
+    "url": "documentation/string-operations/Whitespace/"
+  },
+  {
+    "name": "WhitespaceCharacter",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "WhitespaceCharacter",
+    "url": "documentation/string-operations/WhitespaceCharacter/"
   },
   {
     "name": "WhittakerM",
@@ -12777,19 +14185,35 @@
   },
   {
     "name": "Word",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "Word",
-    "url": "documentation/other-advanced/Word/"
+    "url": "documentation/file-io/Word/"
+  },
+  {
+    "name": "WordBoundary",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "WordBoundary",
+    "url": "documentation/string-operations/WordBoundary/"
+  },
+  {
+    "name": "WordCharacter",
+    "category": "String Operations",
+    "slug": "string-operations",
+    "status": "Experimental",
+    "summary": "WordCharacter",
+    "url": "documentation/string-operations/WordCharacter/"
   },
   {
     "name": "WordSeparators",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "File I/O",
+    "slug": "file-io",
     "status": "Experimental",
     "summary": "WordSeparators",
-    "url": "documentation/other-advanced/WordSeparators/"
+    "url": "documentation/file-io/WordSeparators/"
   },
   {
     "name": "Write",
@@ -12825,11 +14249,11 @@
   },
   {
     "name": "Yellow",
-    "category": "Other & Advanced",
-    "slug": "other-advanced",
+    "category": "Graphics",
+    "slug": "graphics",
     "status": "Experimental",
     "summary": "Yellow",
-    "url": "documentation/other-advanced/Yellow/"
+    "url": "documentation/graphics/Yellow/"
   },
   {
     "name": "ZeroPhaseFilter",

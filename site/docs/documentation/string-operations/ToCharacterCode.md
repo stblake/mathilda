@@ -115,15 +115,15 @@ Out[14]= ToCharacterCode[5]
 
 ## References
 
-**See also:** [FromCharacterCode](../../string-operations/FromCharacterCode/), [StringLength](../../string-operations/StringLength/), [NDArray](../../linear-algebra/NDArray/), [String](../../other-advanced/String/)
+**See also:** [FromCharacterCode](../../string-operations/FromCharacterCode/), [StringLength](../../string-operations/StringLength/), [NDArray](../../linear-algebra/NDArray/), [None](../../expression-information/None/), [String](../../string-operations/String/), [Protected](../../expression-information/Protected/)
 
 - F. Yergeau, *UTF-8, a transformation format of ISO 10646*, RFC 3629 (IETF, 2003).
 - Source: [`src/strings/charcode.c`](https://github.com/stblake/mathilda/blob/main/src/strings/charcode.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
-- Tests: [`tests/test_parse.c`](https://github.com/stblake/mathilda/blob/main/tests/test_parse.c)
 
 ## Notes & additional examples
 

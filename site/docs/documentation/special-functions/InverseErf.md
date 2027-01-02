@@ -198,7 +198,7 @@ The two-argument form `InverseErf[z0, s]` rewrites to `InverseErf[s + Erf[z0]]`,
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
 
 - DLMF §7.17 — inverse error functions.
 - M. Giles, *Approximating the erfinv function*, in GPU Computing Gems Jade Edition (Morgan Kaufmann, 2011) — the w = -log(1 - p^2) variable.

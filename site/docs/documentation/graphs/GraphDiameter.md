@@ -100,7 +100,7 @@ Out[11]= 2
 
 ## References
 
-**See also:** [GraphRadius](../../graphs/GraphRadius/), [GraphCenter](../../graphs/GraphCenter/), [GraphPeriphery](../../graphs/GraphPeriphery/), [ClosenessCentrality](../../graphs/ClosenessCentrality/), [EccentricityCentrality](../../graphs/EccentricityCentrality/)
+**See also:** [GraphRadius](../../graphs/GraphRadius/), [Infinity](../../mathematical-constants/Infinity/), [GraphCenter](../../graphs/GraphCenter/), [GraphPeriphery](../../graphs/GraphPeriphery/), [ClosenessCentrality](../../graphs/ClosenessCentrality/), [EccentricityCentrality](../../graphs/EccentricityCentrality/)
 
 - Source: [`src/graph/gmet_distance.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gmet_distance.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

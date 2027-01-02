@@ -338,7 +338,7 @@ the kernel at the REPL.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Erfi](../../special-functions/Erfi/), [ArcSinh](../../elementary-functions/ArcSinh/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [Hypergeometric0F1](../../special-functions/Hypergeometric0F1/), [Compile](../../control-flow/Compile/), [Plot](../../graphics/Plot/)
+**See also:** [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Erfi](../../special-functions/Erfi/), [ArcSinh](../../elementary-functions/ArcSinh/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [Infinity](../../mathematical-constants/Infinity/)
 
 - DLMF §16 — generalized hypergeometric functions pFq.
 - T. J. Dekker, A floating-point technique for extending the available precision, Numer. Math. 18 (1971) 224-242 — the double-double re-sum.

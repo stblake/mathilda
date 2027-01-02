@@ -1,21 +1,19 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= Head[$MaxNumber]  (* a Real; its literal value is build-dependent *)
-```
-
-```mathematica
-In[1]:= $MaxNumber >= $MaxMachineNumber  (* never smaller than the machine maximum *)
+In[1]:= $MaxNumber  (* The largest number Mathilda can represent *)
+In[2]:= $MaxNumber > $MaxMachineNumber  (* Far beyond the machine range *)
+In[3]:= Head[$MaxNumber]  (* An approximate number *)
+In[4]:= Log[10, $MaxNumber]  (* Its number of decimal digits before the point *)
+In[5]:= N[10^400] < $MaxNumber  (* Too large for a machine number, but far inside this range *)
 ```
 
 ### Notes
 
-`$MaxNumber` is a read-only Protected OwnValue: the largest finite number Mathilda can
-represent. In a `USE_MPFR` build it is the largest finite value at machine precision
-(`DBL_MANT_DIG` bits) with MPFR's enormous exponent range — computed by `mpfr_set_inf`
-then `mpfr_nextbelow` — so it is astronomically larger than `$MaxMachineNumber`. Without
-MPFR there is no arbitrary-precision representation and it collapses onto `DBL_MAX`,
-equal to `$MaxMachineNumber`.
+`$MaxNumber` is the largest finite number that the arbitrary-precision type can hold at
+machine precision. Numbers between `$MaxMachineNumber` and `$MaxNumber` are
+arbitrary-precision numbers. A computation that passes even `$MaxNumber` gives `Overflow[]`
+with the message `General::ovfl`.
 
-Because the literal value therefore depends on whether MPFR was linked, the examples above
-are structural; `$MaxNumber >= $MaxMachineNumber` holds in either build.
+Exact integers are not limited by it; their size is bounded by memory. In a build without
+MPFR, `$MaxNumber` equals `$MaxMachineNumber`.

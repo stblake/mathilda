@@ -195,7 +195,7 @@ argument count emits `DivisorSigma::argrx`.
 
 ## References
 
-**See also:** [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [Rational](../../arithmetic/Rational/), [Compile](../../control-flow/Compile/), [Real](../../other-advanced/Real/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
+**See also:** [True](../../control-flow/True/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Integer](../../expression-information/Integer/), [Rational](../../arithmetic/Rational/), [Compile](../../control-flow/Compile/)
 
 - T. M. Apostol, *Introduction to Analytic Number Theory*, Springer, 1976 — the divisor function sigma_k and its multiplicative formula (Chapter 2).
 - T. M. Apostol, *Introduction to Analytic Number Theory*, Springer, 1976 — multiplicative functions and the divisor function sigma_k (Chapter 2).

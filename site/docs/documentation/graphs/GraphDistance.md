@@ -157,7 +157,7 @@ demote the query to an unweighted hop count.
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/), [Pi](../../mathematical-constants/Pi/), [FindShortestPath](../../graphs/FindShortestPath/), [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [VertexList](../../graphs/VertexList/), [Pi](../../mathematical-constants/Pi/), [FindShortestPath](../../graphs/FindShortestPath/), [GraphDistanceMatrix](../../graphs/GraphDistanceMatrix/), [Automatic](../../expression-information/Automatic/)
 
 - T. H. Cormen, C. E. Leiserson, R. L. Rivest and C. Stein, *Introduction to Algorithms*, 3rd ed. (MIT Press, 2009), §§22.2 (BFS) and 24.3 (Dijkstra).
 - Source: [`src/graph/shortestpath.c`](https://github.com/stblake/mathilda/blob/main/src/graph/shortestpath.c)

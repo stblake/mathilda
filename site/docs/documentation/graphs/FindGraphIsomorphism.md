@@ -91,7 +91,7 @@ Out[10]= {}
 
 ## References
 
-**See also:** [IsomorphicGraphQ](../../graphs/IsomorphicGraphQ/)
+**See also:** [Protected](../../expression-information/Protected/), [IsomorphicGraphQ](../../graphs/IsomorphicGraphQ/), [True](../../control-flow/True/)
 
 - B. D. McKay and A. Piperno, *Practical graph isomorphism, II*, J. Symbolic Comput. **60** (2014) 94-112.
 - Source: [`src/graph/galg_isoheads.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_isoheads.c)

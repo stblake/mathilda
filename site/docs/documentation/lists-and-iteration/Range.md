@@ -61,7 +61,7 @@ Out[8]= 5050
 
 ## References
 
-**See also:** [Table](../../lists-and-iteration/Table/), [Do](../../control-flow/Do/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [List](../../other-advanced/List/), [NDArrayQ](../../other-advanced/NDArrayQ/)
+**See also:** [Protected](../../expression-information/Protected/), [Table](../../lists-and-iteration/Table/), [Integer](../../expression-information/Integer/), [Do](../../control-flow/Do/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [List](../../lists-and-iteration/List/), [NDArrayQ](../../packed-arrays/NDArrayQ/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

@@ -99,7 +99,7 @@ MPFR twins (`nd_events_locate_mp`) handle `WorkingPrecision` solves.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [NDSolve](../../numerical-calculus/NDSolve/), [NDSolveValue](../../numerical-calculus/NDSolveValue/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [NDSolve](../../numerical-calculus/NDSolve/), [NDSolveValue](../../numerical-calculus/NDSolveValue/), [True](../../control-flow/True/)
 
 - Source: [`src/numerical_calculus/ndsolve_events.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/ndsolve_events.c)
 - Specification: [`docs/spec/builtins/numerical-calculus.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/numerical-calculus.md)

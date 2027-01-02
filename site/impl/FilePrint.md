@@ -1,4 +1,17 @@
 ---
 source: src/files.c
 ---
-**Algorithm.** `builtin_fileprint` slurps the whole file into one buffer (`fileprint_slurp`, binary mode via `fopen`/`ftell`/`fread`); on open failure it prints `FilePrint::noopen` and returns `$Failed`. `fileprint_split_lines` then records one `LineSpan {start, len}` per line in a single pass (each line's trailing `\n` is included in its length, and an unterminated final line is captured). The optional selector is decoded by `fileprint_decode_selector` into a 1-based `(start, end, step)` triple: a positive integer `n` selects the first `n` lines, negative the last `|n|`, and `Span[m, n]` / `Span[m, n, s]` an explicit (possibly reverse, signed-step) range with `All` and negative endpoints resolved by `fileprint_resolve_span_slot`. `fileprint_emit` writes the selected lines verbatim with `fwrite` (preserving embedded NULs / non-UTF-8 bytes), appending a `\n` only if the last emitted line lacked one. Returns the symbol `Null`; an ill-formed selector leaves the call unevaluated rather than printing partially. `ATTR_PROTECTED`.
+**Algorithm.** `builtin_fileprint` gets the path with `file_arg_path` (a string or `File["name"]`,
+a leading `~` expanded) and reads the whole file into one buffer with `fileprint_slurp`. A file
+that cannot be opened gives `FilePrint::noopen` and `$Failed`. `fileprint_split_lines` records
+the start and length of each line. `fileprint_decode_selector` turns the second argument into
+a start, an end and a step: `n` is the first `n` lines, `-n` the last `n`, and a `Span` a range,
+in which negative positions count from the end and `All` means the natural end point.
+`fileprint_emit` then writes the chosen lines with `fwrite`.
+
+**Data structures.** The file buffer and an array of `LineSpan {start, len}`; no line is copied.
+
+**Complexity / limits.** Linear in the size of the file, all of which is read even to print one
+line. Bytes pass through unchanged, including zero bytes and text that is not UTF-8. A newline
+is added when the last line printed has none. A selector of another type, or a zero step,
+leaves the call unevaluated. `Protected`.

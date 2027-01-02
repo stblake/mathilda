@@ -133,7 +133,7 @@ are all left unevaluated; `Divisors[]` emits `Divisors::argx`. The sign of `n` i
 
 ## References
 
-**See also:** [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/)
+**See also:** [True](../../control-flow/True/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [False](../../control-flow/False/)
 
 - G. H. Hardy and E. M. Wright, *An Introduction to the Theory of Numbers*, 6th ed., Oxford University Press, 2008 — divisors and perfect numbers (Chapter 16).
 - Source: [`src/numbertheory/divisors.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/divisors.c)

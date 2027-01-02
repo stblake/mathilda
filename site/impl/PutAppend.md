@@ -1,4 +1,17 @@
 ---
 source: src/readwrite.c
 ---
-`builtin_putappend` shares `put_common` with `Put`, differing only in fopen mode: it opens the (last-argument) filename in `"a"` mode, appending each preceding expression — serialized via `expr_to_string` (the standard printer) plus a trailing `\n` — to the end of the file, creating it if absent and never truncating an existing one. `PutAppend["file"]` writes nothing. Open failure prints `PutAppend::noopen` and returns `$Failed`; success returns `Null`. `ATTR_PROTECTED`. The infix `expr >>> "file"` lowers to `PutAppend[expr, "file"]`.
+**Algorithm.** `builtin_putappend` calls `put_common`, the function behind `Put`, with the `fopen`
+mode `"a"`. The operating system then places every write at the end of the file, and a missing
+file is created. The last argument is the destination; each argument before it is wrapped in
+`InputForm`, printed with `expr_to_string` and followed by a newline. The parser turns
+`expr >>> file` into the same call.
+
+For an open `OutputStream` the text goes to that stream at its present position, exactly as with
+`Put`, and the stream stays open.
+
+**Data structures.** One string for each expression, freed after it is written.
+
+**Complexity / limits.** The cost depends on the text added, not on the size of the file. If the
+file does not end in a newline, the first expression continues its last line. The result is
+`Null`; a file that cannot be opened gives `PutAppend::noopen` and `$Failed`. `Protected`.

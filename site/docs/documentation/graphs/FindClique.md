@@ -138,7 +138,7 @@ Mathematica, does not specify which maximum clique.
 
 ## References
 
-**See also:** [FindVertexCover](../../graphs/FindVertexCover/), [TimeConstrained](../../time-and-date/TimeConstrained/)
+**See also:** [Infinity](../../mathematical-constants/Infinity/), [Protected](../../expression-information/Protected/), [FindVertexCover](../../graphs/FindVertexCover/), [TimeConstrained](../../time-and-date/TimeConstrained/), [$Aborted](../../control-flow/$Aborted/)
 
 - E. Tomita, Y. Sutani, T. Higashi, S. Takahashi and M. Wakatsuki, *A simple and faster branch-and-bound algorithm for finding a maximum clique*, WALCOM 2010, LNCS 5942, 191-203.
 - P. San Segundo, D. Rodríguez-Losada and A. Jiménez, *An exact bit-parallel algorithm for the maximum clique problem*, Comput. Oper. Res. **38** (2011) 571-581.

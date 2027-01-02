@@ -153,7 +153,7 @@ implemented. Attributes `HoldAll`, `Protected`.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [MatchQ](../../pattern-matching/MatchQ/), [HoldAll](../../expression-information/HoldAll/), [Range](../../lists-and-iteration/Range/), [HoldForm](../../expression-information/HoldForm/)
+**See also:** [List](../../lists-and-iteration/List/), [MatchQ](../../pattern-matching/MatchQ/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Range](../../lists-and-iteration/Range/), [Listable](../../expression-information/Listable/), [HoldForm](../../expression-information/HoldForm/)
 
 - Source: [`src/trace.c`](https://github.com/stblake/mathilda/blob/main/src/trace.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

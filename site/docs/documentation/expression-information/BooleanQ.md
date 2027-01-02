@@ -69,11 +69,12 @@ inequality) gives `False`.
 
 ## References
 
-**See also:** [TrueQ](../../control-flow/TrueQ/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [TrueQ](../../control-flow/TrueQ/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_uncategorised.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_uncategorised.c)
+- Tests: [`tests/test_bronstein_scope.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_scope.c)
 
 ## Notes & additional examples
 

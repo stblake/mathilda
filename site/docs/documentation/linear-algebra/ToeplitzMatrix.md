@@ -138,7 +138,7 @@ Diagnostics mirror Wolfram's surface text:
 
 ## References
 
-**See also:** [N](../../arithmetic/N/)
+**See also:** [Protected](../../expression-information/Protected/), [N](../../arithmetic/N/)
 
 - Source: [`src/linalg/toeplitzmat.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/toeplitzmat.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

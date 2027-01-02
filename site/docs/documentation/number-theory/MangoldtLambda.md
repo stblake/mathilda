@@ -145,7 +145,7 @@ Attributes: Listable, Protected (the reference's set, less ReadProtected).
 
 ## References
 
-**See also:** [PrimePowerQ](../../number-theory/PrimePowerQ/), [NSum](../../numerical-calculus/NSum/), [Check](../../control-flow/Check/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [PrimePowerQ](../../number-theory/PrimePowerQ/), [NSum](../../numerical-calculus/NSum/), [Check](../../control-flow/Check/), [NDArray](../../linear-algebra/NDArray/), [Compile](../../control-flow/Compile/)
 
 - Source: [`src/numbertheory/mangoldtlambda.c`](https://github.com/stblake/mathilda/blob/main/src/numbertheory/mangoldtlambda.c)
 - Specification: [`docs/spec/builtins/number-theory.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/number-theory.md)

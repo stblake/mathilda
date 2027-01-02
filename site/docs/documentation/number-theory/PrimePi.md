@@ -141,7 +141,7 @@ hundredths of a second, where Lucy's lighter setup edges ahead — hence the
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Method](../../expression-information/Method/), [Automatic](../../expression-information/Automatic/), [Pi](../../mathematical-constants/Pi/), [Infinity](../../mathematical-constants/Infinity/)
 
 - M. Deléglise and J. Rivat, "Computing π(x): the Meissel, Lehmer, Lagarias, Miller, Odlyzko method", Math. Comp. 65 (1996), 235–245.
 - J. C. Lagarias, V. S. Miller and A. M. Odlyzko, "Computing π(x): the Meissel–Lehmer method", Math. Comp. 44 (1985), 537–560.

@@ -108,7 +108,7 @@ Out[9]= AppendTo[{1, 2}, 3]
 
 ## References
 
-**See also:** [PrependTo](../../structural-manipulation/PrependTo/), [HoldFirst](../../other-advanced/HoldFirst/), [Module](../../scoping-constructs/Module/), [Append](../../data-structures/Append/)
+**See also:** [PrependTo](../../structural-manipulation/PrependTo/), [HoldFirst](../../expression-information/HoldFirst/), [Module](../../scoping-constructs/Module/), [Append](../../data-structures/Append/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

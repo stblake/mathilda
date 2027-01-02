@@ -59,7 +59,7 @@ In[5]:= Needs["B6PkgDemo`"]
 
 ## References
 
-**See also:** [$ContextAliases](../../expression-information/$ContextAliases/), [Needs](../../expression-information/Needs/), [Association](../../data-structures/Association/), [List](../../other-advanced/List/)
+**See also:** [$ContextAliases](../../expression-information/$ContextAliases/), [Needs](../../expression-information/Needs/), [Association](../../data-structures/Association/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/context.c`](https://github.com/stblake/mathilda/blob/main/src/context.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

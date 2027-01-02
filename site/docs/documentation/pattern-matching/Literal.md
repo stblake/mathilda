@@ -96,7 +96,7 @@ Out[9]= False
 
 ## References
 
-**See also:** [HoldPattern](../../pattern-matching/HoldPattern/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [Cases](../../data-structures/Cases/), [MatchQ](../../pattern-matching/MatchQ/), [SameQ](../../comparisons/SameQ/), [ReleaseHold](../../expression-information/ReleaseHold/), [HoldAll](../../expression-information/HoldAll/)
+**See also:** [HoldPattern](../../pattern-matching/HoldPattern/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [Cases](../../data-structures/Cases/), [MatchQ](../../pattern-matching/MatchQ/), [SameQ](../../comparisons/SameQ/), [ReleaseHold](../../expression-information/ReleaseHold/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/sym_names.h`](https://github.com/stblake/mathilda/blob/main/src/sym_names.h)
 - Specification: [`docs/spec/builtins/pattern-matching.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/pattern-matching.md)

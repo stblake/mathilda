@@ -256,7 +256,7 @@ The univariate **Berlekamp–Zassenhaus** core (`factor_zassenhaus`): take the p
 
 ## References
 
-**See also:** [SetOptions](../../assignment-and-rules/SetOptions/), [Variables](../../algebra/Variables/), [FactorSquareFree](../../algebra/FactorSquareFree/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Apart](../../algebra/Apart/), [PolynomialGCD](../../algebra/PolynomialGCD/), [Times](../../arithmetic/Times/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [SetOptions](../../assignment-and-rules/SetOptions/), [Variables](../../algebra/Variables/), [Method](../../expression-information/Method/), [FactorSquareFree](../../algebra/FactorSquareFree/), [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/)
 
 - B. M. Trager, "Algebraic factoring and rational function integration", SYMSAC 1976 — the norm / sqfr_norm / alg_factor approach used for the Extension path.
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 8 (polynomial factorization).

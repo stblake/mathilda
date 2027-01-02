@@ -932,6 +932,7 @@ set(COMMON_SRC
     ../src/find_fit.c
     ../src/fit_convex.c
     ../src/info.c
+    ../src/info_symbols.c
     ../src/meminfo.c
     ../src/checked_alloc.c
     ../src/memacct.c

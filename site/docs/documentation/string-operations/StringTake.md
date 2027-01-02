@@ -158,6 +158,8 @@ Out[21]= StringTake["abc", 5]
 
 ## References
 
+**See also:** [None](../../expression-information/None/), [Protected](../../expression-information/Protected/)
+
 - Source: [`src/strings/stringtake.c`](https://github.com/stblake/mathilda/blob/main/src/strings/stringtake.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
 - Tests: [`tests/test_audit_string_operations.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_string_operations.c)

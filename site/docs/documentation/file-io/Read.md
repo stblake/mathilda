@@ -200,7 +200,7 @@ the call unevaluated. Pure ANSI C99. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [ReadList](../../file-io/ReadList/), [InputStream](../../other-advanced/InputStream/), [OpenRead](../../file-io/OpenRead/), [RecordSeparators](../../other-advanced/RecordSeparators/), [WordSeparators](../../other-advanced/WordSeparators/), [TokenWords](../../other-advanced/TokenWords/), [NullRecords](../../other-advanced/NullRecords/), [NullWords](../../other-advanced/NullWords/)
+**See also:** [ReadList](../../file-io/ReadList/), [InputStream](../../file-io/InputStream/), [OpenRead](../../file-io/OpenRead/), [RecordSeparators](../../file-io/RecordSeparators/), [WordSeparators](../../file-io/WordSeparators/), [TokenWords](../../file-io/TokenWords/), [NullRecords](../../file-io/NullRecords/), [NullWords](../../file-io/NullWords/)
 
 - Source: [`src/io/read.c`](https://github.com/stblake/mathilda/blob/main/src/io/read.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

@@ -108,7 +108,7 @@ Out[12]= (a b1 AppellF1[1 + a, 1 + b1, b2, 1 + c, x, y])/c
 
 ## References
 
-**See also:** [AppellF2](../../special-functions/AppellF2/), [AppellF3](../../special-functions/AppellF3/), [AppellF4](../../special-functions/AppellF4/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
+**See also:** [AppellF2](../../special-functions/AppellF2/), [AppellF3](../../special-functions/AppellF3/), [AppellF4](../../special-functions/AppellF4/), [Hypergeometric2F1](../../special-functions/Hypergeometric2F1/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - NIST Digital Library of Mathematical Functions, §16.13–16.16 (Appell functions).
 - Source: [`src/special_functions/appell.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/appell.c)

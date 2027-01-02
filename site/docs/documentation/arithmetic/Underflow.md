@@ -116,14 +116,14 @@ Out[14]= "underflowed"
 
 ## References
 
-**See also:** [Overflow](../../arithmetic/Overflow/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/)
+**See also:** [Overflow](../../arithmetic/Overflow/), [Protected](../../expression-information/Protected/), [Quiet](../../control-flow/Quiet/), [Check](../../control-flow/Check/), [Plus](../../arithmetic/Plus/), [Times](../../arithmetic/Times/), [False](../../control-flow/False/), [True](../../control-flow/True/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)
 - Tests: [`tests/test_bitwise.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bitwise.c)
 - Tests: [`tests/test_expintegralei.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expintegralei.c)
+- Tests: [`tests/test_hermite_h.c`](https://github.com/stblake/mathilda/blob/main/tests/test_hermite_h.c)
 - Tests: [`tests/test_numeric_stress.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_stress.c)
-- Tests: [`tests/test_numeric_tower_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_numeric_tower_review.c)
 
 ## Notes & additional examples
 

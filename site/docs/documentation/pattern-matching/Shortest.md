@@ -9,29 +9,80 @@
 
 is a pattern object that matches the shortest sequence consistent with the pattern p.
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (9)
+
+The text up to the next closing bracket
 
 ```mathematica
-In[1]:= {a, b, c} /. {Shortest[x__], y__} :> {{x}, {y}}
-Out[1]= {{a}, {b, c}}
+In[1]:= StringCases["<a><b>", "<" ~~ Shortest[x__] ~~ ">" :> x]
+Out[1]= {"a", "b"}
+```
 
-In[2]:= {a, b, c} /. {Longest[x__], y__} :> {{x}, {y}}
-Out[2]= {{a, b}, {c}}
+Without it the match in a string is as long as possible
 
-In[3]:= ReplaceList[{a, b, c}, {Shortest[x__], y__} :> {{x}, {y}}]
-Out[3]= {{{a}, {b, c}}, {{a, b}, {c}}}
+```mathematica
+In[2]:= StringCases["<a><b>", "<" ~~ x__ ~~ ">" :> x]
+Out[2]= {"a><b"}
+```
 
-In[4]:= ReplaceList[{a, b, c}, {Longest[x__], y__} :> {{x}, {y}}]
-Out[4]= {{{a, b}, {c}}, {{a}, {b, c}}}
+Removing comments one by one
+
+```mathematica
+In[3]:= StringReplace["a /*x*/ b /*y*/ c", "/*" ~~ Shortest[___] ~~ "*/" -> ""]
+Out[3]= "a  b  c"
+```
+
+In lists short sequences are tried first anyway
+
+```mathematica
+In[4]:= {a, b, c} /. {Shortest[x__], y__} :> {{x}, {y}}
+Out[4]= {{a}, {b, c}}
+```
+
+```mathematica
+In[5]:= {a, b, c} /. {Longest[x__], y__} :> {{x}, {y}}
+Out[5]= {{a, b}, {c}}
+```
+
+All matches, the shortest x first
+
+```mathematica
+In[6]:= ReplaceList[{a, b, c}, {Shortest[x__], y__} :> {{x}, {y}}]
+Out[6]= {{{a}, {b, c}}, {{a, b}, {c}}}
+```
+
+Two wishes: the one with the higher priority is met first
+
+```mathematica
+In[7]:= {a, b, c, d} /. {Shortest[x__, 1], Shortest[y__, 2]} :> {{x}, {y}}
+Out[7]= {{a, b, c}, {d}}
+```
+
+Cutting at the first zero
+
+```mathematica
+In[8]:= {1, 2, 0, 3, 0, 4} /. {Shortest[x___], 0, y___} :> {{x}, {y}}
+Out[8]= {{1, 2}, {3, 0, 4}}
+```
+
+```mathematica
+In[9]:= Attributes[Shortest]
+Out[9]= {Protected}
 ```
 
 ## Implementation notes
 
-`Shortest[p]` is a pattern-matching modifier resolved inside the argument matcher in `src/match.c`, with no builtin. When peeling a leading pattern, the matcher unwraps wrapper heads (`Pattern`, `Optional`, `Longest`, `Shortest`) and sets an `is_shortest` flag (a following `Longest` overrides it). The flag biases the backtracking sequence matcher to prefer the *fewest* arguments consistent with the rest of the pattern (e.g. for `Optional`+`Shortest` it tries the absent/default binding first), inverting the default greedy ("longest") preference. It does not change which matches are *possible*, only the order they are tried.
+**What it is.** `Shortest[p]` is a pattern wrapper without a C handler. It asks the matcher to try the possible lengths of a sequence from the smallest to the largest.
+
+**What reads it.** `match_args_internal` in `match.c` removes the wrappers `Longest`, `Shortest`, `Pattern` and `Optional` from the next pattern and remembers which of them it found. Short sequences are tried first in any case, so for `__`, `___` and `..` in lists the wrapper states the default. For an `Optional` pattern it has an effect: the default value is tried before the argument. With a priority as the second argument `match_args_priority` chooses the lengths for the pattern with the highest priority first; that is done for ordinary heads, and not for heads that are `Flat` or `Orderless`.
+
+The string functions translate the wrapper for their own pattern engine. There long matches are the default, and the wrapper changes the result.
+
+**Limits.** The number of attempts in the worst case is the same as without the wrapper. Attributes: `Protected`.
 
 **Attributes:** `Protected`.
 
@@ -48,4 +99,7 @@ Out[4]= {{{a, b}, {c}}, {{a}, {b, c}}}
 
 ### Notes
 
-`Shortest[p]` forces a sequence pattern to consume as few elements as possible, so the shortest partition is tried first (Out[1]). It is the dual of `Longest` (Out[2]).
+- `Shortest[p]` asks for the shortest sequence that allows the whole pattern to match. It decides which match is found first and does not change which matches exist.
+- `Shortest[p, priority]` orders several such requests in one pattern; the largest number is served first.
+- It is used mostly in string patterns, where long matches are the default. In a list pattern it has an effect only together with a priority, or inside `Longest`.
+- Attributes: `Protected`.

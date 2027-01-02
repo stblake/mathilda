@@ -149,6 +149,8 @@ The polynomial is built in a private internal lambda symbol; the user's second a
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - G. H. Golub and C. F. Van Loan, *Matrix Computations*, 4th ed., Johns Hopkins University Press, 2013 — the characteristic polynomial and the eigenvalue problem.
 - D. K. Faddeev and V. N. Faddeeva, *Computational Methods of Linear Algebra*, W. H. Freeman, 1963 — the Faddeev–LeVerrier–Souriau recurrence.
 - Gene H. Golub, Charles F. Van Loan, *Matrix Computations*, 4th ed. (Johns Hopkins University Press, 2013).

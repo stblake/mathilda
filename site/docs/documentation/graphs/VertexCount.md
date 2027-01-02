@@ -81,7 +81,7 @@ non-graph, non-hypergraph argument.
 
 ## References
 
-**See also:** [EdgeCount](../../graphs/EdgeCount/), [VertexList](../../graphs/VertexList/), [EdgeList](../../graphs/EdgeList/)
+**See also:** [EdgeCount](../../graphs/EdgeCount/), [VertexList](../../graphs/VertexList/), [EdgeList](../../graphs/EdgeList/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graph/counts.c`](https://github.com/stblake/mathilda/blob/main/src/graph/counts.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

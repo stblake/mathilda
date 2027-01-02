@@ -103,7 +103,7 @@ Out[11]= True
 
 ## References
 
-**See also:** [WindowSequence](../../signal-processing/WindowSequence/), [Detrend](../../signal-processing/Detrend/)
+**See also:** [WindowSequence](../../signal-processing/WindowSequence/), [Automatic](../../expression-information/Automatic/), [All](../../expression-information/All/), [Detrend](../../signal-processing/Detrend/), [None](../../expression-information/None/), [True](../../control-flow/True/)
 
 - P. D. Welch, *The use of fast Fourier transform for the estimation of power spectra: a method based on time averaging over short, modified periodograms*, IEEE Trans. Audio Electroacoust. **15** (1967) 70-73.
 - F. J. Harris, *On the use of windows for harmonic analysis with the discrete Fourier transform*, Proc. IEEE **66** (1978) 51-83.

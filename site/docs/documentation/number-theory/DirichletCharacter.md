@@ -122,7 +122,7 @@ Packed / NDArray surface: an int64 buffer of n with scalar k, j is answered stra
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [NDArray](../../linear-algebra/NDArray/)
 
 - S. Pohlig and M. Hellman, An improved algorithm for computing logarithms over GF(p) and its cryptographic significance, IEEE Trans. Inform. Theory 24 (1978) 106–110.
 - D. Shanks, Class number, a theory of factorization, and genera, Proc. Symp. Pure Math. 20 (1971) 415–440 — baby-step giant-step.

@@ -246,7 +246,7 @@ A declined call, and any MPFR call, goes to `erf_one_arg`:
 
 ## References
 
-**See also:** [Erfc](../../special-functions/Erfc/), [Erfi](../../special-functions/Erfi/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [Erfc](../../special-functions/Erfc/), [Erfi](../../special-functions/Erfi/), [NDArray](../../linear-algebra/NDArray/), [D](../../calculus/D/)
 
 - DLMF §7.2, §7.6.2 — the error function and its Maclaurin series erf(z) = (2/sqrt(π)) e^{-z^2} Sum_n t_n.
 - H. E. Salzer, *Formulas for calculating the error function of a complex variable*, Math. Tables Aids Comput. 5 (1951) 67–70 (A&S 7.1.29).
@@ -256,7 +256,7 @@ A declined call, and any MPFR call, goes to `erf_one_arg`:
 - Tests: [`tests/test_adversarial_regressions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_adversarial_regressions.c)
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_bronstein_completeness.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_completeness.c)
-- Tests: [`tests/test_bronstein_integrate.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_integrate.c)
+- Tests: [`tests/test_bronstein_general_field.c`](https://github.com/stblake/mathilda/blob/main/tests/test_bronstein_general_field.c)
 
 ## Notes & additional examples
 

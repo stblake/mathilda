@@ -133,7 +133,7 @@ The ND entry points ndla_matrixexp / ndla_matrixlog / ndla_matrixfunction (decla
 
 ## References
 
-**See also:** [Log](../../elementary-functions/Log/)
+**See also:** [Protected](../../expression-information/Protected/), [Log](../../elementary-functions/Log/)
 
 - A. H. Al-Mohy and N. J. Higham, Improved inverse scaling and squaring algorithms for the matrix logarithm, *SIAM J. Sci. Comput.* 34 (2012) C153–C169.
 - Source: [`src/linalg/matfunc.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/matfunc.c)

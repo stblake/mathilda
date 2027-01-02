@@ -61,7 +61,7 @@ division/remainder reuse the field-based `poly_div_rem` long-division routine.
 
 ## References
 
-**See also:** [Modulus](../../other-advanced/Modulus/)
+**See also:** [Modulus](../../algebra/Modulus/), [Protected](../../expression-information/Protected/)
 
 - Extended Euclidean algorithm over a polynomial ring; Bézout's identity.
 - Source: [`src/poly/poly.c`](https://github.com/stblake/mathilda/blob/main/src/poly/poly.c)

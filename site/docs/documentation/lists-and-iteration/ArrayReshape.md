@@ -84,7 +84,7 @@ argument leaves the call unevaluated.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [ArrayPad](../../lists-and-iteration/ArrayPad/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [ArrayPad](../../lists-and-iteration/ArrayPad/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/list/array_reshape.c`](https://github.com/stblake/mathilda/blob/main/src/list/array_reshape.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

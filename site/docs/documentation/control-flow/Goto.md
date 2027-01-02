@@ -94,7 +94,7 @@ to an outer `CompoundExpression` mid-evaluation stays silent.
 
 ## References
 
-**See also:** [Label](../../control-flow/Label/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [Catch](../../control-flow/Catch/), [Throw](../../control-flow/Throw/), [If](../../control-flow/If/), [While](../../control-flow/While/)
+**See also:** [Label](../../control-flow/Label/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [Null](../../control-flow/Null/), [Protected](../../expression-information/Protected/), [Catch](../../control-flow/Catch/), [Throw](../../control-flow/Throw/), [If](../../control-flow/If/), [While](../../control-flow/While/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

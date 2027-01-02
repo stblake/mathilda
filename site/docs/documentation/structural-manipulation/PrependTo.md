@@ -101,7 +101,7 @@ Out[8]= PrependTo[unsetVar, 1]
 
 ## References
 
-**See also:** [AppendTo](../../structural-manipulation/AppendTo/), [HoldFirst](../../other-advanced/HoldFirst/), [Module](../../scoping-constructs/Module/), [Append](../../data-structures/Append/)
+**See also:** [AppendTo](../../structural-manipulation/AppendTo/), [HoldFirst](../../expression-information/HoldFirst/), [Module](../../scoping-constructs/Module/), [Append](../../data-structures/Append/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

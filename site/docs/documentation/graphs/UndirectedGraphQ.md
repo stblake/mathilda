@@ -96,7 +96,7 @@ non-graph argument makes `graph_directed_edge_count` return `−1`, so the `== 0
 
 ## References
 
-**See also:** [DirectedGraphQ](../../graphs/DirectedGraphQ/), [EmptyGraphQ](../../graphs/EmptyGraphQ/), [CompleteGraphQ](../../graphs/CompleteGraphQ/), [BipartiteGraphQ](../../graphs/BipartiteGraphQ/), [VertexQ](../../graphs/VertexQ/), [EdgeQ](../../graphs/EdgeQ/), [AcyclicGraphQ](../../graphs/AcyclicGraphQ/), [TreeGraphQ](../../graphs/TreeGraphQ/)
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [DirectedGraphQ](../../graphs/DirectedGraphQ/), [EmptyGraphQ](../../graphs/EmptyGraphQ/), [CompleteGraphQ](../../graphs/CompleteGraphQ/), [BipartiteGraphQ](../../graphs/BipartiteGraphQ/), [VertexQ](../../graphs/VertexQ/), [EdgeQ](../../graphs/EdgeQ/)
 
 - Source: [`src/graph/graphprops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/graphprops.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

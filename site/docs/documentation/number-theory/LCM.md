@@ -61,7 +61,7 @@ Out[10]= 13548070123626141
 
 ## References
 
-**See also:** [GCD](../../number-theory/GCD/), [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Orderless](../../expression-information/Orderless/)
+**See also:** [GCD](../../number-theory/GCD/), [Flat](../../expression-information/Flat/), [Listable](../../expression-information/Listable/), [OneIdentity](../../expression-information/OneIdentity/), [Orderless](../../expression-information/Orderless/), [Protected](../../expression-information/Protected/), [NumericFunction](../../expression-information/NumericFunction/)
 
 - Knuth, "The Art of Computer Programming, Vol. 2: Seminumerical Algorithms", on the Euclidean algorithm and least common multiples.
 - von zur Gathen & Gerhard, "Modern Computer Algebra", on GCD/LCM relations.

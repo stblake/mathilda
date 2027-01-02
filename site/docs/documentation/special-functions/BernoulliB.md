@@ -107,7 +107,7 @@ Attributes: Listable, Protected.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/)
+**See also:** [N](../../arithmetic/N/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - DLMF §24.2, §24.4 — Bernoulli numbers and polynomials: generating function, the recurrence, and B_n(x) = Sum_j C(n,j) B_{n-j} x^j.
 - Source: [`src/special_functions/bernoullib.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/bernoullib.c)

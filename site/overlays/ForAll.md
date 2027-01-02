@@ -16,6 +16,14 @@ In[1]:= Resolve[ForAll[x, x^2 + a x + 1 > 0], Reals]  (* positive-definite on th
 In[1]:= Reduce[ForAll[y, x <= y^2], x, Reals]  (* below every square iff x <= 0 *)
 ```
 
+```mathematica
+In[5]:= Resolve[ForAll[{x, y}, x^2 + y^2 >= 2 x y]]  (* an inequality in two variables *)
+In[6]:= Resolve[ForAll[x, x > 1, x^2 > x]]  (* the middle argument restricts x *)
+In[7]:= Resolve[ForAll[x, Exists[y, y > x]]]  (* for every number there is a larger one *)
+In[8]:= Resolve[! ForAll[x, x^2 > 1]]  (* a negated statement *)
+In[9]:= ForAll[x, x^2 >= 0]  (* on its own the statement is not evaluated *)
+```
+
 ### Notes
 
 `ForAll[x, expr]` is the quantified statement that `expr` holds for *every* value

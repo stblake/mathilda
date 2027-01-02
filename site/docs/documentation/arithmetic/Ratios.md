@@ -92,7 +92,7 @@ Out[10]= {3, 6, 18, 36}
 
 ## References
 
-**See also:** [Differences](../../arithmetic/Differences/), [List](../../other-advanced/List/), [Power](../../arithmetic/Power/), [Times](../../arithmetic/Times/), [Rational](../../arithmetic/Rational/)
+**See also:** [Differences](../../arithmetic/Differences/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Listable](../../expression-information/Listable/), [Power](../../arithmetic/Power/), [Times](../../arithmetic/Times/), [Rational](../../arithmetic/Rational/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

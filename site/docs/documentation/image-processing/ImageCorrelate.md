@@ -76,7 +76,7 @@ NCC form exists for matching.
 
 ## References
 
-**See also:** [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [ManhattanDistance](../../lists-and-iteration/ManhattanDistance/), [ImageConvolve](../../image-processing/ImageConvolve/), [Image](../../image-processing/Image/)
+**See also:** [EuclideanDistance](../../lists-and-iteration/EuclideanDistance/), [SquaredEuclideanDistance](../../lists-and-iteration/SquaredEuclideanDistance/), [ManhattanDistance](../../lists-and-iteration/ManhattanDistance/), [ChessboardDistance](../../image-processing/ChessboardDistance/), [ImageConvolve](../../image-processing/ImageConvolve/), [Protected](../../expression-information/Protected/), [Image](../../image-processing/Image/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

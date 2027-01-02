@@ -120,7 +120,7 @@ is a concrete edge list, not a graph.
 
 ## References
 
-**See also:** [EdgeList](../../graphs/EdgeList/)
+**See also:** [Protected](../../expression-information/Protected/), [EdgeList](../../graphs/EdgeList/), [All](../../expression-information/All/)
 
 - C. Hierholzer, *Über die Möglichkeit, einen Linienzug ohne Wiederholung und ohne Unterbrechung zu umfahren*, Mathematische Annalen **6** (1873) 30-32.
 - Source: [`src/graph/gops_cycles.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_cycles.c)

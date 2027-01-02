@@ -115,14 +115,14 @@ newline structure explicitly (e.g. `WriteString[s, "1 2 3\n4 5 6\n"]`).
 
 ## References
 
-**See also:** [Write](../../file-io/Write/), [OutputStream](../../other-advanced/OutputStream/), [Print](../../expression-information/Print/), [Close](../../file-io/Close/), [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/)
+**See also:** [Write](../../file-io/Write/), [OutputStream](../../file-io/OutputStream/), [Print](../../expression-information/Print/), [Close](../../file-io/Close/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [Read](../../file-io/Read/), [ReadList](../../file-io/ReadList/)
 
 - Source: [`src/io/streams.c`](https://github.com/stblake/mathilda/blob/main/src/io/streams.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
 - Tests: [`tests/test_audit_file_io.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_file_io.c)
+- Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_context.c`](https://github.com/stblake/mathilda/blob/main/tests/test_context.c)
 - Tests: [`tests/test_files.c`](https://github.com/stblake/mathilda/blob/main/tests/test_files.c)
-- Tests: [`tests/test_fortran_form.c`](https://github.com/stblake/mathilda/blob/main/tests/test_fortran_form.c)
 
 ## Notes & additional examples
 

@@ -74,7 +74,7 @@ other trig builtins.
 
 ## References
 
-**See also:** [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Expand](../../algebra/Expand/), [ArcTanh](../../elementary-functions/ArcTanh/), [TrigToExp](../../elementary-functions/TrigToExp/)
+**See also:** [Together](../../algebra/Together/), [Cancel](../../algebra/Cancel/), [Expand](../../algebra/Expand/), [ArcTanh](../../elementary-functions/ArcTanh/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [TrigToExp](../../elementary-functions/TrigToExp/)
 
 - Source: [`src/simp/trigsimp.c`](https://github.com/stblake/mathilda/blob/main/src/simp/trigsimp.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

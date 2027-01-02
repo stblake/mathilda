@@ -120,7 +120,7 @@ exactly.
 
 ## References
 
-**See also:** [DimensionReducerFunction](../../other-advanced/DimensionReducerFunction/), [DimensionReduce](../../machine-learning/DimensionReduce/), [Map](../../data-structures/Map/), [PredictorFunction](../../other-advanced/PredictorFunction/)
+**See also:** [DimensionReducerFunction](../../machine-learning/DimensionReducerFunction/), [Protected](../../expression-information/Protected/), [DimensionReduce](../../machine-learning/DimensionReduce/), [Map](../../data-structures/Map/), [PredictorFunction](../../machine-learning/PredictorFunction/), [Automatic](../../expression-information/Automatic/)
 
 - I. T. Jolliffe, *Principal Component Analysis*, 2nd ed. (Springer, 2002).
 - Source: [`src/ml/predict.c`](https://github.com/stblake/mathilda/blob/main/src/ml/predict.c)

@@ -76,7 +76,7 @@ Out[5]= True
 
 ## References
 
-**See also:** [Directory](../../file-io/Directory/), [SetDirectory](../../file-io/SetDirectory/), [ResetDirectory](../../file-io/ResetDirectory/), [$HomeDirectory](../../file-io/$HomeDirectory/), [FileNames](../../file-io/FileNames/), [Get](../../file-io/Get/), [OpenRead](../../file-io/OpenRead/)
+**See also:** [Directory](../../file-io/Directory/), [SetDirectory](../../file-io/SetDirectory/), [ResetDirectory](../../file-io/ResetDirectory/), [$HomeDirectory](../../file-io/$HomeDirectory/), [Protected](../../expression-information/Protected/), [FileNames](../../file-io/FileNames/), [Get](../../file-io/Get/), [OpenRead](../../file-io/OpenRead/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

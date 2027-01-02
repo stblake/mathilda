@@ -21,6 +21,8 @@ In[17]:= Import["/tmp/mathilda_import.parquet"]  (* columns by name *)
 In[18]:= Import["/tmp/mathilda_import.parquet", {"Data", 2 ;; 3}]  (* a row subset *)
 In[19]:= Export["/tmp/mathilda_import.mtx", SparseArray[{{1, 1} -> 1, {2, 1} -> 7, {1, 2} -> 7, {3, 3} -> 2}, {3, 3}]];  (* a symmetric matrix: written as symmetric storage *)
 In[20]:= {Import["/tmp/mathilda_import.mtx", "MatrixStructure"], Normal[Import["/tmp/mathilda_import.mtx"]]}  (* and expanded on read *)
+In[21]:= Export["/tmp/mathilda_import.mx", Unevaluated[1 + 1]];  (* an expression in the binary MX format *)
+In[22]:= {Import["/tmp/mathilda_import.mx"], Import["/tmp/mathilda_import.mx", {"MX", "HeldExpression"}]}  (* evaluated, and as it was stored *)
 ```
 
 ### Notes
@@ -42,6 +44,12 @@ infinities in a file come back as `Indeterminate` and `Infinity`, because a pack
 array holds finite numbers only. Each format's library is optional; without it the
 format gives `Import::nolib`. The full element tables are in the file I/O reference
 and in the tutorial *Scientific data I/O*.
+
+**Expressions: MX.** `Import["file.mx"]` gives the expression that `Export` stored in
+Mathilda's binary format. The elements are `"Expression"` (the default) and
+`"HeldExpression"`, which gives it unevaluated in `HoldComplete`. A file made by
+`DumpSave` holds definitions and is loaded with `Get` instead. Files with the
+extension `.mx` from other systems are refused with `Import::mxfmt`.
 
 The result of an image import is packed and canonical, the same representation a
 filter produces, so `Import[Export[f, img]]` round-trips. A missing or malformed file

@@ -20,7 +20,7 @@ ExpandAll effectively maps Expand and ExpandDenominator onto every part of expr,
 
 </details>
 
-## Examples (9)
+## Examples (13)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -43,7 +43,7 @@ In[5]:= ExpandAll[(f[(x+y)^2] + g[(y+z)^2])^2, x]
 Out[5]= f[x^2 + 2 x y + y^2]^2 + 2 f[x^2 + 2 x y + y^2] g[(y + z)^2] + g[(y + z)^2]^2
 ```
 
-### Applications (4)
+### Applications (8)
 
 Reaches inside a function argument, unlike Expand
 
@@ -73,6 +73,34 @@ In[9]:= ExpandAll[(x + 1)^2 (y + 1)^2, x]
 Out[9]= (1 + y)^2 + 2 x (1 + y)^2 + x^2 (1 + y)^2
 ```
 
+Also apply the angle addition formulas
+
+```mathematica
+In[10]:= ExpandAll[(1 + x) Sin[x + y], Trig -> True]
+Out[10]= Cos[y] Sin[x] + x Cos[y] Sin[x] + Cos[x] Sin[y] + x Cos[x] Sin[y]
+```
+
+Double angles are written in the single angle
+
+```mathematica
+In[11]:= ExpandAll[{(1 + x)^2, Cos[2 x]}, Trig -> True]
+Out[11]= {1 + 2 x + x^2, Cos[x]^2 - Sin[x]^2}
+```
+
+The default Trig -> False leaves the sine alone
+
+```mathematica
+In[12]:= ExpandAll[(1 + x) Sin[x + y]]
+Out[12]= Sin[x + y] + x Sin[x + y]
+```
+
+Coefficients reduced modulo 2
+
+```mathematica
+In[13]:= ExpandAll[(1 + x)^3, Modulus -> 2]
+Out[13]= 1 + x + x^2 + x^3
+```
+
 ## Implementation notes
 
 **Algorithm.** `builtin_expand_all` drives the recursive `expr_expand_all_impl`.
@@ -100,6 +128,8 @@ polynomial-over-`Q` factors). No persistent state beyond the recursion stack.
 structural head — no packed/NDArray or `Compile[]` path. Threads over equations,
 inequalities, logic functions, and lists; `Protected`.
 
+**Options.** `expand_read_options`, shared with `Expand`, strips trailing `Trig` and `Modulus` rules; `expand_with_options` applies `TrigExpand` before the expansion and `PolynomialMod` after it.
+
 - `Protected`.
 - A thin recursive driver over the accelerated `Expand`: it descends into every
   part of `expr` — function heads, arguments, exponents, and the bases of
@@ -118,14 +148,14 @@ inequalities, logic functions, and lists; `Protected`.
 
 ## References
 
-**See also:** [Modulus](../../other-advanced/Modulus/), [Expand](../../algebra/Expand/), [And](../../control-flow/And/), [Or](../../control-flow/Or/), [ExpandDenominator](../../algebra/ExpandDenominator/), [If](../../control-flow/If/), [List](../../other-advanced/List/)
+**See also:** [Modulus](../../algebra/Modulus/), [Expand](../../algebra/Expand/), [And](../../control-flow/And/), [Or](../../control-flow/Or/), [Protected](../../expression-information/Protected/), [ExpandDenominator](../../algebra/ExpandDenominator/), [If](../../control-flow/If/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/expand.c`](https://github.com/stblake/mathilda/blob/main/src/expand.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_dsolve.c`](https://github.com/stblake/mathilda/blob/main/tests/test_dsolve.c)
+- Tests: [`tests/test_eigen.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eigen.c)
 - Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
-- Tests: [`tests/test_expand.c`](https://github.com/stblake/mathilda/blob/main/tests/test_expand.c)
 
 ## Notes & additional examples
 
@@ -140,3 +170,10 @@ two-argument form `ExpandAll[expr, patt]` leaves any part free of `patt` alone.
 Like `Expand`, an expansion too large to fit in memory returns `Overflow[]` rather
 than declining; it threads over lists, equations, inequalities, and logic
 functions.
+
+### Options
+
+| Option | Default | Meaning |
+|---|---|---|
+| `Trig` | `False` | `True` first applies `TrigExpand`, so circular and hyperbolic functions of sums and integer multiples are written in functions of the single arguments, and then expands. `False` treats them as opaque. Any other value leaves the call unevaluated. |
+| `Modulus` | `0` | `0` keeps the coefficients. A positive integer `m` reduces the expanded coefficients modulo `m` with `PolynomialMod`. |

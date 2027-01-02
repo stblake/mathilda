@@ -116,7 +116,7 @@ lowering (`CompileDiagnostics` reports `Compiled -> False` for this head).
 
 ## References
 
-**See also:** [PadRight](../../structural-manipulation/PadRight/), [List](../../other-advanced/List/)
+**See also:** [PadRight](../../structural-manipulation/PadRight/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/list/pad.c`](https://github.com/stblake/mathilda/blob/main/src/list/pad.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

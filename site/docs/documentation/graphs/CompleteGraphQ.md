@@ -110,7 +110,7 @@ unevaluated (`NULL`) rather than answering `False`. Every non-graph argument ret
 
 ## References
 
-**See also:** [UndirectedGraphQ](../../graphs/UndirectedGraphQ/)
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/), [UndirectedGraphQ](../../graphs/UndirectedGraphQ/)
 
 - Source: [`src/graph/graphprops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/graphprops.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

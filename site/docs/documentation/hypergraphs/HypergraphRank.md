@@ -79,7 +79,7 @@ unevaluated on a non-hypergraph.
 
 ## References
 
-**See also:** [HyperedgeSizes](../../hypergraphs/HyperedgeSizes/), [HypergraphCorank](../../hypergraphs/HypergraphCorank/), [UniformHypergraphQ](../../hypergraphs/UniformHypergraphQ/), [Length](../../structural-manipulation/Length/)
+**See also:** [HyperedgeSizes](../../hypergraphs/HyperedgeSizes/), [HypergraphCorank](../../hypergraphs/HypergraphCorank/), [UniformHypergraphQ](../../hypergraphs/UniformHypergraphQ/), [Length](../../structural-manipulation/Length/), [True](../../control-flow/True/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/hyp_ops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_ops.c)
 - Specification: [`docs/spec/builtins/hypergraphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/hypergraphs.md)

@@ -102,7 +102,7 @@ Out[9]= $Failed
 
 ## References
 
-**See also:** [InputForm](../../expression-information/InputForm/), [FullForm](../../expression-information/FullForm/), [StandardForm](../../expression-information/StandardForm/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/), [BeginPackage](../../scoping-constructs/BeginPackage/)
+**See also:** [InputForm](../../expression-information/InputForm/), [FullForm](../../expression-information/FullForm/), [StandardForm](../../expression-information/StandardForm/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [$Failed](../../control-flow/$Failed/), [Null](../../control-flow/Null/), [CompoundExpression](../../assignment-and-rules/CompoundExpression/)
 
 - Source: [`src/core.c`](https://github.com/stblake/mathilda/blob/main/src/core.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)

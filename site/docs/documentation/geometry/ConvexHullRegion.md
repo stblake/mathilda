@@ -92,6 +92,8 @@ too large for a `double` on the machine path makes it decline rather than emit a
 
 ## References
 
+**See also:** [Polygon](../../graphics/Polygon/), [Line](../../graphics/Line/), [Point](../../graphics/Point/)
+
 - A. M. Andrew, *Another efficient algorithm for convex hulls in two dimensions*, Inform. Process. Lett. **9** (1979) 216-219.
 - Source: [`src/geometry.c`](https://github.com/stblake/mathilda/blob/main/src/geometry.c)
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)

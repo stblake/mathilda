@@ -1,18 +1,21 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= Activate[Inactive[Plus][2, 3]]  (* reactivates the inert head, so the sum is taken *)
-```
-
-```mathematica
-In[1]:= Activate[Inactive[Integrate][x, x]]  (* an inert integral becomes a real one and evaluates *)
+In[1]:= Inactive[Plus][2, 3]  (* An inactive head does nothing *)
+In[2]:= Activate[Inactive[Plus][2, 3]]  (* Activate makes it a sum again, which evaluates *)
+In[3]:= Activate[Inactive[Integrate][x^2, x]]  (* Compute a formally written integral *)
+In[4]:= Activate[Inactive[Plus][2, Inactive[Times][3, 4]]]  (* All inactive heads are replaced, at every level *)
+In[5]:= Activate[Inactive[Plus][1, 2]^2 + y]  (* Inside a larger expression *)
+In[6]:= step = Inactive[D][Sin[x] x^2, x] /. Inactive[D][u_ v_, x] -> u Inactive[D][v, x] + v Inactive[D][u, x]  (* Work with derivatives as formal objects *)
+In[7]:= Activate[step]  (* Then carry them out *)
+In[8]:= Activate[Hold[Inactive[Plus][1, 2]]]  (* The head is replaced under Hold too, but the sum is not evaluated *)
+In[9]:= Activate[x + y]  (* Nothing to do *)
 ```
 
 ### Notes
 
-`Activate[expr]` is the inverse of `Inactive`: it walks the expression replacing every
-inert head `Inactive[h]` by `h` and then lets the evaluator re-run, so the reactivated
-heads finally fire. It is the counterpart to holding a computation inert with `Inactive`.
+`Activate[expr]` replaces every head `Inactive[h]` in `expr` by `h` and evaluates the result. Use
+`Inactive` to write integrals, sums and derivatives that should be transformed by rules before
+they are computed, and `Activate` for the last step.
 
-The rewrite is recursive and reaches every nesting level, so a deeply inert tree is
-reactivated in a single pass.
+There is no second argument: all inactive heads are activated together.

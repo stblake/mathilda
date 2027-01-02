@@ -40,6 +40,6 @@ analogue — the 3-D window orbits a fixed mesh rather than re-sampling.
 
 **Complexity / limits.** `O(n^2)` evaluations per refinement level, `n` doubling
 to at most 200/axis, plus one centre evaluation per cell for the flatness test;
-default grid `PlotPoints = 25`, `MaxRecursion = 2`, `Mesh -> True`,
+default grid `PlotPoints = 25`, `MaxRecursion = 2`, `Mesh -> Automatic` (15 lines in each direction),
 `BoxRatios -> {1, 1, 0.4}`, `Axes -> True`. The global refinement means one
 locally wiggly patch forces the entire grid finer.

@@ -117,7 +117,7 @@ Attributes: Listable, Protected.
 
 ## References
 
-**See also:** [N](../../arithmetic/N/)
+**See also:** [N](../../arithmetic/N/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - DLMF §24.2, §24.4 — Euler numbers and polynomials: generating function 2 e^{xt}/(e^t+1), E_n = 2^n E_n(1/2), and the recurrence for E_{2m}.
 - Source: [`src/special_functions/eulere.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/eulere.c)

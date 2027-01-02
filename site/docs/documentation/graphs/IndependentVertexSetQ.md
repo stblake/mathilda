@@ -89,7 +89,7 @@ never stays unevaluated, as the `*Q` convention requires.
 
 ## References
 
-**See also:** [VertexCoverQ](../../graphs/VertexCoverQ/)
+**See also:** [VertexCoverQ](../../graphs/VertexCoverQ/), [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/galg_mis.c`](https://github.com/stblake/mathilda/blob/main/src/graph/galg_mis.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

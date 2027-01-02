@@ -1,28 +1,12 @@
 ---
 source: src/meminfo.c
 ---
-**Algorithm.** `builtin_maxmemoryused` (`src/meminfo.c`) returns the peak resident
-bytes over the life of the process, read by `meminfo_peak` from `getrusage`'s
-`ru_maxrss`. It is a genuine OS high-water mark, **not** the largest value some
-earlier `MemoryInUse[]` call happened to observe: a polled maximum misses any
-spike falling between two polls, and a once-a-second status bar would miss nearly
-every spike worth knowing about. The peak and the current RSS come from two
-different OS counters (`getrusage` here versus the per-task resident size in
-`MemoryInUse[]`), so the two are not guaranteed to agree to the byte at a given
-instant — near startup the `ru_maxrss` peak can read a page below the mach current
-RSS.
+**Algorithm.** `builtin_maxmemoryused` returns the peak resident set size of the process, which `meminfo_peak` reads from the field
+`ru_maxrss` of `getrusage(RUSAGE_SELF)`. The operating system updates that field itself, so the value is a true maximum and not the
+largest value that earlier calls happened to see.
 
-**Data structures.** None of its own — one `getrusage(RUSAGE_SELF, ...)` call
-filling a `uint64_t`, returned as an `EXPR_INTEGER`. Takes no arguments; a
-non-empty call returns `NULL` (stays unevaluated).
+**Platforms.** The unit of `ru_maxrss` is bytes on macOS and kilobytes on Linux; the Linux value is multiplied by 1024. The current value
+reported by `MemoryInUse[]` comes from another counter, so the two need not agree to the byte.
 
-**Complexity / limits.** `O(1)`. Two portability traps are handled explicitly.
-`ru_maxrss` is **bytes on Darwin but kilobytes on Linux**, so the Linux path
-scales by 1024 — an unconverted use is wrong by that factor on one platform while
-looking plausible on both. And its feature-test guard runs *opposite* to every
-other file: `ru_maxrss` is a BSD extension (not POSIX), so `_XOPEN_SOURCE` would
-*hide* the field on Darwin; the file defines `_DARWIN_C_SOURCE` on macOS and
-`_DEFAULT_SOURCE` + `_XOPEN_SOURCE` on glibc, each before any `#include`. **The
-value changes from run to run**, so examples assert only structure
-(`Head[MaxMemoryUsed[]]` is `Integer`, `MaxMemoryUsed[] > 0`), never a literal byte
-count. Attributes `Protected`.
+**Complexity / limits.** Constant time, one system call. The peak covers the whole life of the process and cannot be reset. If the platform
+offers no way to ask, the call stays unevaluated. Arguments are not accepted. Attribute: `Protected`.

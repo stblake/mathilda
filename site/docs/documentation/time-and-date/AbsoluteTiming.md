@@ -89,7 +89,7 @@ packed/`Compile[]` surface.
 
 ## References
 
-**See also:** [HoldAll](../../expression-information/HoldAll/), [SequenceHold](../../expression-information/SequenceHold/), [Timing](../../time-and-date/Timing/), [Dot](../../linear-algebra/Dot/)
+**See also:** [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [SequenceHold](../../expression-information/SequenceHold/), [Timing](../../time-and-date/Timing/), [Dot](../../linear-algebra/Dot/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)

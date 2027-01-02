@@ -77,7 +77,7 @@ Out[7]= {{19, 22}, {43, 50}}
 
 ## References
 
-**See also:** [Dot](../../linear-algebra/Dot/), [Plus](../../arithmetic/Plus/)
+**See also:** [Dot](../../linear-algebra/Dot/), [Plus](../../arithmetic/Plus/), [Protected](../../expression-information/Protected/), [Null](../../control-flow/Null/)
 
 - Source: [`src/funcprog.c`](https://github.com/stblake/mathilda/blob/main/src/funcprog.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

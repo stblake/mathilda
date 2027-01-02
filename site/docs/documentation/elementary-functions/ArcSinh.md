@@ -122,7 +122,7 @@ Out[15]= -Sqrt[1 + x^2] + x ArcSinh[x]
 
 ## References
 
-**See also:** [ArcCosh](../../elementary-functions/ArcCosh/), [ArcTanh](../../elementary-functions/ArcTanh/), [ArcCos](../../elementary-functions/ArcCos/)
+**See also:** [ArcCosh](../../elementary-functions/ArcCosh/), [ArcTanh](../../elementary-functions/ArcTanh/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [ArcCos](../../elementary-functions/ArcCos/)
 
 - W. Kahan, "Branch cuts for complex elementary functions, or much ado about nothing's sign bit", in *The State of the Art in Numerical Analysis* (Oxford, 1987).
 - Source: [`src/hyperbolic.c`](https://github.com/stblake/mathilda/blob/main/src/hyperbolic.c)

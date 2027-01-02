@@ -1,28 +1,32 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + x^2]  (* a body that lowers fully *)
+In[1]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + x^2]  (* A body that compiles *)
+In[2]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + y]  (* The name y is neither an argument nor a local variable *)
+In[3]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + Integrate[x, x]]  (* The innermost part without a compiled form is named *)
+In[4]:= CompileDiagnostics[{{x, _Real}}, x + 2 + 3]  (* The optimiser joins the constants: compare the two counts *)
+In[5]:= "Compiled" /. CompileDiagnostics[{{v, _Real, 1}}, Total[v^2]]  (* An argument that is a vector *)
+In[6]:= "Compiled" /. CompileDiagnostics[{{n, _Integer}}, Module[{s = 0}, Do[s += i, {i, n}]; s]]  (* A procedure with a local variable and a loop *)
+In[7]:= "ResultType" /. {CompileDiagnostics[{{z, _Complex}}, z^2], CompileDiagnostics[{x}, x > 0]}  (* An argument without a type is real *)
+In[8]:= "ResultType" /. CompileDiagnostics[{{x, _Real}}, Exp[x], WorkingPrecision -> 30]
+In[9]:= "ResultType" /. CompileDiagnostics[{{n, _Integer}}, n^2, "BigIntegers" -> True]
+In[10]:= compiles[body_] := "Compiled" /. CompileDiagnostics[{{x, _Real}}, body]; Map[compiles, {Gamma[x], Integrate[Sin[x], x], D[f[x], x]}]  (* Testing several bodies. They are evaluated first here, so the integral has already become -Cos[x] *)
 ```
 
-```mathematica
-In[1]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + y]  (* y is not a declared argument and holds no machine value *)
-```
+### Options
 
-```mathematica
-In[1]:= CompileDiagnostics[{{x, _Real}}, Sin[x] + Integrate[x, x]]  (* names the innermost head with no machine lowering *)
-```
+| option | default | meaning |
+|---|---|---|
+| `WorkingPrecision` | `MachinePrecision` | with a number `n`, reports on the arbitrary-precision form of the program, whose result type is `"MPFRReal"` or `"MPFRComplex"` |
+| `"BigIntegers"` | `False` | `True` reports on the form with integers of any size, whose result type is `"BigInteger"` |
+
+These are the options of `Compile`, with the same meaning.
 
 ### Notes
 
-`CompileDiagnostics[argspec, expr]` reports whether `expr` compiles for the given
-`Compile[]` argument specification, and if not, **which subexpression stopped
-it**. `argspec` is exactly what `Compile` takes, and it is `HoldAll`.
-
-This exists because a bail is otherwise invisible: the caller quietly interprets,
-the answer is still correct, and the only symptom is being much slower — and the
-cost is not proportional, because the compilable subset is a *cliff*, so one
-unsupported head costs the entire body. On success the result also carries the
-`"ResultType"` and the instruction count with and without the optimiser; on
-failure it gives the `"Reason"` and the innermost `"Subexpression"`. It accepts
-the same `WorkingPrecision -> n` / `"BigIntegers" -> True` options, so it can also
-report whether the arbitrary-precision subset lowers.
+- `CompileDiagnostics[args, body]` takes the same arguments as `Compile`, compiles the body, and returns a list of rules instead of the compiled function.
+- On success: `"Compiled" -> True`, the `"ResultType"`, the number of `"Instructions"`, the number of `"CommonSubexpressions"` that are computed once and shared, and `"InstructionsUnoptimized"`.
+- On failure: `"Compiled" -> False`, the `"Reason"`, and the innermost `"Subexpression"` that could not be compiled.
+- It is worth asking when a compiled function is slower than expected. If one part of the body has no compiled form, the whole body is interpreted, and the result is still right.
+- `CompilePrint` shows the instructions themselves.
+- Attributes: `HoldAll`, `Protected`.

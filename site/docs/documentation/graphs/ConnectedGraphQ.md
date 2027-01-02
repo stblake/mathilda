@@ -108,7 +108,7 @@ buildable adjacency.
 
 ## References
 
-**See also:** [UndirectedGraphQ](../../graphs/UndirectedGraphQ/)
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [UndirectedGraphQ](../../graphs/UndirectedGraphQ/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/connectivity.c`](https://github.com/stblake/mathilda/blob/main/src/graph/connectivity.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

@@ -139,7 +139,7 @@ fewer than two observations.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/)
 
 - Source: [`src/stats/corrcov.c`](https://github.com/stblake/mathilda/blob/main/src/stats/corrcov.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)

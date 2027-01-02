@@ -118,7 +118,7 @@ A non-graph argument returns unevaluated.
 
 ## References
 
-**See also:** [WeaklyConnectedComponents](../../graphs/WeaklyConnectedComponents/), [VertexList](../../graphs/VertexList/)
+**See also:** [WeaklyConnectedComponents](../../graphs/WeaklyConnectedComponents/), [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/)
 
 - R. E. Tarjan, *Depth-first search and linear graph algorithms*, SIAM J. Comput. **1** (1972) 146-160.
 - Source: [`src/graph/components.c`](https://github.com/stblake/mathilda/blob/main/src/graph/components.c)

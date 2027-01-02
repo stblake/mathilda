@@ -20,7 +20,8 @@ is the `Graphics[prims, opts...]` object `ParametricPlot` returns.
 tree handed to the delegate; all sample buffers belong to `ParametricPlot`.
 
 **Complexity / limits.** Same cost profile as `ParametricPlot`'s curve form with
-`PlotPoints = 75`, `MaxRecursion = 6`, default `AspectRatio -> 1`, `PlotStyle`
+`PlotPoints = 75`, `MaxRecursion = 6`, default
+`AspectRatio -> Automatic`, `PlotStyle`
 colour `RGBColor[0.2, 0.4, 0.8]`, all inherited. The `PolarAxes` option is
 accepted but its polar grid overlay is not yet rendered (see
 [`PolarAxes`](PolarAxes.md)).

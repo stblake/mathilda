@@ -75,7 +75,7 @@ Out[7]= {10 <-> 11, 11 <-> 12, 12 <-> 13, 13 <-> 10}
 
 ## References
 
-**See also:** [VertexList](../../graphs/VertexList/)
+**See also:** [VertexList](../../graphs/VertexList/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

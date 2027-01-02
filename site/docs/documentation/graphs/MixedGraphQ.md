@@ -9,7 +9,7 @@
 
 gives True if g has both directed and undirected edges.
 
-## Examples (4)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -20,7 +20,7 @@ In[1]:= {MixedGraphQ[Graph[{1->2, 2<->3}]], MixedGraphQ[Graph[{1->2}]], MixedGra
 Out[1]= {True, False, False, False}
 ```
 
-### Applications (3)
+### Applications (9)
 
 One directed and one undirected edge
 
@@ -29,42 +29,77 @@ In[2]:= MixedGraphQ[Graph[{1, 2, 3}, {1 -> 2, 2 <-> 3}]]
 Out[2]= True
 ```
 
-All undirected
+All edges undirected
 
 ```mathematica
 In[3]:= MixedGraphQ[CycleGraph[3]]
 Out[3]= False
 ```
 
-All directed
+All edges directed
 
 ```mathematica
 In[4]:= MixedGraphQ[Graph[{1, 2}, {1 -> 2}]]
 Out[4]= False
 ```
 
+No edges at all
+
+```mathematica
+In[5]:= MixedGraphQ[Graph[{1, 2}, {}]]
+Out[5]= False
+```
+
+False, not unevaluated, for anything that is not a graph
+
+```mathematica
+In[6]:= MixedGraphQ["text"]
+Out[6]= False
+```
+
+Application: a street map with one-way and two-way streets
+
+```mathematica
+In[7]:= streets = Graph[{a, b, c, d}, {DirectedEdge[a, b], DirectedEdge[b, c], UndirectedEdge[c, d], UndirectedEdge[d, a]}]; MixedGraphQ[streets]
+Out[7]= True
+```
+
+The same answer from the edge list: both kinds occur
+
+```mathematica
+In[8]:= Counts[Head /@ EdgeList[streets]]
+Out[8]= <|DirectedEdge -> 2, UndirectedEdge -> 2|>
+```
+
+A mixed graph is neither directed nor undirected
+
+```mathematica
+In[9]:= {DirectedGraphQ[streets], UndirectedGraphQ[streets]}
+Out[9]= {False, False}
+```
+
+Two-way streets can be used in both directions, so every place can be reached from every other
+
+```mathematica
+In[10]:= StronglyConnectedComponents[streets]
+Out[10]= {{a, b, c, d}}
+```
+
 ## Implementation notes
 
-**Algorithm.** `builtin_mixed_graph_q` is `True` exactly when `g` has **both** a
-directed and an undirected edge. It reads the directed-edge count from the memo
-(`graph_directed_edge_count`) and compares it with the total edge count: the
-graph is mixed iff the count is strictly between `0` and the total. A graph with
-no directed edges (all undirected or edgeless) or with every edge directed is not
-mixed.
+**Algorithm.** `builtin_mixed_graph_q` asks `graph_directed_edge_count` for the number of directed edges and compares it with the length of the edge list. The graph is mixed when the count is above zero and below the total.
 
-**Data structures.** None of its own — two integers off the validated-graph memo
-entry. The result is a fresh `True`/`False` symbol.
+**Data structures.** None of its own. The number of directed edges is kept in the record that the graph module stores for each graph it has validated, so a second question about the same graph does not count again.
 
-**Complexity / limits.** `O(1)` on a memoized graph. A non-graph argument gives
-`False`, never unevaluated — as every `*Q` predicate does. Several transforms
-(`UndirectedGraph`, `DirectedGraph`, `LineGraph`, `FindSpanningTree`) decline on
-mixed graphs, so this is the predicate that tells them apart.
+**Complexity / limits.** Linear in the number of edges for a graph that has not been validated yet, constant after that. An argument that is not a valid graph gives `False`, as with the other predicates; a call with a number of arguments other than one stays unevaluated. `Protected`.
 
 - `Protected`. A non-graph argument gives `False`.
 
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [True](../../control-flow/True/), [Protected](../../expression-information/Protected/), [False](../../control-flow/False/)
 
 - Source: [`src/graph/gops_preds.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_preds.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)
@@ -74,10 +109,8 @@ mixed graphs, so this is the predicate that tells them apart.
 
 ### Notes
 
-A graph is *mixed* when it has at least one directed edge and at least one
-undirected edge. A purely directed, purely undirected, or edgeless graph is not
-mixed.
+`MixedGraphQ[g]` is `True` when `g` has at least one directed and at least one undirected edge. It is `False` for a graph without edges and for anything that is not a graph.
 
-Several operations — `UndirectedGraph`, `DirectedGraph`, `LineGraph`,
-`FindSpanningTree`, the clustering coefficients — are left unevaluated on mixed
-graphs, so `MixedGraphQ` is the guard for them.
+Some functions are defined only for graphs of one kind and stay unevaluated on a mixed graph, among them `LineGraph` and `FindSpanningTree`. Use `MixedGraphQ` to test for that.
+
+See also: `DirectedGraphQ`, `UndirectedGraphQ`, `GraphQ`.

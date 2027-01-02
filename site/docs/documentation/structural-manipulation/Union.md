@@ -82,7 +82,7 @@ keyed on `expr_hash`/`expr_eq`.)
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Intersection](../../structural-manipulation/Intersection/), [Complement](../../structural-manipulation/Complement/), [DeleteDuplicates](../../data-structures/DeleteDuplicates/), [List](../../other-advanced/List/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [Intersection](../../structural-manipulation/Intersection/), [Complement](../../structural-manipulation/Complement/), [DeleteDuplicates](../../data-structures/DeleteDuplicates/), [List](../../lists-and-iteration/List/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

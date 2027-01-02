@@ -161,7 +161,7 @@ packed-buffer image answers without being unpacked.
 
 ## References
 
-**See also:** [ImageData](../../image-processing/ImageData/)
+**See also:** [Protected](../../expression-information/Protected/), [ImageData](../../image-processing/ImageData/)
 
 - Source: [`src/image.c`](https://github.com/stblake/mathilda/blob/main/src/image.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

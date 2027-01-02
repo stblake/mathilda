@@ -47,7 +47,7 @@ Out[5]= 3 < x < 1
 
 ## References
 
-**See also:** [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/), [GreaterEqual](../../comparisons/GreaterEqual/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/)
+**See also:** [Less](../../comparisons/Less/), [LessEqual](../../comparisons/LessEqual/), [Greater](../../comparisons/Greater/), [GreaterEqual](../../comparisons/GreaterEqual/), [Equal](../../comparisons/Equal/), [Unequal](../../comparisons/Unequal/), [True](../../control-flow/True/), [False](../../control-flow/False/)
 
 - Source: [`src/comparisons.c`](https://github.com/stblake/mathilda/blob/main/src/comparisons.c)
 - Specification: [`docs/spec/builtins/comparisons.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/comparisons.md)

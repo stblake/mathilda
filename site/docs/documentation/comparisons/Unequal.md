@@ -39,7 +39,7 @@ Out[3]= a != b
 
 ## References
 
-**See also:** [Inequality](../../comparisons/Inequality/), [Equal](../../comparisons/Equal/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Inequality](../../comparisons/Inequality/), [Equal](../../comparisons/Equal/)
 
 - Source: [`src/comparisons.c`](https://github.com/stblake/mathilda/blob/main/src/comparisons.c)
 - Specification: [`docs/spec/builtins/comparisons.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/comparisons.md)

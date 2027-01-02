@@ -28,6 +28,7 @@ The generated Markdown is committed so CI only needs MkDocs, not the C toolchain
 import json
 import re
 import collections
+import concurrent.futures
 import os
 import base64
 import io
@@ -223,6 +224,86 @@ CATEGORY_OVERRIDES = {
     "PowerExpand": "algebra", "Resultant": "algebra", "Variables": "algebra",
 }
 
+# Symbols documented under a thematic heading, or only by their docstring.
+for _cat, _names in {
+    "algebra":
+        "Modulus ",
+    "arithmetic":
+        "Interval IntervalIntersection IntervalMemberQ IntervalUnion ",
+    "calculus":
+        "$BertrandCascadeBudget $GuntherCascadeBudget ArgMax ArgMin MaxValue MinValue "
+        "RatCanonPrototype ",
+    "control-flow":
+        "$Failed Null True False ",
+    "expression-information":
+        "All Assumptions Automatic Complexes ComplexQ DisplayForm ExactNumberQ HoldFirst "
+        "HoldRest InexactNumberQ InfixNotation Integer Integers Interpretation "
+        "InterpretationBox Listable MachineIntegerQ MakeExpression Method None Notation "
+        "NumericFunction PaddedForm Protected RationalQ Rationals RawBoxes Real Reals "
+        "RemoveInfixNotation RemoveNotation TemplateBox TimeConstraint ToBoxes TooltipBox ",
+    "file-io":
+        "$AddOnsDirectory $BasePacletsDirectory $CacheBaseDirectory $InitialDirectory "
+        "$LaunchDirectory $RootDirectory $TopDirectory $UserAddOnsDirectory "
+        "$UserBasePacletsDirectory Byte Character EndOfFile Expression File InputStream "
+        "OutputStream NullRecords NullWords Number Record RecordSeparators TokenWords "
+        "Word WordSeparators ProcessDirectory ProcessEnvironment ",
+    "fourier-transforms":
+        "FourierParameters ",
+    "functional-programming":
+        "$AutoCompilation ",
+    "graphics":
+        "$PlotLegendData $PlotResample $RaylibVerbose $StreamColorBar AnimationDirection "
+        "AnimationRate AnimationRepetitions AnimationRunning AppearanceElements Arrow "
+        "AspectRatio Backward Forward ForwardBackward BarSpacing Black Blue Brown Cyan "
+        "Gray Green Magenta Orange Pink Purple Red White Yellow LightBlue LightBrown "
+        "LightCyan LightGray LightGreen Lighting LightMagenta LightOrange LightPink "
+        "LightPurple LightRed LightYellow BoundaryStyle ChartLabels ChartStyle "
+        "ContourLabels Contours ContourShading ContourStyle ControlPlacement DataRange "
+        "DefaultDuration Frame FrameStyle FrameTicks ImageSize Joined PlotMarkers "
+        "RefreshRate RevolutionAxis ScalingFunctions Tooltip VectorPoints VectorScale "
+        "VectorStyle ",
+    "image-processing":
+        "ChessboardDistance ",
+    "lists-and-iteration":
+        "List Reap Sow ",
+    "machine-learning":
+        "ClassifierFunction DimensionReducerFunction LearnedDistribution "
+        "PredictorFunction ",
+    "mathematical-constants":
+        "Infinity MachinePrecision ",
+    "numerical-calculus":
+        "AccuracyGoal PrecisionGoal ParametricFunction ParametricNDSolve "
+        "ParametricNDSolveValue ",
+    "packed-arrays":
+        "$AutoArrayPacking DataType NDArrayQ ",
+    "pattern-matching":
+        "Alternatives Condition Pattern PatternSequence PatternTest Verbatim ",
+    "scoping-constructs":
+        "$ModuleNumber Temporary ",
+    "signal-processing":
+        "ShortTimeFourierData ",
+    "solutions-of-equations":
+        "PDEClassify ",
+    "special-functions":
+        "AiryAiPrime AiryBiPrime HankelH2 InverseJacobiCN InverseJacobiDN InverseJacobiSN "
+        "JacobiAmplitude JacobiCD JacobiCS JacobiDC JacobiDN JacobiDS JacobiNC JacobiND "
+        "JacobiNS JacobiSC JacobiSD LambertW SphericalBesselJ SphericalBesselY "
+        "SphericalHankelH1 SphericalHankelH2 DiracDelta ",
+    "statistics":
+        "BetaDistribution BinomialDistribution ChiSquareDistribution ErlangDistribution "
+        "FRatioDistribution GammaDistribution NormalDistribution PoissonDistribution "
+        "StudentTDistribution UniformDistribution ",
+    "string-operations":
+        "DigitCharacter EndOfLine EndOfString HexadecimalCharacter IgnoreCase "
+        "LetterCharacter NumberString Overlaps PunctuationCharacter StartOfLine "
+        "StartOfString String StringExpression TemplateExpression TemplateSlot "
+        "CombinerFunction InsertionFunction Whitespace WhitespaceCharacter WordBoundary "
+        "WordCharacter ",
+    "structural-manipulation":
+        "SplitBy Subsets ",
+}.items():
+    CATEGORY_OVERRIDES.update(dict.fromkeys(_names.split(), _cat))
+
 # Status taxonomy ----------------------------------------------------------
 STATUS_BADGE = {
     "Stable": ("success", "Stable",
@@ -368,7 +449,55 @@ def discover_builtins():
             if name not in found or len(doc) > len(found[name]["doc"]):
                 found[name] = {"doc": doc.strip(), "module": rel}
     _discover_signal_builtins(found)
+    _discover_from_binary(found)
     return found
+
+
+# Every source form above is a guess at how a docstring gets registered, and a
+# new helper function silently loses its heads: JacobiSN, LaplaceTransform,
+# RGBColor and 120 others had a docstring and no page. The running system knows
+# all of them, so it has the last word; the source scan supplies the file name.
+def _discover_from_binary(found):
+    res = run_session(['StringJoin[Riffle[Names["System`*"], " "]]'], timeout=120)
+    if res is None:
+        sys.exit("error: the binary did not list its symbols.")
+    names = [n.split("`")[-1] for n in res[0][0].strip('"').split()]
+    missing = sorted(n for n in set(names) if n not in found and NAME_RE.match(n))
+    res = run_session([f"?{n}" for n in missing], timeout=120, all_results=True)
+    if res is None:
+        sys.exit("error: the binary did not answer ?Name queries.")
+    docs = {}
+    for n, doc in zip(missing, res[0]):
+        doc = (doc or "").strip()
+        # An undocumented symbol answers with its attributes or definitions.
+        if doc and not doc.startswith(("Information::", "Missing",
+                                       "Attributes[", "No information")):
+            docs[n] = doc
+    if not docs:
+        return
+    # Where each one is defined, best evidence first: its registration, its
+    # docstring text, a registration helper, any table row that names it.
+    best = {}
+    heads = {n: json.dumps(d.split("\n", 1)[0][:30])[:-1].replace("\\u201c", "")
+             for n, d in docs.items()}
+    site_re = re.compile(r'(?:([A-Za-z_]\w*)\s*\(|\{)\s*"([$\w]+)"\s*,')
+    usage_re = re.compile(r'^\s*([$\w]+)::usage', re.M)
+    for f in sorted(SRC.rglob("*.c")) + sorted(SRC.rglob("*.m")):
+        if "external" in f.parts:
+            continue
+        text = f.read_text(errors="replace")
+        rel = f.relative_to(ROOT).as_posix()
+        hits = [(1, n) for n in usage_re.findall(text)] if f.suffix == ".m" else []
+        for fn, n in site_re.findall(text):
+            if n in docs:
+                hits.append((0 if fn == "symtab_add_builtin" else
+                             2 if re.search(r"reg|inert|doc|setup", fn) else 3, n))
+        hits += [(1, n) for n, h in heads.items() if h in text]
+        for rank, n in hits:
+            if n in docs and (n not in best or rank < best[n][0]):
+                best[n] = (rank, rel)
+    for n, doc in docs.items():
+        found[n] = {"doc": doc, "module": best.get(n, (9, "src/info.c"))[1]}
 
 
 # The signal-processing heads (src/signal/) are registered by LITERAL
@@ -458,6 +587,24 @@ OUT_RE = re.compile(r"^Out\[\d+\]=\s?(.*)$")
 
 
 def run_session(lines, timeout=60, all_results=False, cwd=None):
+    """_run_session with a private, empty user directory. Examples are code: one
+    that saves a setting (``InitializationValue[$AllowInternet] = False``) would
+    otherwise change the configuration of whoever builds the documentation, and
+    with it every later example and every later session of theirs."""
+    with tempfile.TemporaryDirectory(prefix="mathilda-user-") as tmp:
+        # The home directory moves, so that $UserBaseDirectory keeps its usual
+        # place in it; a page shows it under a neutral name.
+        home = os.path.realpath(tmp)
+        env = dict(os.environ, HOME=home)
+        for var in ("MATHILDA_USERBASE", "MATHILDA_CONFIG_DIR"):
+            env.pop(var, None)
+        res = _run_session(lines, timeout, all_results, cwd, env)
+    if res is None:
+        return None
+    return [out.replace(home, "/Users/user") for out in res[0]], res[1]
+
+
+def _run_session(lines, timeout, all_results, cwd, env):
     """Feed `lines` to ./Mathilda and return the printed output value for each
     input line, in order (empty string when an input produced no value).
     Returns None on timeout. With `all_results`, every reply a REPL user sees
@@ -488,7 +635,7 @@ def run_session(lines, timeout=60, all_results=False, cwd=None):
         # A relative $MATHILDA_BIN names a file relative to the caller's
         # directory, not to `cwd`.
         exe = str(MATHILDA.resolve()) if cwd is not None else str(MATHILDA)
-        proc = subprocess.run([exe], input=inp, capture_output=True, cwd=cwd,
+        proc = subprocess.run([exe], input=inp, capture_output=True, cwd=cwd, env=env,
                               text=True, errors="replace", timeout=timeout)
     except subprocess.TimeoutExpired:
         return None
@@ -828,8 +975,9 @@ def verify_block(inputs):
     The figure map carries the Plotly payload for any input that produced
     graphics, keyed by the input text so it survives the later trimming and
     renumbering of examples."""
-    result = run_session(inputs)
+    result = run_session(inputs, timeout=300)
     if result is None:
+        print(f"  TIMED OUT, examples dropped: {inputs[0][:70]}", file=sys.stderr)
         return [], {}
     outs, plots = result
     if len(outs) != len(inputs):
@@ -870,7 +1018,9 @@ def derive_status(name, doc, has_examples, tests_text, lim_text):
     low = doc.lower()
     if re.search(rf"\b{re.escape(name)}\b", lim_text) or any(k in low for k in PARTIAL_KEYWORDS):
         return "Partial"
-    tested = (f"{name}[" in tests_text) or (f'"{name}"' in tests_text)
+    # The index answers almost every name; only the rest scan the whole text.
+    tested = (name in tests_index() or f"{name}[" in tests_text
+              or f'"{name}"' in tests_text)
     if tested or has_examples:
         return "Stable"
     return "Experimental"
@@ -1271,6 +1421,20 @@ def image_data_uri(fig):
         note = " (slice %s of %s)" % (pay.get("slice"), pay["depth"])
     return "![%sx%s result%s](data:image/png;base64,%s)" % (pay["w"], pay["h"], note, b64)
 
+_ASSIGN_RE = re.compile(
+    r"(?:^|[;(,{])\s*([A-Za-z$][\w$]*)(?:\[[^\]]*\])*\s*:?=(?![=!])")
+
+
+def _split_breaks_names(exprs, part):
+    """True when an input uses a name that an input of another part assigns."""
+    defs = [set(_ASSIGN_RE.findall(e)) for e in exprs]
+    for i, e in enumerate(exprs):
+        used = set(re.findall(r"[A-Za-z$][\w$]*", e))
+        if any(part[j] != part[i] and defs[j] & used for j in range(len(exprs))):
+            return True
+    return False
+
+
 def render_examples(blocks, applications=None, worked=None, figures=None):
     """Group the verified examples into subsections, each with its count.
 
@@ -1324,13 +1488,14 @@ def render_examples(blocks, applications=None, worked=None, figures=None):
     else:
         basic, scope, options = [], [], []
         for idx, (_, pairs) in enumerate(blocks):
-            for pair in pairs:
-                if OPTION_RE.search(pair[0]):
-                    options.append(pair)
-                elif idx == 0:
-                    basic.append(pair)
-                else:
-                    scope.append(pair)
+            plain = basic if idx == 0 else scope
+            opt = [bool(OPTION_RE.search(expr)) for expr, _ in pairs]
+            # A block ran as one session. Splitting it must not show a use of a
+            # name away from its definition, so such a block stays whole.
+            if _split_breaks_names([expr for expr, _ in pairs], opt):
+                opt = [all(opt)] * len(pairs)
+            for pair, is_opt in zip(pairs, opt):
+                (options if is_opt else plain).append(pair)
         groups = [("Basic examples", basic, 0), ("Scope", scope, 0),
                   ("Options", options, 0)]
 
@@ -1686,22 +1851,29 @@ def build_related(sections, valid):
     return related
 
 
+_TEST_INDEX = None
+_TEST_CALL_RE = re.compile(r"(?<!\w)(\$?\w+)\s*\[")
+
+
+def tests_index():
+    """{name: [test files that call it]}, built in one pass over the tests."""
+    global _TEST_INDEX
+    if _TEST_INDEX is None:
+        idx = collections.defaultdict(list)
+        for f in sorted(TESTS_DIR.glob("test_*.c")) if TESTS_DIR.is_dir() else []:
+            rel = f.relative_to(ROOT).as_posix()
+            for n in set(_TEST_CALL_RE.findall(f.read_text(errors="replace"))):
+                idx[n].append(rel)
+        _TEST_INDEX = idx
+    return _TEST_INDEX
+
+
 def tests_for(name):
     """Test files that exercise this function, as evidence rather than a claim.
 
     "Exercised by the test suite" appears in every Stable badge; naming the
     file lets a reader check."""
-    if not TESTS_DIR.is_dir():
-        return []
-    hits = []
-    pat = re.compile(r"\b%s\s*\[" % re.escape(name))
-    for f in sorted(TESTS_DIR.glob("test_*.c")):
-        try:
-            if pat.search(f.read_text(errors="replace")):
-                hits.append(f.relative_to(ROOT).as_posix())
-        except OSError:
-            continue
-    return hits[:4]
+    return tests_index().get(name, [])[:4]
 
 
 def load_perf():
@@ -1967,6 +2139,16 @@ def emit_flint_section(tests_text, lim_text):
 # ===========================================================================
 # Main
 # ===========================================================================
+# Worker processes for the example sessions. Honour $DOCS_JOBS.
+JOBS = int(os.environ.get("DOCS_JOBS", "6"))
+
+# Heads whose examples read or write files (see touches_files).
+FILE_IO_RE = re.compile(
+    r"/tmp|TemporaryDirectory|\bOpen(?:Write|Append|Read)\b|\b(?:Export|Put|PutAppend|"
+    r"CreateFile|CreateDirectory|DeleteFile|CopyFile|RenameFile|SetDirectory|"
+    r"DumpSave)\[")
+
+
 def main():
     if not MATHILDA.exists():
         sys.exit(f"error: {MATHILDA} not found — run `make` first.")
@@ -2029,9 +2211,19 @@ def main():
           f"{len(bench_by_symbol)} with benchmark rows, "
           f"{len(perf_data)} with measured timings")
 
+    # `generate.py Name ...` rebuilds only those pages (no indexes), for a quick
+    # look while writing an overlay. A full run is still needed before a commit.
+    only = [a for a in sys.argv[1:] if not a.startswith("-")]
+    unknown = [n for n in only if n not in valid]
+    if unknown:
+        sys.exit("error: no such builtin: " + ", ".join(unknown))
+    todo = only or names
+    tests_index()                       # before the worker threads start
+
     plots_written = 0
     print("Building + verifying pages ...")
-    for name in names:
+    def build_page(name):
+        nverified = 0
         sec = sections.get(name)
         doc_slug = sec["category"] if sec else None          # where it's documented
         cat = CATEGORY_OVERRIDES.get(name) or doc_slug or OTHER_SLUG
@@ -2048,7 +2240,7 @@ def main():
             if pairs:
                 blocks.append((group, pairs))
                 figures.update(figs)
-                verified_examples += len(pairs)
+                nverified += len(pairs)
 
         # Worked examples written as prose. Their inputs are real expressions;
         # their stated results are prose, so the binary supplies the output.
@@ -2057,7 +2249,7 @@ def main():
         if prose_inputs:
             worked_pairs, wfigs = verify_block(prose_inputs)
             figures.update(wfigs)
-            verified_examples += len(worked_pairs)
+            nverified += len(worked_pairs)
 
         status = derive_status(name, builtins[name]["doc"], bool(blocks),
                                tests_text, lim_text)
@@ -2134,7 +2326,7 @@ def main():
                     if app_inputs:
                         app_pairs, afigs = verify_block(app_inputs)
                         figures.update(afigs)
-                        verified_examples += len(app_pairs)
+                        nverified += len(app_pairs)
                         if app_pairs:
                             applications = ("pairs", app_pairs)
                     else:
@@ -2152,7 +2344,7 @@ def main():
                 deduped.append(r)
         refs = deduped
 
-        pages[name] = {
+        return nverified, {
             "name": name, "category": cat, "doc": builtins[name]["doc"],
             "attrs": attrs.get(name, []), "examples": blocks, "status": status,
             "references": refs, "notes": notes, "module": builtins[name]["module"],
@@ -2166,6 +2358,42 @@ def main():
             "perf": perf_data.get(name),
             "bench": bench_by_symbol.get(name, []),
         }
+
+    # Each page's examples run in processes of their own, so pages are
+    # independent and build in parallel -- except those that touch files: they
+    # share paths under /tmp, and run one after another.
+    def touches_files(name):
+        sec = sections.get(name)
+        ov = OVERLAYS / f"{name}.md"
+        text = (sec["body"] if sec else "") + (
+            ov.read_text(errors="replace") if ov.exists() else "")
+        return bool(FILE_IO_RE.search(text))
+
+    serial = [n for n in todo if touches_files(n)]
+    parallel = [n for n in todo if n not in set(serial)]
+
+    def build_serial():
+        return [(n, build_page(n)) for n in serial]
+
+    with concurrent.futures.ThreadPoolExecutor(JOBS) as pool:
+        first = pool.submit(build_serial)
+        rest = list(zip(parallel, pool.map(build_page, parallel)))
+        for name, (nver, page) in first.result() + rest:
+            pages[name] = page
+            verified_examples += nver
+
+    if only:
+        for name in sorted(pages):
+            page = pages[name]
+            cdir = DOC_OUT / page["category"]
+            cdir.mkdir(parents=True, exist_ok=True)
+            (cdir / f"{name}.md").write_text(render_page(page))
+            if page.get("figures"):
+                pdir = PLOTS_OUT / page["category"]
+                pdir.mkdir(parents=True, exist_ok=True)
+                (pdir / f"{name}.json").write_text(json.dumps(page["figures"]))
+            print(f"  {cdir.relative_to(ROOT)}/{name}.md")
+        return
 
     # ---- emit per-builtin pages, grouped by category ----------------------
     # Build ordered category list (spec order, then Other).

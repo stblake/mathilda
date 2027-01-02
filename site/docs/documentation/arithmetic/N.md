@@ -93,7 +93,7 @@ This file implements `N[expr]` / `N[expr, prec]`. Phase 1 targets machine-precis
 
 ## References
 
-**See also:** [Sqrt](../../arithmetic/Sqrt/), [Pi](../../mathematical-constants/Pi/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [Integrate](../../calculus/Integrate/), [NSum](../../numerical-calculus/NSum/), [NProduct](../../numerical-calculus/NProduct/), [NIntegrate](../../numerical-calculus/NIntegrate/)
+**See also:** [Sqrt](../../arithmetic/Sqrt/), [Infinity](../../mathematical-constants/Infinity/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Pi](../../mathematical-constants/Pi/), [Sum](../../calculus/Sum/), [Product](../../calculus/Product/), [Integrate](../../calculus/Integrate/)
 
 - Source: [`src/numeric.c`](https://github.com/stblake/mathilda/blob/main/src/numeric.c)
 - Specification: [`docs/spec/builtins/arithmetic.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/arithmetic.md)

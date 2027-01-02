@@ -181,7 +181,7 @@ The match enumeration itself is regex_scan() in regex_common.c, shared with Stri
 
 ## References
 
-**See also:** [RegularExpression](../../string-operations/RegularExpression/), [SetOptions](../../assignment-and-rules/SetOptions/)
+**See also:** [RegularExpression](../../string-operations/RegularExpression/), [SetOptions](../../assignment-and-rules/SetOptions/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/regex/stringcases.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/stringcases.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)

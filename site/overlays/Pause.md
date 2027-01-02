@@ -2,21 +2,23 @@
 
 ```mathematica
 In[1]:= Pause[0] === Null  (* Pause returns Null; zero waits not at all *)
-```
-
-```mathematica
-In[1]:= Pause[1/100] === Null  (* a rational (or any NumericQ) duration is accepted *)
+In[2]:= Pause[1/100] === Null  (* any real number will do, also a fraction *)
+In[3]:= First[AbsoluteTiming[Pause[1/10]]] >= 1/10  (* it waits at least the time asked for *)
+In[4]:= First[Timing[Pause[1/10]]] < 1/20  (* waiting uses almost no processor time *)
+In[5]:= t = SessionTime[]; Pause[1/20]; SessionTime[] - t >= 1/20  (* the session clock goes on *)
+In[6]:= TimeConstrained[Pause[10], 1/10]  (* a time limit ends the wait *)
+In[7]:= TimeConstrained[Pause[10], 1/10, "gave up"]
+In[8]:= n = 0; While[n < 3, n++; Pause[1/100]]; n  (* wait between the steps of a loop *)
+In[9]:= Pause[-1] === Null  (* a negative time does not wait *)
+In[10]:= Pause[later]  (* without a number the call stays as it is *)
 ```
 
 ### Notes
 
-`Pause[n]` blocks for at least `n` seconds of wall-clock time, then returns
-`Null`. The argument may be any non-negative number — integer, real, rational
-(`Pause[1/4]`), or a `NumericQ` symbolic form (`Pause[Pi]`); zero or negative
-returns immediately, and a non-numeric argument leaves `Pause[x]` unevaluated.
+`Pause[n]` waits for at least `n` seconds and returns `Null`. The argument can be any real number,
+including exact ones such as `1/4` or `Pi/10`.
 
-The wait is a `nanosleep`, which consumes no CPU. So the elapsed time is counted
-by `AbsoluteTiming` and `SessionTime` but **not** by `Timing` or `TimeUsed`:
-`Timing[Pause[1]]` reports about `0`, while `AbsoluteTiming[Pause[1]]` reports
-about `1`. The sleep resumes across signal interruptions, so the full duration is
-always observed. Accuracy is bounded by the timer granularity `$TimeUnit`.
+The time counts for `AbsoluteTiming` and `SessionTime`, which follow the clock, and not for `Timing`
+and `TimeUsed`, which follow the processor. How much longer than asked the wait lasts depends on
+the operating system, normally a few milliseconds at most. Ctrl-C ends the wait and the
+evaluation.

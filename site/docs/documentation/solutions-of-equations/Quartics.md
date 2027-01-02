@@ -38,7 +38,7 @@ Out[5]= {{x -> -Sqrt[5 - 2 Sqrt[6]]}, {x -> Sqrt[5 - 2 Sqrt[6]]}, {x -> -Sqrt[5 
 
 ## References
 
-**See also:** [Solve](../../solutions-of-equations/Solve/)
+**See also:** [Solve](../../solutions-of-equations/Solve/), [Reals](../../expression-information/Reals/)
 
 - Source: [`src/solve/solve.c`](https://github.com/stblake/mathilda/blob/main/src/solve/solve.c)
 - Specification: [`docs/spec/builtins/solutions-of-equations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/solutions-of-equations.md)

@@ -103,7 +103,7 @@ Memory (SPEC section 4): returns a freshly-allocated symbol; the evaluator frees
 
 ## References
 
-**See also:** [Graph](../../graphs/Graph/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Graph](../../graphs/Graph/)
 
 - Source: [`src/graph/graphq.c`](https://github.com/stblake/mathilda/blob/main/src/graph/graphq.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

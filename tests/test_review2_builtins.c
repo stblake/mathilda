@@ -169,6 +169,9 @@ static void test_truth_tables(void) {
     check("TautologyQ[Equivalent[Nand[a, b], !a || !b]]", "True");
     check("TautologyQ[Xnor[a, b] == Equivalent[a, b]]", "False");   /* Equal is not a connective */
     check("SatisfiableQ[a && !a]", "False");
+    check("{SatisfiableQ[5], SatisfiableQ[p && q], SatisfiableQ[p && ! p]}", "{False, True, False}");
+    check("e1 = a && b; BooleanTable[e1]", "{True, False, False, False}");
+    check("BooleanTable[a || b, {a}]", "{True, b}");
     check("SatisfiableQ[Xor[a, b, c] && Nor[a, b]]", "True");
     /* past one 64-row word: 10 variables, the parity function is satisfiable
      * and not a tautology; x1 || ... || x10 || !x1 is */
@@ -214,6 +217,10 @@ static void test_functional(void) {
     check("BlockMap[Total, {1, 2, 3, 4, 5}, 2]", "{3, 7}");
     check("BlockMap[f, {1, 2, 3, 4}, 2, 1]", "{f[{1, 2}], f[{2, 3}], f[{3, 4}]}");
     check("SequenceCases[{1, 2, 3, 1, 2}, {1, 2}]", "{{1, 2}, {1, 2}}");
+    /* a limit of 0 is a limit */
+    check("{SequenceCases[{1, 2, 3}, {_}, 0], SequencePosition[{1, 2, 3}, {_}, 0], SequenceReplace[{1, 2, 3}, {x_} :> f[x], 0]}",
+          "{{}, {}, {1, 2, 3}}");
+    check("{SequenceCases[{1, 2, 3}, {_}, 2], SequenceReplace[{1, 2, 3}, {x_} :> f[x], 1]}", "{{{1}, {2}}, {f[1], 2, 3}}");
     check("SequenceCases[{1, 2, 3, 4, 5}, {x_, y_} /; y > x]", "{{1, 2}, {3, 4}}");
     check("SequenceCases[{1, 2, 3, 1, 2}, {1, x_} -> x]", "{2, 2}");
     check("SequenceCases[{1, 1, 1}, {1, 1}, Overlaps -> True]", "{{1, 1}, {1, 1}}");
@@ -252,6 +259,9 @@ static void test_strings_formatting(void) {
     /* rollover is DateList's: month 13 is January of the next year */
     check("DateString[{2026, 13, 1}, \"ISODate\"]", "\"2027-01-01\"");
     check("StringLength[DateString[]]", "24");
+    /* milliseconds are not cut short by the rounding of 9.29 - 9 */
+    check("DateString[{2024, 1, 1, 0, 0, #}, \"Millisecond\"] & /@ {0, 9.29, 1.001, 59.999, 7.5}",
+          "{\"000\", \"290\", \"001\", \"999\", \"500\"}");
 }
 
 /* ---- statistics and vectors -------------------------------------------------- */
@@ -317,6 +327,20 @@ static void test_special_functions(void) {
     check("ClebschGordan[{1, 0}, {1, 0}, {1, 0}]", "0");
     check("ClebschGordan[{1, 1}, {1, 1}, {1, 0}]", "0");
     check("SphericalHarmonicY[1, 0, t, p]", "Sqrt[3/(4 Pi)] Cos[t]");
+    /* a stable recurrence at machine angles: the summed polynomial gave -4492 for -0.17 */
+    check("Abs[SphericalHarmonicY[60, 0, 0.5, 0.] - N[SphericalHarmonicY[60, 0, 1/2, 0], 30]] < 10^-13", "True");
+    check("Abs[SphericalHarmonicY[100, 3, 0.5, 0.] - N[SphericalHarmonicY[100, 3, 1/2, 0], 30]] < 10^-13", "True");
+    check("Max[Table[Abs[SphericalHarmonicY[l, m, 0.7, 0.3] - N[SphericalHarmonicY[l, m, 7/10, 3/10], 20]], {l, 0, 6}, {m, -l, l}]] < 10^-14", "True");
+    check("Abs[SphericalHarmonicY[60, 2, N[1/2, 20], 0] - N[SphericalHarmonicY[60, 2, 1/2, 0], 30]] < 10^-17", "True");
+    check("FreeQ[SphericalHarmonicY[60, 1, 0.5, p], p]", "False");
+    check("SphericalHarmonicY[2, 1, 0., 0.3] == 0", "True");
+    /* outside the domain: unevaluated, not an internal formula */
+    check("{Head[DedekindEta[-1. I]], Head[KleinInvariantJ[-1. I]], Head[InverseEllipticNomeQ[1.5]]}",
+          "{DedekindEta, KleinInvariantJ, InverseEllipticNomeQ}");
+    check("{DawsonF[-Infinity], Gudermannian[-Infinity], Gudermannian[Infinity]}", "{0, -1/2 Pi, 1/2 Pi}");
+    /* a power or function of an impulse is not a distribution */
+    check("Head[Integrate[DiracDelta[x]^2, {x, -1, 1}]]", "Integrate");
+    check("Integrate[3 x^2 DiracDelta[x - 2], {x, 0, 5}]", "12");
     check("SphericalHarmonicY[1, 1, t, p]", "-E^(I p) Sqrt[3/(8 Pi)] Sin[t]");
     check("SphericalHarmonicY[2, 3, t, p]", "0");
     /* orthonormality of Y_2^1 */

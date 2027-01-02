@@ -125,7 +125,7 @@ Diagnostics mirror Wolfram's surface text:
 
 ## References
 
-**See also:** [Power](../../arithmetic/Power/), [N](../../arithmetic/N/)
+**See also:** [Protected](../../expression-information/Protected/), [Power](../../arithmetic/Power/), [N](../../arithmetic/N/)
 
 - Source: [`src/linalg/vandermondemat.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/vandermondemat.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

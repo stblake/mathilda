@@ -159,7 +159,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/)
+**See also:** [NDArray](../../linear-algebra/NDArray/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, §18.5.9, §18.9.19 (Gegenbauer polynomials).
 - Source: [`src/special_functions/gegenbauer.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/gegenbauer.c)
@@ -167,6 +167,7 @@ Attributes: Listable, NumericFunction, Protected.
 - Tests: [`tests/test_audit_special_functions.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_special_functions.c)
 - Tests: [`tests/test_compile_mpfr_special.c`](https://github.com/stblake/mathilda/blob/main/tests/test_compile_mpfr_special.c)
 - Tests: [`tests/test_gegenbauer.c`](https://github.com/stblake/mathilda/blob/main/tests/test_gegenbauer.c)
+- Tests: [`tests/test_time_constrained.c`](https://github.com/stblake/mathilda/blob/main/tests/test_time_constrained.c)
 
 ## Notes & additional examples
 

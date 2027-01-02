@@ -1,28 +1,20 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= CompilePrint[Compile[{{x, _Real}}, x^2 + 2.5 x + 1]]  (* prints the bytecode to the terminal; the call itself returns Null *)
-```
-
-```mathematica
-In[1]:= CompilePrint[42]  (* anything that is not a CompiledFunction is left unevaluated *)
+In[1]:= f = Compile[{{x, _Real}}, x^2 + 2.5 x + 1]; CompilePrint[f]  (* The listing goes to the terminal and the value is Null; the text is shown in the notes *)
+In[2]:= {f[2.], CompilePrint[f] === Null}  (* The compiled function is not changed *)
+In[3]:= CompilePrint[Compile[{{v, _Real, 1}}, Total[v^2]]]  (* The argument is evaluated, so Compile can be written inside *)
+In[4]:= g = Compile[{{x, _Real}}, Integrate[x, x]]; CompilePrint[g]  (* A body without a compiled form: the reason is printed *)
+In[5]:= "Reason" /. CompileDiagnostics[{{x, _Real}}, Integrate[x, x]]  (* The same reason as a value *)
+In[6]:= "Instructions" /. CompileDiagnostics[{{x, _Real}}, x^2 + 2.5 x + 1]  (* The number of lines that the listing of f has *)
+In[7]:= CompilePrint[42]  (* Anything that is not a compiled function stays unevaluated *)
+In[8]:= Attributes[CompilePrint]  (* No HoldAll here, unlike Compile *)
 ```
 
 ### Notes
 
-`CompilePrint[cf]` prints the bytecode of a `CompiledFunction`: the signature,
-each argument's register and declared type, the result register, the scalar /
-array / tile register banks, and one line per instruction giving both the raw
-operands and a readable rendering. It returns `Null`.
-
-Unlike `Compile` and `CompileDiagnostics` it is deliberately **not** `HoldAll`, so
-its argument evaluates down to the compiled object — both `CompilePrint[Compile[
-…]]` and `f = Compile[…]; CompilePrint[f]` work. Where `CompileDiagnostics` says
-how *much* code there is, this says *which* — the way to confirm the optimiser
-folded constants or an array chain fused. An object whose body did not compile has
-no bytecode, so it prints the bail reason instead.
-
-A printed example (from `CompilePrint[Compile[{{x, _Real}}, x^2 + 2.5 x + 1]]`):
+- `CompilePrint[cf]` prints the program of a compiled function: the signature, the register of each argument, the sizes of the register banks, and one line for each instruction with its operands and a readable form. It returns `Null`.
+- The listing for `f` above:
 
 ```text
 Signature   CompiledFunction[{x : Real}, x^2 + 2.5 x + 1]
@@ -38,3 +30,6 @@ Program     5 instructions, 0 CSE, all-Real fast path
     3  ADD_RK     R1, R1, 1                       R1 = R1 + 1
     4  RET        R1                              return R1
 ```
+
+- `CompileDiagnostics` says whether a body compiles and how many instructions it needs; `CompilePrint` shows which instructions those are.
+- Attributes: `Protected`.

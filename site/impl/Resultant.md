@@ -35,3 +35,5 @@ extracted into `Expr**` arrays. The Sylvester matrix is materialised as nested `
 expressions and handed to the linalg `Det` builtin.
 
 `Discriminant` reuses `resultant_internal` as `(-1)^(n(n-1)/2)/a_n · Resultant(p, p', x)`.
+
+**Options and fast paths.** `builtin_resultant` reads `Method` (only `Automatic`) and `Modulus` first. A modulus `m > 0` takes the exact resultant and passes it to `PolynomialMod`. Before the general routine it tries two FLINT paths: `flint_polynomial_resultant` for polynomials with rational coefficients in any number of variables, and `flint_parametric_sqrt_resultant` for coefficients containing one square root of a polynomial. Denominators in the coefficients are cleared with `Together` and the result is expanded.

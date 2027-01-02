@@ -115,7 +115,7 @@ borrowed and never modified.
 
 ## References
 
-**See also:** [GraphIntersection](../../graphs/GraphIntersection/), [GraphDifference](../../graphs/GraphDifference/), [Sort](../../data-structures/Sort/), [SameQ](../../comparisons/SameQ/), [GraphDisjointUnion](../../graphs/GraphDisjointUnion/)
+**See also:** [GraphIntersection](../../graphs/GraphIntersection/), [GraphDifference](../../graphs/GraphDifference/), [Protected](../../expression-information/Protected/), [Sort](../../data-structures/Sort/), [SameQ](../../comparisons/SameQ/), [GraphDisjointUnion](../../graphs/GraphDisjointUnion/)
 
 - Source: [`src/graph/gops_setops.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_setops.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

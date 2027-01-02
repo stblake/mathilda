@@ -91,7 +91,7 @@ unpacked to the exact `List` path first.
 
 ## References
 
-**See also:** [Quartiles](../../statistics/Quartiles/), [MatrixQ](../../expression-information/MatrixQ/)
+**See also:** [Quartiles](../../statistics/Quartiles/), [Protected](../../expression-information/Protected/), [MatrixQ](../../expression-information/MatrixQ/)
 
 - R. J. Hyndman and Y. Fan, *Sample quantiles in statistical packages*, The American Statistician **50** (1996) 361–365.
 - Source: [`src/stats/interquartilerange.c`](https://github.com/stblake/mathilda/blob/main/src/stats/interquartilerange.c)

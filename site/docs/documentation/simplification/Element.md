@@ -120,7 +120,7 @@ persistent state.
 
 ## References
 
-**See also:** [$Assumptions](../../simplification/$Assumptions/), [I](../../mathematical-constants/I/), [Root](../../solutions-of-equations/Root/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [EulerGamma](../../mathematical-constants/EulerGamma/), [Catalan](../../mathematical-constants/Catalan/)
+**See also:** [True](../../control-flow/True/), [$Assumptions](../../simplification/$Assumptions/), [False](../../control-flow/False/), [Protected](../../expression-information/Protected/), [Integers](../../expression-information/Integers/), [Rationals](../../expression-information/Rationals/), [Reals](../../expression-information/Reals/), [Complexes](../../expression-information/Complexes/)
 
 - Source: [`src/simp/simp_builtins.c`](https://github.com/stblake/mathilda/blob/main/src/simp/simp_builtins.c)
 - Specification: [`docs/spec/builtins/simplification.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/simplification.md)

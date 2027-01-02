@@ -73,7 +73,7 @@ already holds its vertices in the order `VertexList` reports.
 
 ## References
 
-**See also:** [EdgeList](../../graphs/EdgeList/), [VertexCount](../../graphs/VertexCount/), [EdgeCount](../../graphs/EdgeCount/), [ConnectedComponents](../../graphs/ConnectedComponents/), [AdjacencyList](../../graphs/AdjacencyList/), [VertexDegree](../../graphs/VertexDegree/), [VertexInDegree](../../graphs/VertexInDegree/), [VertexOutDegree](../../graphs/VertexOutDegree/)
+**See also:** [EdgeList](../../graphs/EdgeList/), [VertexCount](../../graphs/VertexCount/), [EdgeCount](../../graphs/EdgeCount/), [ConnectedComponents](../../graphs/ConnectedComponents/), [Protected](../../expression-information/Protected/), [AdjacencyList](../../graphs/AdjacencyList/), [VertexDegree](../../graphs/VertexDegree/), [VertexInDegree](../../graphs/VertexInDegree/)
 
 - Source: [`src/graph/vertexlist.c`](https://github.com/stblake/mathilda/blob/main/src/graph/vertexlist.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

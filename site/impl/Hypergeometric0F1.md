@@ -1,24 +1,14 @@
 ---
 source: src/special_functions/hypergeopfq.c
 references:
-  - "DLMF §16.2 — generalized hypergeometric series; 0F1 is the confluent limit."
+  - "NIST DLMF, §16.2 (generalized hypergeometric series) and §10.39 (relations to modified Bessel functions)."
 ---
-**Algorithm.** `builtin_hypergeometric_0f1` is a convenience head:
-`Hypergeometric0F1[b, z]` rewrites to `HypergeometricPFQ[{}, {b}, z]` (via
-`rebuild_eval`) and inherits that engine entirely — generic cancellation,
-`z == 0 -> 1`, termination at a non-positive-integer upper parameter (none here,
-`p = 0`), the elementary reductions `0F1(;1/2;z) = Cosh[2 Sqrt z]` and
-`0F1(;3/2;z) = Sinh[2 Sqrt z]/(2 Sqrt z)`, and the direct series sum
-(machine `double complex`, or MPFR `(re,im)` when precision > 53). Since `p = 0`,
-`q = 1` the series is entire, so a numeric value is produced for all finite `z`.
+**Algorithm.** `builtin_hypergeometric_0f1` tries three steps in order:
 
-**Data structures.** `Expr`; the `PFQ` machine `double complex` / MPFR `cpx_t`
-summation. ND: binary kernel `NDK_BIN2(Hypergeometric0F1, sf_machine_hyper0f1)`
-(`sf_machine_hyper0f1(a, z)` wraps `sf_machine_pfq`), element-wise over the `z`
-buffer; on `AWARE` with the rest of the family. Attributes: `NumericFunction`,
-`Protected` (not `Listable`).
+1. Machine arguments go to `hg_machine_head`, which calls the kernel `sf_machine_hyper0f1` (or `sf_machine_hyper0f1_c` for complex numbers). It sums the series for small arguments and uses Bessel-type asymptotic and elementary forms for large ones.
+2. `hg_0f1_halfint_exact` writes the values at `b = 1/2` and `b = 3/2` for an exact rational `z` directly.
+3. Everything else is passed on as `HypergeometricPFQ[{}, {b}, z]` and evaluated there. That supplies `z = 0`, the elementary forms at symbolic `z`, and arbitrary precision through Arb (`flint_num_hyp0f1`). Arb uses Bessel asymptotics for large `|z|`, so a large negative `z` does not lose digits. If the call does not reduce, it keeps its own head.
 
-**Complexity / limits.** Entire in `z`; cost is the series term count (capped as
-in `HypergeometricPFQ`). `Compile[]` lowers at both scalar and rank-1 array
-shapes (`Compiled -> True`), because it is a *binary* ND kernel — unlike the
-`1F1`/`2F1`/`PFQ` heads, which lower only at scalar shape.
+**Data structures.** Doubles in (re, im) pairs on the machine path, Arb balls for arbitrary precision. Packed lists, `NDArray`s and `Compile[]` use the machine kernel.
+
+**Complexity / limits.** The function is entire in `z`. A value too large for a double is returned as an extended-exponent number, and one beyond that range as `Overflow[]`. `D` in `z` raises `b` by 1 and divides by `b`; the derivative in `b` is inert. Attributes: `Listable`, `NumericFunction`, `Protected`.

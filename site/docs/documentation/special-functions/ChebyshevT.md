@@ -176,7 +176,7 @@ Deferred (left symbolic), matching ChebyshevU: symbolic Series / SeriesCoefficie
 
 ## References
 
-**See also:** [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/)
+**See also:** [NumericFunction](../../expression-information/NumericFunction/), [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - DLMF §18 — classical orthogonal polynomials (§18.9 recurrences, §18.3 and §18.5.11 for T_n(cos θ) = cos nθ and the 2F1 form).
 - Source: [`src/special_functions/chebyshev_t.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/chebyshev_t.c)

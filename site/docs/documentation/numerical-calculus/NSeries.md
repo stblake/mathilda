@@ -144,7 +144,7 @@ route through `mth_message`.
 
 ## References
 
-**See also:** [SeriesData](../../power-series/SeriesData/), [Series](../../power-series/Series/), [Chop](../../elementary-functions/Chop/), [N](../../arithmetic/N/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [AccuracyGoal](../../other-advanced/AccuracyGoal/), [Real](../../other-advanced/Real/)
+**See also:** [SeriesData](../../power-series/SeriesData/), [Protected](../../expression-information/Protected/), [Series](../../power-series/Series/), [Chop](../../elementary-functions/Chop/), [N](../../arithmetic/N/), [PrecisionGoal](../../numerical-calculus/PrecisionGoal/), [AccuracyGoal](../../numerical-calculus/AccuracyGoal/), [Infinity](../../mathematical-constants/Infinity/)
 
 - J. N. Lyness and G. Sande, *Algorithm 413: ENTCAF and ENTCRE: evaluation of normalized Taylor coefficients of an analytic function*, Comm. ACM **14** (1971) 669–675.
 - F. Bornemann, *Accuracy and stability of computing high-order derivatives of analytic functions by Cauchy integrals*, Found. Comput. Math. **11** (2011) 1–63.

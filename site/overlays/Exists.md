@@ -16,6 +16,14 @@ In[1]:= Resolve[Exists[x, a x == 1], Reals]  (* solvable for x exactly when a !=
 In[1]:= Reduce[Exists[y, x == y^2], x]  (* the image of squaring is the nonnegative half-line *)
 ```
 
+```mathematica
+In[5]:= Resolve[Exists[x, x^2 + b x + c == 0], Reals]  (* a quadratic has a real root exactly when its discriminant is not negative *)
+In[6]:= Resolve[Exists[{x, y}, x^2 + y^2 < 1 && x + y > 1]]  (* several variables: does the line cut the open disk? *)
+In[7]:= Resolve[Exists[x, x > 0, x^2 == 4]]  (* the middle argument restricts x *)
+In[8]:= Resolve[Exists[y, ForAll[x, y > x]]]  (* no real number exceeds all others *)
+In[9]:= Exists[x, x^2 == 2]  (* on its own the statement is not evaluated *)
+```
+
 ### Notes
 
 `Exists[x, expr]` is the quantified statement that *some* value of `x` makes

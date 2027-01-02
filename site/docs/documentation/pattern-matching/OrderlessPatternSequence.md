@@ -9,63 +9,91 @@
 
 is a pattern object that matches a sequence of arguments, in any order, that together match p1, p2, ....
 
-## Examples (3)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (10)
 
-Order within the sequence is free
+The arguments may come in any order
 
 ```mathematica
-In[1]:= MatchQ[f[a, b], f[OrderlessPatternSequence[b, a]]]
-Out[1]= True
+In[1]:= Cases[{f[1, 2], f[2, 1], f[3, 4]}, f[OrderlessPatternSequence[1, 2]]]
+Out[1]= {f[1, 2], f[2, 1]}
 ```
 
-Both orders selected
-
 ```mathematica
-In[2]:= Cases[{f[1, 2], f[2, 1], f[3, 4]}, f[OrderlessPatternSequence[1, 2]]]
-Out[2]= {f[1, 2], f[2, 1]}
+In[2]:= MatchQ[f[1, 2, 3], f[OrderlessPatternSequence[3, 1, 2]]]
+Out[2]= True
 ```
 
-Any permutation of the args matches
+Each name gets the argument that fits
 
 ```mathematica
-In[3]:= MatchQ[f[1, 2, 3], f[OrderlessPatternSequence[3, 1, 2]]]
-Out[3]= True
+In[3]:= Replace[f["x", 5], f[OrderlessPatternSequence[n_Integer, s_String]] :> {n, s}]
+Out[3]= {5, "x"}
+```
+
+One definition for both orders
+
+```mathematica
+In[4]:= scale[OrderlessPatternSequence[v_List, k_?NumberQ]] := k v; {scale[3, {1, 2}], scale[{1, 2}, 3]}
+Out[4]= {{3, 6}, {3, 6}}
+```
+
+Only the part in the middle is free
+
+```mathematica
+In[5]:= MatchQ[f[0, 2, 1, 9], f[0, OrderlessPatternSequence[1, 2], 9]]
+Out[5]= True
+```
+
+Testing that a list contains 1 and 2
+
+```mathematica
+In[6]:= MatchQ[{5, 1, 7, 2}, {OrderlessPatternSequence[1, 2, ___]}]
+Out[6]= True
+```
+
+The other elements
+
+```mathematica
+In[7]:= Replace[{5, 1, 7}, {OrderlessPatternSequence[1, r___]} :> {r}]
+Out[7]= {5, 7}
+```
+
+Every pattern needs an argument of its own
+
+```mathematica
+In[8]:= MatchQ[f[1, 1], f[OrderlessPatternSequence[1, 2]]]
+Out[8]= False
+```
+
+PatternSequence keeps the order
+
+```mathematica
+In[9]:= MatchQ[f[2, 1], f[PatternSequence[1, 2]]]
+Out[9]= False
+```
+
+```mathematica
+In[10]:= Attributes[OrderlessPatternSequence]
+Out[10]= {Protected}
 ```
 
 ## Implementation notes
 
-**Definition.** `OrderlessPatternSequence[p1, ..., pm]` is a **pattern object** that matches
-a sequence of arguments which, taken **in any order**, together match `p1, ..., pm`. It is
-not a function that evaluates — it is a construct understood by the pattern matcher in
-`src/match.c`. The symbol carries the `Protected` attribute and the docstring in
-`src/info.c`; there is no builtin, so it is inert outside a pattern position.
+**What it is.** `OrderlessPatternSequence[p1, ..., pm]` is a pattern object without a C handler. It matches a run of arguments that, in some order, match p1 to pm.
 
-**Algorithm.** When the matcher meets an `OrderlessPatternSequence[q0..q_{nq-1}]` in a
-pattern argument list (optionally inside a named `x:` wrapper), it tries to match the `nq`
-sub-patterns against a chosen subset of the subject's arguments **under every permutation**,
-accepting the first assignment that binds all sub-patterns consistently (the
-`orderless_pattern_sequence` handling in `src/match.c`). This is the permutation analogue of
-`PatternSequence`, which matches the sub-patterns in positional order; it is what lets a
-pattern pick out a required combination of arguments regardless of where they appear, the
-way `Orderless` attributes do for whole heads.
+**What reads it.** When `match_args_internal` in `match.c` meets it, it determines how many arguments the patterns can take together and tries runs of these lengths, starting at the current argument. For each run `ops_assign` looks for an assignment of arguments to patterns: it takes the patterns in turn, gives each one an argument, or several for a sequence pattern, that has not been used, and goes back when a later pattern finds none. When all arguments of the run are used, the match continues with the patterns behind the object. If that fails, the next assignment is tried. A name given to the whole object is bound to the arguments in their original order.
 
-**Data structures.** Pattern and subject are ordinary `Expr` trees; bindings live in a
-`MatchEnv`. Matching enumerates permutations of the sub-patterns against candidate argument
-positions, reusing `env_new`/`match`/`env_free` and the shared sequence-backtracking
-machinery.
-
-**Complexity / limits.** Because it searches over orderings, the cost grows factorially in
-the number of sub-patterns `nq`, so it is meant for a handful of sub-patterns, not a long
-list. Within those sub-patterns, ordinary and variable-length patterns (`_`, `__`, `___`)
-are allowed and backtrack as usual.
+**Limits.** For m patterns there can be m! assignments, so the cost grows very fast when the patterns are general, as with several blanks. Literal patterns fail early and are cheap. Attributes: `Protected`.
 
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [Condition](../../pattern-matching/Condition/)
 
 - Source: [`src/match.c`](https://github.com/stblake/mathilda/blob/main/src/match.c)
 - Specification: [`docs/spec/builtins/pattern-matching.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/pattern-matching.md)
@@ -76,12 +104,8 @@ are allowed and backtrack as usual.
 
 ### Notes
 
-`OrderlessPatternSequence[p1, ..., pm]` matches a run of arguments that, in any order,
-together match `p1, ..., pm`. It is a pattern object, not a function — `Protected`, with no
-evaluation of its own — so it has meaning only in a pattern position.
-
-It is the permutation analogue of `PatternSequence`, which matches its sub-patterns in
-positional order: here the matcher searches over orderings and accepts the first that binds
-every sub-pattern, which is why both `f[1, 2]` and `f[2, 1]` are selected above. Because it
-enumerates permutations, its cost grows factorially in the number of sub-patterns, so it is
-intended for a small handful.
+- `OrderlessPatternSequence[p1, p2, ...]` matches a sequence of arguments that matches the patterns in some order.
+- The arguments themselves are not rearranged. To make a function ignore the order of its arguments in general, give it the attribute `Orderless`.
+- `x : OrderlessPatternSequence[...]` names the whole sequence, in the order in which the arguments stand.
+- The number of orders grows quickly with the number of patterns; the construct is meant for a few.
+- Attributes: `Protected`.

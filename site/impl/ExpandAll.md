@@ -25,3 +25,5 @@ polynomial-over-`Q` factors). No persistent state beyond the recursion stack.
 `Overflow[]` guard uses the same Newton-box size estimate as `Expand`. A symbolic
 structural head — no packed/NDArray or `Compile[]` path. Threads over equations,
 inequalities, logic functions, and lists; `Protected`.
+
+**Options.** `expand_read_options`, shared with `Expand`, strips trailing `Trig` and `Modulus` rules; `expand_with_options` applies `TrigExpand` before the expansion and `PolynomialMod` after it.

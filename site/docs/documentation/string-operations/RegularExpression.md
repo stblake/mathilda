@@ -125,7 +125,7 @@ compile a RegularExpression::regex diagnostic is emitted (still inert), and when
 
 ## References
 
-**See also:** [StringMatchQ](../../string-operations/StringMatchQ/), [StringCases](../../string-operations/StringCases/), [StringReplace](../../string-operations/StringReplace/), [StringSplit](../../string-operations/StringSplit/), [StringContainsQ](../../string-operations/StringContainsQ/)
+**See also:** [StringMatchQ](../../string-operations/StringMatchQ/), [StringCases](../../string-operations/StringCases/), [StringReplace](../../string-operations/StringReplace/), [StringSplit](../../string-operations/StringSplit/), [Protected](../../expression-information/Protected/), [StringContainsQ](../../string-operations/StringContainsQ/), [False](../../control-flow/False/)
 
 - P. Hazel, *PCRE2 — Perl-Compatible Regular Expressions*, 10.x, https://www.pcre.org/.
 - Source: [`src/strings/regex/regularexpression.c`](https://github.com/stblake/mathilda/blob/main/src/strings/regex/regularexpression.c)

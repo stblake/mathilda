@@ -102,7 +102,7 @@ The outer product itself is Outer[Times, a, b] -- the buffer-aware, sparse-nativ
 
 ## References
 
-**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Compile](../../control-flow/Compile/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [Compile](../../control-flow/Compile/), [Pi](../../mathematical-constants/Pi/)
 
 - Source: [`src/linalg/tensorproduct.c`](https://github.com/stblake/mathilda/blob/main/src/linalg/tensorproduct.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

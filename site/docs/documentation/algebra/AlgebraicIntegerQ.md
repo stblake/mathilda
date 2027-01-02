@@ -105,7 +105,7 @@ FLINT is unavailable.
 
 ## References
 
-**See also:** [I](../../mathematical-constants/I/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [True](../../control-flow/True/), [False](../../control-flow/False/), [I](../../mathematical-constants/I/), [GoldenRatio](../../mathematical-constants/GoldenRatio/), [Pi](../../mathematical-constants/Pi/), [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/)
 
 - H. Cohen, *A Course in Computational Algebraic Number Theory*, GTM 138 (Springer, 1993), §4.1 (algebraic integers and minimal polynomials).
 - The FLINT library (https://flintlib.org), `qqbar` module — exact real and complex algebraic numbers via minimal polynomial plus isolating enclosure.

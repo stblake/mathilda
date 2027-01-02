@@ -110,7 +110,7 @@ head take the general path. There is **no** `Compile[]` lowering
 
 ## References
 
-**See also:** [Union](../../structural-manipulation/Union/), [Complement](../../structural-manipulation/Complement/), [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [List](../../other-advanced/List/)
+**See also:** [Union](../../structural-manipulation/Union/), [Complement](../../structural-manipulation/Complement/), [Flat](../../expression-information/Flat/), [OneIdentity](../../expression-information/OneIdentity/), [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [True](../../control-flow/True/)
 
 - Source: [`src/list/setops.c`](https://github.com/stblake/mathilda/blob/main/src/list/setops.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

@@ -119,7 +119,7 @@ The three-argument form does not yet lower at array shape
 
 ```mathematica
 In[14]:= CompileDiagnostics[{{v, _Real, 1}}, LaguerreL[5, 0.5, v]]
-Out[14]= {"Compiled" -> True, "ResultType" -> "Array", "Instructions" -> 16, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 17}
+Out[14]= {"Compiled" -> True, "ResultType" -> "Array", "Instructions" -> 14, "CommonSubexpressions" -> 0, "InstructionsUnoptimized" -> 17}
 ```
 
 ## Algorithm
@@ -190,7 +190,7 @@ Deferred (left symbolic, matching ChebyshevU): symbolic Series / SeriesCoefficie
 
 ## References
 
-**See also:** [NDArray](../../linear-algebra/NDArray/), [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/)
+**See also:** [NumericFunction](../../expression-information/NumericFunction/), [NDArray](../../linear-algebra/NDArray/), [Series](../../power-series/Series/), [SeriesCoefficient](../../power-series/SeriesCoefficient/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - DLMF §18 — classical orthogonal polynomials (§18.9.13 recurrence, §18.5.12 explicit sum); §13.6.19 for L_n^(α) = Binomial[n+α, n] M(-n, α+1, x).
 - Source: [`src/special_functions/laguerre_l.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/laguerre_l.c)

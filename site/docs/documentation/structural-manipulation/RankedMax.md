@@ -102,7 +102,7 @@ It is also compilable:
 
 ## References
 
-**See also:** [RankedMin](../../structural-manipulation/RankedMin/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/)
+**See also:** [RankedMin](../../structural-manipulation/RankedMin/), [Min](../../data-structures/Min/), [Max](../../data-structures/Max/), [Protected](../../expression-information/Protected/), [Pi](../../mathematical-constants/Pi/), [E](../../mathematical-constants/E/), [Infinity](../../mathematical-constants/Infinity/)
 
 - Source: [`src/sort.c`](https://github.com/stblake/mathilda/blob/main/src/sort.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

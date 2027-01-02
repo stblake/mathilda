@@ -150,7 +150,7 @@ Out[21]= False
 
 ## References
 
-**See also:** [Compile](../../control-flow/Compile/), [HoldAll](../../expression-information/HoldAll/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Plot](../../graphics/Plot/), [FindMinimum](../../numerical-calculus/FindMinimum/), [NDSolve](../../numerical-calculus/NDSolve/), [Head](../../structural-manipulation/Head/)
+**See also:** [Compile](../../control-flow/Compile/), [HoldAll](../../expression-information/HoldAll/), [Protected](../../expression-information/Protected/), [Table](../../lists-and-iteration/Table/), [NIntegrate](../../numerical-calculus/NIntegrate/), [Plot](../../graphics/Plot/), [FindMinimum](../../numerical-calculus/FindMinimum/), [NDSolve](../../numerical-calculus/NDSolve/)
 
 - Source: [`src/compile/compiled_function.c`](https://github.com/stblake/mathilda/blob/main/src/compile/compiled_function.c)
 - Specification: [`docs/spec/builtins/control-flow.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/control-flow.md)

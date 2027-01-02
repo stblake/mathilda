@@ -16,7 +16,7 @@ attributes, definitions (OwnValues, DownValues, UpValues, SubValues, ...) and op
 
 </details>
 
-## Examples (5)
+## Examples (11)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -36,25 +36,80 @@ In[3]:= Head[Information[Plus]]
 Out[3]= String
 ```
 
-### Applications (2)
+### Applications (8)
 
-Information hands back the docstring as a string
+The usage message, then the definitions
 
 ```mathematica
-In[4]:= StringQ[Information[Sin]]
-Out[4]= True
+In[4]:= square[x_] := x^2; square::usage = "square[x] gives the square of x."; StringSplit[Information[square], "\n"]
+Out[4]= {"square[x] gives the square of x.", "square[x_] := x^2"}
 ```
 
-Its result is a String
+The usage message alone
 
 ```mathematica
-In[5]:= Head[Information[Plus]]
-Out[5]= String
+In[5]:= StringJoin[Information[square, LongForm -> False], ""]
+Out[5]= "square[x] gives the square of x."
+```
+
+The result is a string
+
+```mathematica
+In[6]:= Head[Information[Sin]]
+Out[6]= String
+```
+
+The start of the text for a builtin function
+
+```mathematica
+In[7]:= StringTake[Information[EvenQ, LongForm -> False], 11]
+Out[7]= "EvenQ[n] gi"
+```
+
+A pattern gives the list of matching names
+
+```mathematica
+In[8]:= Take[Information["Bessel*"], 3]
+Out[8]= {"BesselFilterModel", "BesselI", "BesselJ"}
+```
+
+How many names end in Integrate?
+
+```mathematica
+In[9]:= Length[Information["*Integrate"]]
+Out[9]= 2
+```
+
+Without a usage message the definitions are shown
+
+```mathematica
+In[10]:= cube[x_] := x^3; StringJoin[Information[cube], ""]
+Out[10]= "cube[x_] := x^3"
+```
+
+Nothing is known about this symbol
+
+```mathematica
+In[11]:= StringContainsQ[Information[noSuchName], "No information"]
+Out[11]= True
 ```
 
 ## Implementation notes
 
-`builtin_information` (`src/core.c`) looks up the symbol's docstring with `symtab_get_docstring` and returns it as a string. If none exists it returns a string `No information available for symbol "..."` using `context_display_name` for the shortened name. (The interactive `?name` syntax routes to the same docstring store.)
+**Algorithm.** `builtin_information` takes a symbol or a string.
+
+- If the name contains `*` or `@`, the call is passed to `Names`, and the list of matches is returned. No
+  match gives the message `Information::nomatch`.
+- Otherwise the documentation string is looked up with `symtab_get_docstring`. In the long form, the text of
+  `render_definitions` follows: attributes, rules and options. In the short form the definitions
+  are used only if there is no documentation string.
+- If both are missing, the result is a sentence saying that no information is available.
+
+A name in the context of a library package that is loaded on demand causes the package to be loaded first
+(`mathilda_lazy_context_touch`). Internal values of system constants are not shown as definitions.
+
+**Complexity / limits.** One hash lookup, or a scan of all names for a pattern. The input `?name` uses the same function. Attributes
+are `HoldAll` and `Protected`, so a symbol with a value can be asked about directly.
 
 **Attributes:** `HoldAll`, `Protected`.
 
@@ -71,13 +126,17 @@ Out[5]= String
 
 ## Notes & additional examples
 
+### Options
+
+| option | default | meaning |
+|---|---|---|
+| `LongForm` | `True` | `True`: usage, attributes, definitions and options; `False`: the usage message, or the definitions if there is none |
+
 ### Notes
 
-`Information[sym]` returns the symbol's docstring — the same text the interactive `?sym`
-shortcut prints — as a string, or a `No information available` string when the symbol has
-none. Every builtin registers its docstring via `symtab_set_docstring`, which is the store
-both `Information` and `?sym` read.
+In an interactive session type `?name` for the short form and `??name` for the long form.
+`?Bessel*` lists the names that match; `*` stands for any characters and `@` for lowercase
+letters. The long form ends with the same text that `Definition[name]` shows.
 
-Because the result is the usage text itself (long, multi-line, and specific to the symbol
-asked about), the examples above probe it structurally; in the REPL you would simply type
-`?Sin`.
+Set the description of your own function with `f::usage = "..."`. The string functions in the examples
+are there only to show the text as an ordinary string.

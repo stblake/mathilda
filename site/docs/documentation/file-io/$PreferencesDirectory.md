@@ -55,7 +55,7 @@ Out[4]= {Protected}
 
 ## References
 
-**See also:** [$UserBaseDirectory](../../file-io/$UserBaseDirectory/)
+**See also:** [$UserBaseDirectory](../../file-io/$UserBaseDirectory/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

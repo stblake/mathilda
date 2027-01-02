@@ -86,7 +86,7 @@ u`.
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [VertexList](../../graphs/VertexList/)
+**See also:** [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [VertexList](../../graphs/VertexList/)
 
 - Source: [`src/graph/gops_transform.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_transform.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

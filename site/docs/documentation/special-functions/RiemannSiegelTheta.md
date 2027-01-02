@@ -117,7 +117,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [RiemannSiegelZ](../../special-functions/RiemannSiegelZ/), [Zeta](../../special-functions/Zeta/), [NDArray](../../linear-algebra/NDArray/), [LogGamma](../../special-functions/LogGamma/)
+**See also:** [RiemannSiegelZ](../../special-functions/RiemannSiegelZ/), [Zeta](../../special-functions/Zeta/), [NDArray](../../linear-algebra/NDArray/), [LogGamma](../../special-functions/LogGamma/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, §25.10 (Riemann–Siegel theta function).
 - Source: [`src/special_functions/riemann_siegel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/riemann_siegel.c)

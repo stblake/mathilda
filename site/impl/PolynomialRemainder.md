@@ -12,3 +12,5 @@ fast exact-integer-division path for pure integer/bigint leading coefficients. T
 
 **Data structures.** Expanded `Expr` polynomial trees; coefficients extracted via
 `get_coeff_expanded`.
+
+**Options.** `Modulus -> m` is read by `poly_modulus_option` and handled by `poly_divrem_modulus`, shared with `PolynomialQuotient`: a word-size prime goes to FLINT's `nmod_poly` division (`flint_nmod_poly_divrem`); any other `m >= 2` goes to `poly_divrem_mod_classical`, which requires the leading coefficient of the divisor to be coprime to `m` and reduces quotient and remainder with `PolynomialMod`.

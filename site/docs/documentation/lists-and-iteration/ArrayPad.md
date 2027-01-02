@@ -102,7 +102,7 @@ array leaves the call unevaluated.
 
 ## References
 
-**See also:** [PadRight](../../structural-manipulation/PadRight/), [NDArray](../../linear-algebra/NDArray/)
+**See also:** [Protected](../../expression-information/Protected/), [PadRight](../../structural-manipulation/PadRight/), [Infinity](../../mathematical-constants/Infinity/), [NDArray](../../linear-algebra/NDArray/)
 
 - Source: [`src/list/array_pad.c`](https://github.com/stblake/mathilda/blob/main/src/list/array_pad.c)
 - Specification: [`docs/spec/builtins/lists-and-iteration.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/lists-and-iteration.md)

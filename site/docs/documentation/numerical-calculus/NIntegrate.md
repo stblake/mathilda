@@ -164,7 +164,7 @@ arithmetic-warning mute so an inner iterated integral stays quiet).
 
 ## References
 
-**See also:** [AccuracyGoal](../../other-advanced/AccuracyGoal/), [Sech](../../elementary-functions/Sech/), [Pi](../../mathematical-constants/Pi/), [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [Round](../../arithmetic/Round/), [IntegerPart](../../arithmetic/IntegerPart/), [FractionalPart](../../arithmetic/FractionalPart/)
+**See also:** [AccuracyGoal](../../numerical-calculus/AccuracyGoal/), [Sech](../../elementary-functions/Sech/), [Pi](../../mathematical-constants/Pi/), [Floor](../../arithmetic/Floor/), [Ceiling](../../arithmetic/Ceiling/), [Round](../../arithmetic/Round/), [IntegerPart](../../arithmetic/IntegerPart/), [FractionalPart](../../arithmetic/FractionalPart/)
 
 - R. Piessens, E. de Doncker-Kapenga, C. W. Überhuber and D. K. Kahaner, *QUADPACK: A Subroutine Package for Automatic Integration* (Springer, 1983) — the QAG/QAGS adaptive Gauss–Kronrod strategy.
 - A. C. Genz and A. A. Malik, *An adaptive algorithm for numerical integration over an N-dimensional rectangular region*, J. Comput. Appl. Math. **6** (1980) 295–302.

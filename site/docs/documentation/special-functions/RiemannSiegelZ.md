@@ -120,7 +120,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [RiemannSiegelTheta](../../special-functions/RiemannSiegelTheta/), [Zeta](../../special-functions/Zeta/), [NDArray](../../linear-algebra/NDArray/), [LogGamma](../../special-functions/LogGamma/)
+**See also:** [RiemannSiegelTheta](../../special-functions/RiemannSiegelTheta/), [Zeta](../../special-functions/Zeta/), [NDArray](../../linear-algebra/NDArray/), [LogGamma](../../special-functions/LogGamma/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - NIST Digital Library of Mathematical Functions, §25.10 (Riemann–Siegel formula, Hardy's Z function).
 - Source: [`src/special_functions/riemann_siegel.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/riemann_siegel.c)

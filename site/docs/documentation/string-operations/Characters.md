@@ -102,10 +102,11 @@ Out[13]= Characters[123]
 
 ## References
 
-**See also:** [List](../../other-advanced/List/)
+**See also:** [List](../../lists-and-iteration/List/), [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/strings/characters.c`](https://github.com/stblake/mathilda/blob/main/src/strings/characters.c)
 - Specification: [`docs/spec/builtins/string-operations.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/string-operations.md)
+- Tests: [`tests/test_import_url.c`](https://github.com/stblake/mathilda/blob/main/tests/test_import_url.c)
 - Tests: [`tests/test_string_review.c`](https://github.com/stblake/mathilda/blob/main/tests/test_string_review.c)
 - Tests: [`tests/test_strings.c`](https://github.com/stblake/mathilda/blob/main/tests/test_strings.c)
 

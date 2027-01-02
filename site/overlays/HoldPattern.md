@@ -1,36 +1,22 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= HoldPattern[1 + 1]
-Out[1]= HoldPattern[1 + 1]
-```
-
-The usual reason to reach for `HoldPattern` is on the left-hand side of a
-rule: it keeps a structural pattern from being evaluated away before matching.
-Here `HoldPattern[p_ + q_]` matches each unevaluated symbolic sum and rewrites
-it as a product:
-
-```mathematica
-In[1]:= {a + b, c + d} /. HoldPattern[p_ + q_] -> p*q
-Out[1]= {a b, c d}
-```
-
-It lets a rule target a still-unevaluated head, even one the evaluator would
-normally leave inert, such as a symbolic `Integrate`:
-
-```mathematica
-In[1]:= Integrate[f[x], x] /. HoldPattern[Integrate[a_, b_]] -> done
-Out[1]= done
-```
-
-`ReleaseHold` strips one wrapping layer, so the held expression finally
-evaluates:
-
-```mathematica
-In[1]:= ReleaseHold[HoldPattern[2 + 3]]
-Out[1]= 5
+In[1]:= HoldPattern[1 + 1]  (* The argument is not evaluated *)
+In[2]:= Hold[1 + 1, 2] /. HoldPattern[1 + 1] -> x  (* So a pattern can describe an unevaluated expression *)
+In[3]:= {_ + _, HoldPattern[_ + _]}  (* A pattern is an expression too: this one evaluates to 2 _ *)
+In[4]:= {MatchQ[a + b, _ + _], MatchQ[a + b, HoldPattern[_ + _]]}  (* That is why only the held pattern matches a sum *)
+In[5]:= {a + b, c + d} /. HoldPattern[u_ + v_] -> u*v
+In[6]:= Integrate[f[x], x] /. HoldPattern[Integrate[e_, _]] :> e  (* Without HoldPattern the integral in the pattern would be evaluated *)
+In[7]:= g[x_] := x^2; DownValues[g]  (* Definitions are stored with it *)
+In[8]:= k = 7; {HoldPattern[k], ReleaseHold[HoldPattern[k]]}  (* ReleaseHold removes the wrapper *)
+In[9]:= Cases[Hold[If[a, 1], If[b, 2]], HoldPattern[If[c_, _]] :> c]
+In[10]:= Attributes[HoldPattern]
 ```
 
 ### Notes
 
-`HoldPattern[expr]` is equivalent to `expr` for matching purposes but keeps `expr` unevaluated, so the LHS of a rule or assignment is not simplified before it is used as a pattern. It has attributes `{HoldAll, Protected}` and is removed by one layer of `ReleaseHold`.
+- `HoldPattern[patt]` matches the same expressions as `patt`, and keeps `patt` from being evaluated.
+- It is needed on the left-hand side of a rule when the pattern would change by evaluation: `_ + _`, a call of a function with a definition, or a symbol with a value.
+- In a definition it is rarely needed: `f[_ + _] := ...` keeps the pattern as it is written.
+- `Verbatim` also turns off the meaning of `_`; `HoldPattern` does not.
+- Attributes: `HoldAll`, `Protected`.

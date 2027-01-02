@@ -402,7 +402,7 @@ rank; only `ImageQ`/`Image3DQ` are rank-specific.
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [Image](../../image-processing/Image/), [ImageDimensions](../../image-processing/ImageDimensions/), [ImageQ](../../image-processing/ImageQ/), [Image3DQ](../../image-processing/Image3DQ/), [ImageData](../../image-processing/ImageData/), [ImageChannels](../../image-processing/ImageChannels/), [ImageType](../../image-processing/ImageType/)
+**See also:** [Pi](../../mathematical-constants/Pi/), [Image](../../image-processing/Image/), [Protected](../../expression-information/Protected/), [ImageDimensions](../../image-processing/ImageDimensions/), [ImageQ](../../image-processing/ImageQ/), [False](../../control-flow/False/), [Image3DQ](../../image-processing/Image3DQ/), [ImageData](../../image-processing/ImageData/)
 
 - Source: [`src/image.c`](https://github.com/stblake/mathilda/blob/main/src/image.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

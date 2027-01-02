@@ -31,15 +31,94 @@ DateList entries may be elided from the right: {y}, {y, m}, {y, m, d}, etc. fill
 
 </details>
 
-## Examples (1)
+## Examples (12)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (1)
+### Applications (12)
+
+Seconds from the start of 1900 to the start of 2026
 
 ```mathematica
-In[1]:= AbsoluteTime[]
-Out[1]= 4.00733*^9
+In[1]:= AbsoluteTime[{2026, 1, 1}]
+Out[1]= 3976214400
+```
+
+The origin; missing fields mean January, the 1st, midnight
+
+```mathematica
+In[2]:= AbsoluteTime[{1900}]
+Out[2]= 0
+```
+
+Year, month, day, hour, minute, second
+
+```mathematica
+In[3]:= AbsoluteTime[{2024, 7, 4, 15, 30, 0}]
+Out[3]= 3929095800
+```
+
+A date written as text
+
+```mathematica
+In[4]:= AbsoluteTime["15 March 2024"]
+Out[4]= 3919449600
+```
+
+State the order of the parts when the text is ambiguous
+
+```mathematica
+In[5]:= AbsoluteTime[{"03/04/2024", {"Month", "Day", "Year"}}] === AbsoluteTime[{2024, 3, 4}]
+Out[5]= True
+```
+
+The number of days between two dates
+
+```mathematica
+In[6]:= (AbsoluteTime[{2024, 12, 25}] - AbsoluteTime[{2024, 7, 4}])/86400
+Out[6]= 174
+```
+
+Fields that are too large carry over
+
+```mathematica
+In[7]:= AbsoluteTime[{2024, 2, 30}] === AbsoluteTime[{2024, 3, 1}]
+Out[7]= True
+```
+
+The date thirty days later
+
+```mathematica
+In[8]:= DateList[AbsoluteTime[{2024, 1, 31}] + 30*86400]
+Out[8]= {2024, 3, 1, 0, 0, 0.0}
+```
+
+Negative before 1900
+
+```mathematica
+In[9]:= AbsoluteTime[{1899, 12, 31}]
+Out[9]= -86400
+```
+
+The fixed distance to Unix time, 70 years in seconds
+
+```mathematica
+In[10]:= AbsoluteTime[{2000, 1, 1}] - UnixTime[{2000, 1, 1}]
+Out[10]= 2208988800
+```
+
+Without an argument: now, as a real number
+
+```mathematica
+In[11]:= {Head[AbsoluteTime[]], AbsoluteTime[] > AbsoluteTime[{2026, 1, 1}]}
+Out[11]= {Real, True}
+```
+
+Sort dates given as text
+
+```mathematica
+In[12]:= Sort[{"5 May 2021", "1 June 2019", "9 Jan 2020"}, AbsoluteTime[#1] < AbsoluteTime[#2] &]
+Out[12]= {"1 June 2019", "9 Jan 2020", "5 May 2021"}
 ```
 
 ## Options & behaviour
@@ -59,9 +138,22 @@ exact rational times and fields.
 
 ## Implementation notes
 
-**Algorithm.** `builtin_absolute_time` returns seconds since the reference epoch 1900-01-01. With no argument it reads `time(NULL)` + `localtime`, splits the broken-down time into y/m/d/h/m/s, and combines `days_since_1900(...)*86400 + h*3600 + m*60 + s` (returned as `EXPR_REAL`). A numeric argument passes through as an existing absolute-time spec. A `{y,m,d,h,m,s}` `List` (1–6 elements, defaults `{y,1,1,0,0,0}`) is converted the same way; year and month must be integral, while day/hour/minute/second may be fractional (the day's fractional part is folded into seconds). When all inputs are integral and the total is representable, it returns an exact `EXPR_INTEGER`, otherwise an `EXPR_REAL`.
+**Algorithm.** `builtin_absolute_time` has one branch for each kind of argument. Without an argument it
+reads the wall clock (`mth_wall_seconds`), splits the whole seconds into local calendar fields with
+`localtime`, turns these into seconds and adds the fraction back. A list of one to six numbers is
+filled up with `{y, 1, 1, 0, 0, 0}` and converted by `datelist_parts_to_abstime`. A string, or a
+string with a list of element names, is read by the parsers of `DateList`, and the date list is
+converted. A number is returned as it is.
 
-**Data structures.** Day numbers come from `days_since_1900`, which applies the Fliegel–Van Flandern Julian-Day-Number formula (offset by the JDN of 1900-01-01) and normalises out-of-range months explicitly. `ATTR_PROTECTED`.
+The number of days comes from `days_since_1900`, which brings a month outside 1 to 12 into range
+and uses a Julian day number formula for the Gregorian calendar.
+
+**Data structures.** Six doubles for the fields. A list of whole numbers whose total is too large for
+a double is added up with GMP instead (`dt_spec_total_z`), so the integer stays exact.
+
+**Complexity / limits.** Constant time. The Gregorian calendar is used for all dates, also those before
+it was introduced. A fractional year or month, or a field that is not a number, leaves the call
+unevaluated. `Protected`.
 
 - `Protected`.
 - Year and month must be integer-valued; day, hour, minute, and second may be noninteger.
@@ -73,7 +165,7 @@ exact rational times and fields.
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [DateList](../../time-and-date/DateList/)
+**See also:** [List](../../lists-and-iteration/List/), [DateList](../../time-and-date/DateList/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/datetime.c`](https://github.com/stblake/mathilda/blob/main/src/datetime.c)
 - Specification: [`docs/spec/builtins/time-and-date.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/time-and-date.md)
@@ -86,4 +178,13 @@ exact rational times and fields.
 
 ### Notes
 
-`AbsoluteTime[]` gives the number of seconds since the start of January 1, 1900. The value increases on every call, so the exact number you see will differ from the one above.
+`AbsoluteTime` counts seconds from midnight on January 1, 1900. `AbsoluteTime[]` reads the clock in
+local time, with fractions of a second. There are no corrections for time zones, daylight
+saving time or leap seconds: every day has 86400 seconds.
+
+- With whole numbers the result is an exact integer; with a fractional part it is a real.
+- Day, hour, minute and second may be fractional. Year and month must be whole.
+- A number as the argument is already an absolute time and is returned unchanged.
+
+`DateList` and `DateString` turn an absolute time back into a date. To measure how long a
+computation takes use `AbsoluteTiming`.

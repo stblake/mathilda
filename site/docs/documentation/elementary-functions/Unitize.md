@@ -155,7 +155,7 @@ Out[13]= 10
 
 ## References
 
-**See also:** [Pi](../../mathematical-constants/Pi/), [Equal](../../comparisons/Equal/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/), [Abs](../../arithmetic/Abs/)
+**See also:** [Listable](../../expression-information/Listable/), [Protected](../../expression-information/Protected/), [Infinity](../../mathematical-constants/Infinity/), [Pi](../../mathematical-constants/Pi/), [Equal](../../comparisons/Equal/), [NDArray](../../linear-algebra/NDArray/), [SparseArray](../../data-structures/SparseArray/), [Abs](../../arithmetic/Abs/)
 
 - Source: [`src/piecewise.c`](https://github.com/stblake/mathilda/blob/main/src/piecewise.c)
 - Specification: [`docs/spec/builtins/elementary-functions.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/elementary-functions.md)

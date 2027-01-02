@@ -1,20 +1,26 @@
 ### Worked examples
 
 ```mathematica
-In[1]:= s = OpenWrite["/tmp/mathilda_in.txt"]; WriteString[s, "x"]; Close[s]; in = OpenRead["/tmp/mathilda_in.txt"]; h = Head[in]; Close[in]; h  (* OpenRead returns an InputStream *)
-```
-
-```mathematica
-In[1]:= FullForm[InputStream["name", 3]]  (* "name" is the source, 3 the registry handle *)
+In[1]:= Export["/tmp/mathilda_inputstream.txt", "10 20 30\nforty fifty"]; in = OpenRead["/tmp/mathilda_inputstream.txt"];
+In[2]:= {Head[in], First[in]}  (* OpenRead gives an InputStream that names its file *)
+In[3]:= IntegerQ[Last[in]]  (* the second part is a number that identifies the open stream *)
+In[4]:= Read[in, Number]  (* each Read goes on from where the last one ended *)
+In[5]:= Read[in, {Number, Number}]
+In[6]:= StreamPosition[in]  (* the position in the file, in bytes *)
+In[7]:= ReadList[in, Word]  (* everything that is left *)
+In[8]:= Read[in, Word]  (* at the end of the file *)
+In[9]:= SetStreamPosition[in, 0]; Read[in, String]  (* go back to the start and read a line *)
+In[10]:= Close[in]; Quiet[Read[in, String]]  (* after Close the object no longer stands for a stream *)
 ```
 
 ### Notes
 
-`InputStream["name", n]` is the object representing an open input stream, as returned by
-`OpenRead`. `"name"` is the source (a file name) and the integer `n` is an internal
-handle into the stream registry. It is an inert handle — no value, no evaluation rule.
+`InputStream["name", n]` stands for a file that is open for reading. Make one with `OpenRead`,
+pass it to `Read`, `ReadList`, `Skip`, `StreamPosition` or `SetStreamPosition`, and
+end with `Close`. Writing `InputStream["file", 7]` yourself opens nothing.
 
-The handle is valid only while the stream is open; `Close` invalidates it. Reading from
-an already-open `InputStream` continues from its current point and leaves it open, unlike
-a named-file read (`Read["file", ...]`), which opens and closes the file itself. The
-companion output object is `OutputStream`.
+`Read["file", type]` with a bare name also opens a stream and leaves it open, so that the next
+`Read` of that name continues; `Close["file"]` ends it. `ReadList["file", ...]` opens the file,
+reads it and closes it again.
+
+`Streams[]` lists the streams that are open. The counterpart for writing is `OutputStream`.

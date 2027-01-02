@@ -9,7 +9,7 @@
 
 gives the number of bytes of memory currently resident for the Mathilda process. This is the process resident set size, so unlike Mathematica's MemoryInUse it also counts the binary, the shared libraries and whatever the allocator holds without returning it to the system -- it is the figure Activity Monitor and top report, not a count of session data alone. Returns unevaluated on a platform that offers no way to ask, rather than reporting zero.
 
-## Examples (4)
+## Examples (10)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -17,26 +17,68 @@ Every input below was run against the current Mathilda build and its output reco
 
 ```mathematica
 In[1]:= MemoryInUse[]
-Out[1]= 18206720
+Out[1]= 18739200
 
 In[2]:= N[MemoryInUse[]/1024^2, 4]
-Out[2]= 17.40
+Out[2]= 17.95
 ```
 
-### Applications (2)
+### Applications (8)
 
-An Integer count of bytes
+A number of bytes
 
 ```mathematica
-In[3]:= Head[MemoryInUse[]]
-Out[3]= Integer
+In[3]:= IntegerQ[MemoryInUse[]]
+Out[3]= True
 ```
 
-Always some memory resident
+The program itself needs some megabytes
 
 ```mathematica
-In[4]:= MemoryInUse[] > 0
+In[4]:= MemoryInUse[] > 10^6
 Out[4]= True
+```
+
+Compared with the memory of the computer
+
+```mathematica
+In[5]:= MemoryInUse[] < $SystemMemory
+Out[5]= True
+```
+
+Ten million machine numbers need 80 million bytes
+
+```mathematica
+In[6]:= before = MemoryInUse[]; data = N[Range[10^7]]; MemoryInUse[] - before > 5 10^7
+Out[6]= True
+```
+
+The size of this one expression
+
+```mathematica
+In[7]:= ByteCount[data]
+Out[7]= 80000064
+```
+
+The peak is reported by MaxMemoryUsed
+
+```mathematica
+In[8]:= MemoryInUse[] <= 2 MaxMemoryUsed[]
+Out[8]= True
+```
+
+A function that reports megabytes
+
+```mathematica
+In[9]:= mb[] := Round[MemoryInUse[]/2.^20]; Head[mb[]]
+Out[9]= Integer
+```
+
+No argument is accepted, so this stays as it is
+
+```mathematica
+In[10]:= MemoryInUse[1]
+Out[10]= MemoryInUse[1]
 ```
 
 ## Algorithm
@@ -85,29 +127,17 @@ _DARWIN_C_SOURCE for the BSD fields, _DEFAULT_SOURCE plus _XOPEN_SOURCE for glib
 
 ## Implementation notes
 
-**Algorithm.** `builtin_memoryinuse` (`src/meminfo.c`) returns the process's
-current **resident set size** in bytes, read by `meminfo_current`:
-`mach_task_basic_info`'s `resident_size` on macOS (already bytes), and the
-resident-pages field of `/proc/self/statm` scaled by `sysconf(_SC_PAGESIZE)` on
-Linux (not an assumed 4096, so a 16 KiB-page kernel is correct). This is
-deliberately **not** Mathematica's quantity — Wolfram counts only the current
-session's data, whereas RSS also includes the binary, the shared libraries (GMP,
-MPFR, LAPACK, Readline, Raylib), the stacks, and allocator slack. RSS was chosen
-because it is the number Activity Monitor and `top` report, which is what a
-notebook status bar wants to agree with.
+**Algorithm.** `builtin_memoryinuse` asks the operating system for the resident set size of the process through
+`meminfo_current`. On macOS this is the field `resident_size` of `mach_task_basic_info`. On Linux it is the number of resident pages in
+`/proc/self/statm` times the page size reported by `sysconf`. The result is an integer number of bytes.
 
-**Data structures.** None of its own — one OS query filling a `uint64_t`, returned
-as an `EXPR_INTEGER`. `MemoryInUse[]` takes no arguments; the one-argument
-subkernel form is rejected (`arg_count != 0` returns `NULL`) because there are no
-subkernels to ignore silently.
+The value covers the whole process: the program, shared libraries such as GMP, MPFR and LAPACK, the stacks, and memory that
+the allocator holds without using it. It is not a count of the session's data.
 
-**Complexity / limits.** `O(1)` (a syscall / small file read). On a platform that
-offers no way to ask, `meminfo_current` fails and the builtin returns `NULL`
-(stays unevaluated) rather than reporting `0` — a zero would read as "no memory
-in use", which is false and plausible in a status bar. **The value changes from
-run to run**, so examples assert only structure (`Head[MemoryInUse[]]` is
-`Integer`, `MemoryInUse[] > 0`), never a literal byte count. Attributes
-`Protected`.
+**Data structures.** None; one system query per call.
+
+**Complexity / limits.** Constant time. If the platform offers no way to ask, the call stays unevaluated instead of giving 0. Arguments are not accepted. The
+value changes from run to run. Attribute: `Protected`.
 
 - `Protected`.
 - **This is the process resident set size, which is not the same quantity the reference
@@ -135,6 +165,8 @@ run to run**, so examples assert only structure (`Head[MemoryInUse[]]` is
 
 ## References
 
+**See also:** [Protected](../../expression-information/Protected/)
+
 - Source: [`src/meminfo.c`](https://github.com/stblake/mathilda/blob/main/src/meminfo.c)
 - Specification: [`docs/spec/builtins/expression-information.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/expression-information.md)
 - Tests: [`tests/test_audit_protected.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_protected.c)
@@ -144,16 +176,9 @@ run to run**, so examples assert only structure (`Head[MemoryInUse[]]` is
 
 ### Notes
 
-`MemoryInUse[]` gives the number of bytes of memory currently resident for the
-Mathilda process. The actual figure **changes from run to run**, so examples check
-only its shape (`Head[MemoryInUse[]]` is `Integer`, `MemoryInUse[] > 0`) rather
-than a literal byte count.
+`MemoryInUse[]` gives the number of bytes of physical memory that the Mathilda process occupies now. It is the figure that system monitors show
+and includes the program, its libraries and memory that is kept for reuse. It changes from run to run, so the examples show
+comparisons and not the number.
 
-This is the process **resident set size**, which is not the quantity Mathematica's
-`MemoryInUse[]` reports: Wolfram counts only the current session's data, whereas
-this also includes the binary, the shared libraries (GMP, MPFR, LAPACK, Readline,
-and Raylib on a graphics build), the stacks, and whatever the allocator holds
-without returning it. On a freshly started kernel the two are not interchangeable —
-but RSS is the number Activity Monitor and `top` show, which is what a notebook
-status bar wants to agree with. On a platform that offers no way to ask, the call
-returns unevaluated rather than reporting a misleading `0`.
+The value may stay the same after data is deleted, because freed memory is not always returned to the operating system. To measure one
+expression use `ByteCount`; to limit a computation use `MemoryConstrained`.

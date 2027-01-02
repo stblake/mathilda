@@ -7,7 +7,7 @@
 
 **`$BaseDirectory`**
 
-gives the base directory in which system-wide files to be loaded by Mathilda are conventionally placed (configuration files, packages, kernel init files), as a string: /Library/Mathilda on macOS, /usr/share/Mathilda on Unix, %PROGRAMDATA%\Mathilda on Windows. The MATHILDA\_BASE environment variable overrides it.
+gives the base directory in which system-wide files to be loaded by Mathilda are conventionally placed (configuration files, packages, kernel init files), as a string: /Library/Mathilda on macOS, /usr/share/Mathilda on Unix, %PROGRAMDATA%\Mathilda on Windows. The MATHILDA\_BASE environment variable overrides it. Its folders Applications, Autoload and Kernel are created at startup when permitted, and Kernel/init.m is evaluated each time Mathilda starts.
 
 ## Examples (5)
 
@@ -61,6 +61,8 @@ Out[5]= {Protected}
 **Attributes:** `Protected`.
 
 ## References
+
+**See also:** [Protected](../../expression-information/Protected/)
 
 - Source: [`src/files.c`](https://github.com/stblake/mathilda/blob/main/src/files.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)

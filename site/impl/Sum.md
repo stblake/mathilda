@@ -1,43 +1,12 @@
 ---
+source: src/sum/sum.c
 references:
-  - "R. W. Gosper, \"Decision procedure for indefinite hypergeometric summation\", Proc. Natl. Acad. Sci. USA 75 (1978)."
-  - "M. Petkovšek, H. S. Wilf, D. Zeilberger, *A = B* (A K Peters, 1996)."
-source: src/sum/sum_gosper.c
+  - "M. Petkovsek, H. S. Wilf, D. Zeilberger, *A = B* (A K Peters, 1996)."
+  - "R. W. Gosper, Decision procedure for indefinite hypergeometric summation, Proc. Natl. Acad. Sci. USA 75 (1978)."
+  - "R. L. Graham, D. E. Knuth, O. Patashnik, *Concrete Mathematics*, 2nd ed. (Addison-Wesley, 1994)."
 ---
-**Algorithm.** `Sum` is `HoldAll` so the iterator variable and bounds are not
-prematurely evaluated. The dispatcher `builtin_sum` (src/sum/sum.c) strips
-trailing options, rewrites multiple iterators `Sum[f, s1, ..., sk]` into nested
-single-spec sums (outer bounds may depend on inner variables), and then:
+**Algorithm.** `builtin_sum` reads the options, turns several iterators into nested one-iterator sums, puts `Assumptions` into `$Assumptions` for the evaluation, and calls `sum_one_spec`. A numeric range of up to 10^6 terms (`SUM_ENUMERATE_MAX`) is enumerated. An inexact body runs as one compiled machine loop. Otherwise the series is first tested for poles and convergence, and then `dispatch_def_stages` tries in order: Hurwitz, Polynomial, Geometric, Gosper, Alternating, Trigonometric, Periodic, Dirichlet, ZetaSeries, Rational, LogZeta, LogRational, Euler, EulerNonlinear, Hypergeometric, Zeilberger (finite symbolic upper limit), Lambert and Tail. An indefinite sum tries Polynomial, Geometric and Gosper only. A `Method` runs one of these alone. Each is also callable as a function in the ``Sum` `` context.
 
-- **Finite explicit expansion** — when a range resolves to a finite integer
-  span, or the spec iterates an explicit list, it binds the variable and folds
-  the evaluated terms with `Plus` (runaway-guarded by `SUM_MAX_FINITE_TERMS`).
-- **Closed-form cascade** — for symbolic bounds, `Infinity`, or the indefinite
-  form `Sum[f, i]`, it runs the context-qualified sub-algorithms in order:
-  `Sum\`Polynomial` (Faulhaber-style polynomial/telescoping sums,
-  src/sum/sum_polynomial.c), `Sum\`Geometric` (geometric/exponential terms,
-  src/sum/sum_geometric.c), then `Sum\`Gosper` (src/sum/sum_gosper.c). Each
-  stage returns the closed form or comes back unevaluated to fall through; if
-  all fall through, `Sum[...]` is returned held. A `Method -> "..."` option
-  selects a single strict stage.
+**Data structures.** An `IterSpec` holds the evaluated limits and step. The index is unbound with `iter_spec_shadow` while the body is examined. Exact terms are collected in an array and added as a balanced tree.
 
-The key stage is **Gosper's algorithm** for indefinite hypergeometric
-summation. Given a term `t(i)` whose ratio `r(i) = t(i+1)/t(i)` is rational
-(`Simplify` reduces factorial ratios, `Together` yields polynomials `a, b`),
-it computes the **Gosper–Petkovšek normal form** `r = (a/b)·(c(i+1)/c(i))` with
-`gcd(a(i), b(i+h)) = 1` for all integers `h ≥ 0`, found via the dispersion set
-(`GOSPER_DISPERSION_MAX`-capped) and GCD peeling. It then solves
-`a(i)·x(i+1) − b(i−1)·x(i) = c(i)` for a polynomial `x` by undetermined
-coefficients (`SolveAlways`); no solution proves `t` is not Gosper-summable.
-The antidifference is `F(i) = (b(i−1)/c(i))·x(i)·t(i)`; the definite finite sum
-is `F(imax+1) − F(imin)`. The output stays elementary (`R(i)·t(i)`).
-
-**Data structures.** `Expr*` trees throughout; the Gosper stage builds on
-Mathilda's polynomial builtins (`Expand`, `PolynomialGCD`, `PolynomialQuotient`,
-degree queries) and `SolveAlways`.
-
-**Complexity / limits.** Finite expansion is linear in the number of terms.
-Gosper's procedure is a complete decision procedure for hypergeometric
-antidifferences, but only for hypergeometric terms; non-hypergeometric or
-non-summable inputs fall through to the held form. No creative-telescoping
-(Zeilberger) for parametric/definite hypergeometric sums.
+**Complexity / limits.** Enumeration is linear in the number of terms, with a cap of 10^8 terms, or 10^12 in the compiled loop. A closed form costs the same for any range. The attributes are `HoldAll` and `Protected`. `GeneratedParameters` and `Regularization` are accepted but not read.

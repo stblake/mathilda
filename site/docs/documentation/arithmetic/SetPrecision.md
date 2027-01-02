@@ -9,11 +9,11 @@
 
 Returns an expression equivalent to x with numeric values re-rounded or promoted to n decimal digits of precision. SetPrecision\[x, Infinity\] replaces each approximate number by its exact rational value. Requires a USE\_MPFR build for n \> MachinePrecision.
 
-## Examples (4)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (4)
+### Applications (9)
 
 ```mathematica
 In[1]:= SetPrecision[1.5, 30]
@@ -29,9 +29,46 @@ In[4]:= SetPrecision[1/3, 40]
 Out[4]= 0.3333333333333333333333333333333333333333
 ```
 
+The binary digits of the machine number 0.1, not those of 1/10
+
+```mathematica
+In[5]:= SetPrecision[0.1, 30]
+Out[5]= 0.100000000000000005551115123126
+```
+
+Its exact value as a fraction
+
+```mathematica
+In[6]:= SetPrecision[0.1, Infinity]
+Out[6]= 3602879701896397/36028797018963968
+```
+
+Back to a machine number
+
+```mathematica
+In[7]:= SetPrecision[N[Pi, 50], MachinePrecision]
+Out[7]= 3.14159
+```
+
+Threads over lists
+
+```mathematica
+In[8]:= SetPrecision[{1/3, Sqrt[2]}, 20]
+Out[8]= {0.33333333333333333333, 1.4142135623730950488}
+```
+
+Every number in a symbolic expression is converted
+
+```mathematica
+In[9]:= SetPrecision[x/3 + Pi, 10]
+Out[9]= 3.141592654 + 0.3333333333 x
+```
+
 ## Implementation notes
 
-`builtin_set_precision` is a two-argument wrapper: it parses the precision argument into a `NumericSpec` via `parse_prec_arg` (accepting an integer/real digit count or `MachinePrecision`) and drives `numericalize(value, spec)` — the same engine `N` uses — to re-represent the value to the requested number of significant digits (an `EXPR_MPFR` at the corresponding bit width when MPFR is built, otherwise machine `double`). Returns `NULL` if the precision argument is not a valid spec.
+**Algorithm.** `builtin_set_precision` reads the second argument with `parse_prec_arg` into a `NumericSpec` and converts the first with `numericalize`, the engine behind `N`. A positive number of digits gives arbitrary-precision (MPFR) numbers of the matching bit width; `MachinePrecision` gives machine numbers; `Infinity` replaces each approximate number by its exact rational value (`internal_exact_value`). A machine number is extended with its own binary digits, so `SetPrecision[0.1, 30]` shows the difference between the machine number and 1/10.
+
+**Complexity / limits.** The requested precision is kept between `$MinPrecision` and `$MaxPrecision`. Zero or a negative number gives `SetPrecision::precbd` and the call stays unevaluated. Precision is a fixed width: it does not shrink as errors accumulate. Attributes: `Listable`, `Protected`.
 
 **Attributes:** `Listable`, `Protected`.
 

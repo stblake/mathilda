@@ -76,7 +76,7 @@ Out[10]= {1/4 a + 1/2 b + 1/4 c, 1/4 b + 1/2 c + 1/4 d}
 
 ## References
 
-**See also:** [List](../../other-advanced/List/), [Mean](../../data-structures/Mean/)
+**See also:** [Protected](../../expression-information/Protected/), [List](../../lists-and-iteration/List/), [Mean](../../data-structures/Mean/)
 
 - Source: [`src/info.c`](https://github.com/stblake/mathilda/blob/main/src/info.c)
 - Specification: [`docs/spec/builtins/statistics.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/statistics.md)

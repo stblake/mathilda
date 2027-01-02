@@ -3,8 +3,7 @@ source: src/list/array_flatten.c
 ---
 **Algorithm.** `builtin_array_flatten` turns a rank-`r` *grid of blocks* into one
 rank-`r` array — `ArrayFlatten[a]` is the `r = 2` block-matrix case, equal to
-`Flatten[a, {{1, 3}, {2, 4}}]` (both spellings implemented directly here, as the
-list-of-lists `Flatten` levelspec does not exist in this codebase).
+`Flatten[a, {{1, 3}, {2, 4}}]` (computed here directly, without calling `Flatten`).
 `af_collect_grid` walks `a` down `r` `List` levels, recording the grid dimension
 at each level and collecting a borrowed pointer to every block in row-major
 order; a ragged grid or a non-`List` node makes it decline (`NULL`,

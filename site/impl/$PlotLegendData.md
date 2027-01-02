@@ -8,8 +8,8 @@ It is built by `Plot` (and friends) when `PlotLegends` is given, and read back b
 renderer when it draws the legend box.
 
 **Representation.** A bare `EXPR_SYMBOL` head (interned `SYM_PlotLegendData`) with the
-attributes `{HoldAll, Protected}`. `plot.c`'s `build_legend_meta` constructs it from the
-`PlotLegends` option and appends it to the `Graphics[...]` option sequence;
+attributes `{HoldAll, Protected}`. `build_legend_meta` and its variants in `plot_common.c` construct it from the
+`PlotLegends` option; the plot function appends it to the `Graphics[...]` option sequence;
 `render.c`'s `find_legend_data` locates it there, and `Show[]` concatenates the
 `$PlotLegendData` entries of several graphics into one combined legend (while dropping
 `$PlotResample`). `HoldAll` keeps the stored `{colour, label}` pairs from re-evaluating.

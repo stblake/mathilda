@@ -1,4 +1,14 @@
 ---
 source: src/core.c
 ---
-A Protected OwnValue registered in `system_constants_init` (`src/core.c`). In a `USE_MPFR` build it is the largest finite value at machine precision (`DBL_MANT_DIG` bits), computed by `mpfr_set_inf` then `mpfr_nextbelow` and stored via `expr_new_mpfr_move`; without MPFR it collapses to `expr_new_real(DBL_MAX)`.
+**What it is.** A read-only constant computed at startup by `system_constants_init` in
+`src/core.c`. With MPFR the code creates a 53-bit number, sets it to positive infinity with
+`mpfr_set_inf` and steps down once with `mpfr_nextbelow`. The result is the largest finite
+value at MPFR's current maximum exponent. It is stored with `expr_new_mpfr_move` as an
+arbitrary-precision number.
+
+**Without MPFR.** There is no wider type, so the constant is `DBL_MAX`, the same as
+`$MaxMachineNumber`.
+
+**Attributes.** `register_system_constant` adds the OwnValue and sets `Protected`. Because
+the exponent range is read from MPFR, the value can differ between builds.

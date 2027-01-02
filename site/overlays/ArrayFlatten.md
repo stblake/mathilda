@@ -12,6 +12,14 @@ In[2]:= ArrayFlatten[{{IdentityMatrix[2], {{5}, {6}}}}]  (* two blocks sharing a
 In[3]:= ArrayFlatten[{{m, m}, {m, m}}]  (* a 2x2 grid of 2x2 blocks becomes a 4x4 matrix *)
 ```
 
+```mathematica
+In[4]:= ArrayFlatten[{{IdentityMatrix[2], 0}, {0, 2 IdentityMatrix[2]}}]  (* a block diagonal matrix *)
+In[5]:= Det[ArrayFlatten[{{{{1, 2}, {3, 4}}, 0}, {0, {{5, 6}, {7, 8}}}}]]  (* its determinant is the product of the determinants of the blocks, (-2)(-2) *)
+In[6]:= ArrayFlatten[{{{{1}}, {{2, 3}}}, {{{4}, {5}}, {{6, 7}, {8, 9}}}}]  (* blocks of different sizes that fit together *)
+In[7]:= ArrayFlatten[{{1, 2}, {3, 4}, {5, 6}}, 1]  (* with 1, one level is flattened: the same as joining the rows *)
+In[8]:= ArrayFlatten[{{{{1, 2}}, {{1}, {2}}}}]  (* unevaluated: blocks in one row must have the same height *)
+```
+
 ### Notes
 
 `ArrayFlatten[a]` treats `a` as a rank-2 grid of matrix blocks and glues them

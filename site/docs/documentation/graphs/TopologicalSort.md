@@ -149,7 +149,7 @@ Mathematica's leaving `TopologicalSort` unevaluated there.
 
 ## References
 
-**See also:** [Graph](../../graphs/Graph/), [VertexList](../../graphs/VertexList/)
+**See also:** [Graph](../../graphs/Graph/), [Protected](../../expression-information/Protected/), [VertexList](../../graphs/VertexList/)
 
 - A. B. Kahn, *Topological sorting of large networks*, Communications of the ACM **5** (1962) 558-562.
 - Source: [`src/graph/acyclic.c`](https://github.com/stblake/mathilda/blob/main/src/graph/acyclic.c)

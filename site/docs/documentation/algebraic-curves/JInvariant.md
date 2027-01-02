@@ -128,7 +128,7 @@ A route's answer is accepted only if it is an exact rational number (`is_rationa
 
 ## References
 
-**See also:** [WeierstrassForm](../../algebraic-curves/WeierstrassForm/)
+**See also:** [WeierstrassForm](../../algebraic-curves/WeierstrassForm/), [Protected](../../expression-information/Protected/)
 
 - M. van Hoeij, An algorithm for computing the Weierstrass normal form, Proc. ISSAC '95, 90-95.
 - B. Deconinck, M. S. Patterson, Computing with plane algebraic curves and Riemann surfaces: the algorithms of the Maple package algcurves, in Computational Approach to Riemann Surfaces, LNM 2013, Springer (2011) 67-123.

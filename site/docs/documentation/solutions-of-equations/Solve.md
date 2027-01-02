@@ -287,6 +287,25 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
   `x^4 == (x^2)^2` are not yet recognised, so `Solve[x^4 - 1 == 0,
   x^2]` returns the substituted form rather than `{{x^2 -> 1},
   {x^2 -> -1}}`.
+  The substitution does not reach inside an operator that binds or
+  differentiates in a symbol of the unknown (an unevaluated
+  `Integrate`/`Sum`/`D`/`Limit`/`Table`, a `Function`, a `Module`, a
+  `Hold`): in `Integrate[y'[t]/Sqrt[y[t]], {t, 0, t}]` the `y[t]` under
+  the integral is not the unknown `y[t]`.  An unknown left only in such
+  places cannot be isolated, and Solve stays unevaluated.  Likewise any
+  answer whose rule `v -> rhs` still has `v` free in `rhs` is a
+  restatement of the equation, and Solve returns unevaluated (issue #252).
+- **Periodic families under side relations (issue #261).**  For one
+  equation in one variable conjoined with relations
+  (`Exp[I x] == 1 && 0 <= x <= 13`, `Exp[x] == 1 && -10 < Im[x] < 10`,
+  `Sin[x] == 0 && 0 <= x <= 6`), the equation is solved alone. Each family
+  `x0 + p C[k]` is then intersected with the relations: the body is
+  substituted, `C[k]` (an integer, so real) is `ComplexExpand`ed, and the
+  relations are solved for `C[k]` over the Integers. A finite value is kept
+  when the relations decide `True` at it. No recognizer of the periodic head
+  is involved. Relations on `Im[x]` or `Abs[x]` do not force `x` real:
+  `Exp[x] == 1 && -10 < Im[x] < 10` gives `{0, -2 Pi I, 2 Pi I}`. It used to
+  give only `0`.
 - Acts as a router that classifies its input and dispatches to a specialist:
   - Single equality, single variable -> `Solve`SolvePolynomialEquality` (below).
   - Single equality, single variable, polynomial specialist declines because
@@ -296,6 +315,13 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     inverse trig/hyperbolic forms, and `Power[g, n]` for integer `n >= 2`.
     Multi-branch heads introduce a fresh integer parameter `C[k]` and wrap
     each solution in `ConditionalExpression[..., Element[C[k], Integers]]`.
+    The index is the smallest one the call has not used: not one the problem
+    mentions (the unknowns included), nor another family's, while every branch
+    of one unknown's family shares its parameter, as in the reference (issue
+    #246): `Solve[2 E^C[1] == 6, C[1]]` uses `C[2]` (it reused `C[1]`),
+    `Solve[E^x == C[5], x]` uses `C[1]`, and `Solve[{Sin[C[1]] == 1/2,
+    Sin[C[3]] == 1/2}, {C[1], C[3]}]` uses `C[2]` and `C[4]` (both families
+    shared `C[1]`).
     Emits `Solve::ifun` (once per call) only where a principal branch stands
     in for a solution set (symbolic-exponent roots, named inverses, a single
     `ProductLog` branch); a complete `C[k]` family carries no advisory, as the
@@ -305,6 +331,17 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     combined-logarithm equations such as `Log[2 t] - Log[x + t] == C[1]`,
     `Log[t] + Log[x - t] == C[1]`, and `3 Log[t] - Log[t^3 - x] == C[1]` reduce
     to a single invertible `Log` and then to a rational/algebraic core.  The
+    fused equation supplies *candidates* only (issue #311): the principal strip
+    `-Pi < Im[rhs] <= Pi` of the fused `Log` is not the branch condition of the
+    equation as written, which is a winding of the separate logs (`Log[y] -
+    Log[3 - y]` has the root `-3` at `Im == Pi` and the root `6` at
+    `Im == -Pi`).  Each candidate is decided against the original residual: it
+    is dropped when a log argument vanishes at it (a root of the `Cancel`ed form
+    only: `Log[t^2 - 1] - Log[t - 1] == Log[2]` is `{}`) or when the residual is
+    a certainly-nonzero number (a wrong winding); otherwise it is Solve's
+    generic root, without a condition (`Solve[Log[y] - Log[b - y] == z, y]` is
+    `{{y -> (b E^z)/(1 + E^z)}}`), and `Reduce` attaches the exact condition
+    `0 == residual` at the root.  A single `Log` keeps its exact strip.  The
     exponential analogue needs no special step — the evaluator already gathers
     `Exp[a] Exp[b]/Exp[c] → E^{a+b-c}`, and a polynomial/rational in `Exp[t]`
     (e.g. `Exp[2 t] - x Exp[t] + C[1] == 0`, `Exp[t]/(x - Exp[t]) == C[1]`) is
@@ -335,18 +372,30 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     `Sin[k]`) makes it decline.
   - **Transcendental / radical systems by elimination.** When both algebraic
     specialists decline and some equation has a variable inside such a kernel,
-    `Solve` eliminates one variable at a time: it inverts an equation in one
-    remaining variable with the single-equation solver (then, failing that, an
-    equation in several), substitutes each root into the other equations, and
-    solves the remainder with the full dispatcher.  Each root keeps the
+    `Solve` eliminates one variable at a time: it inverts an equation for one
+    variable with the single-equation solver, substitutes each root into the
+    other equations, and solves the remainder with the full dispatcher.  The
+    pivot (equation, variable) is ranked, not taken by position, so the answer
+    does not depend on the order of the equations or the variables (issue
+    #254): an equation in one remaining variable first, then by difficulty --
+    the polynomial degree of the equation in the variable (an affine
+    occurrence first), then a variable that enters only rationally, then one
+    inside a transcendental or radical kernel -- with canonical order breaking
+    ties.  A pivot whose remainder no solver inverts hands over to the next
+    one.  `Solve[{z == E^x + y, y == x + 1}, {x, y}]` and its reversal both give
+    `{{x -> -1 + z - ProductLog[E^(-1 + z)], y -> z - ProductLog[E^(-1 + z)]}}`.
+    Each root keeps the
     single-equation form, `ConditionalExpression` included:
     `Solve[{a == Log[k2], b == k1}, {k1, k2}]` ->
     `{{k1 -> b, k2 -> ConditionalExpression[E^a, -Pi < Im[a] <= Pi]}}`, and
     `Solve[{Y1 == x k1, Y2 == Log[x + k2]}, {k1, k2}]` ->
     `{{k1 -> Y1/x, k2 -> ConditionalExpression[E^Y2 - x, -Pi < Im[Y2] <= Pi]}}`.
     `{}` is returned only on proof: an equation in one variable with no root
-    (`{Exp[k1] == 0, k2 == 1}`), or a numeric contradiction left after
-    substitution (`{k1 == 1, Log[k2] == 2, k2 == 3}`).  A parameter condition
+    (`{Exp[k1] == 0, k2 == 1}`), a numeric contradiction left after
+    substitution (`{k1 == 1, Log[k2] == 2, k2 == 3}`), or an empty remainder
+    behind a pivot affine with a nonzero numeric coefficient, whose single root
+    holds for every value of the other variables
+    (`{y == x + 1, E^x == y - x - 1}`).  A parameter condition
     left over (`{k1 == a, Log[k1] == b}` in `{k1}`), a remainder no specialist
     solves, or a variable no equation determines leaves `Solve` unevaluated.
   - **Equations with inequality / disequation constraints** (`Solve[eqns &&
@@ -397,9 +446,23 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
   enumeration (`src/solvemod.c`), returning `{{x -> r}, ...}` with `r`
   ascending in `[0, p)`: `Solve[x^2 == 2, x, Modulus -> 7]` -> `{{x -> 3},
   {x -> 4}}`, `Solve[3 x == 1, x, Modulus -> 7]` -> `{{x -> 5}}`.  Supported
-  for `2 <= p <= 100000` (prime or composite; rational coefficients handled
-  via modular inverse).  Non-polynomial equations and out-of-range moduli leave
+  for `2 <= p <= 100000` (prime or composite).  A rational coefficient is read
+  through its modular inverse: the residual vanishes mod p where its numerator
+  does when the common denominator is a unit mod p (`Solve[x == 1/2, x,
+  Modulus -> 5]` is `{{x -> 3}}`; it was `{}`, because `Mod` of a Rational is not
+  a residue), and a denominator that is not a unit (`1/5` mod 5) leaves Solve
+  unevaluated.  Non-polynomial equations and out-of-range moduli leave
   `Solve` unevaluated -- the option is never silently ignored.
+- **Modular inequations.** An inequation (or several equations in one
+  variable) beside the equations under `Modulus -> p`: every solution is a
+  tuple of residues, so `u != v` is decided exactly by `Mod`.  The equations are
+  solved alone (one variable: every residue is tested against every atom; no
+  equation: every residue tuple, up to 200000) and the solutions where an
+  inequation fails are dropped.  `Solve[{x^2 == 1, x != 1}, x, Modulus -> 5]`
+  is `{{x -> 4}}`, `Solve[x != 1, x, Modulus -> 5]` lists `0, 2, 3, 4`,
+  `Solve[{x^2 + y^2 == 1, x != 0, y != 0}, {x, y}, Modulus -> 7]` the four
+  points; Reduce reformats the same answer (`x == 4`).  These stayed
+  unevaluated.
 - **Modular systems.** `Solve[{system}, {vars}, Modulus -> p]` with **prime** `p`
   solves a polynomial system over the finite field `GF(p)`: a finite-field
   Gröbner basis (`src/poly/gbmod.c`) is computed and its lex triangular form is
@@ -477,7 +540,8 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     `Solve[x^2 - 6 x + 7 == 0, x]` is `{{x -> 3 - Sqrt[2]}, {x -> 3 + Sqrt[2]}}`
     (it was `(6 - 2 Sqrt[2])/2`), and an irreducible one keeps its denominator
     (`(5 - Sqrt[33])/2`).
-  - Quadratic in `Reals`: discriminant-aware.  Δ < 0 → no real roots;
+  - Quadratic in `Reals`: discriminant-aware (the discriminant is expanded
+    before its sign is read).  Δ < 0 → no real roots;
     Δ = 0 → the double root is emitted *twice* (multiplicity preserved
     in step with the `Complexes` path); Δ > 0 → two distinct real
     roots.
@@ -487,7 +551,8 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
     `−b/a < 0` -- the last case is the *real* `n`-th root, not the
     principal complex one that `Power[base, 1/n]` produces by default.
     Even-`n`: ±r with `−b/a > 0`, `0` with `−b/a == 0`, `{}` with
-    `−b/a < 0`.  Complex roots (no Reals constraint) are emitted as
+    `−b/a < 0`.  An undecided sign gives `Surd[−b/a, n]` for odd `n` and ±r
+    for even `n`, with the reality condition added at the Reals funnel.  Complex roots (no Reals constraint) are emitted as
     `r * (-1)^(2k/n)` for the principal radical `r = (-b/a)^(1/n)` and
     `k = 0..n-1`, then folded by `Power`'s rational-exponent canonicaliser
     so output matches the reference's standard form (e.g.
@@ -1024,7 +1089,7 @@ The `dom` third argument selects the solution domain: default `Complexes`; `Real
 
 ## References
 
-**See also:** [And](../../control-flow/And/), [Or](../../control-flow/Or/), [Not](../../control-flow/Not/), [Reduce](../../solutions-of-equations/Reduce/), [Resolve](../../solutions-of-equations/Resolve/), [NSolve](../../numerical-calculus/NSolve/), [FindInstance](../../solutions-of-equations/FindInstance/), [Minimize](../../calculus/Minimize/)
+**See also:** [Log](../../elementary-functions/Log/), [Sqrt](../../arithmetic/Sqrt/), [Together](../../algebra/Together/), [TrigExpand](../../elementary-functions/TrigExpand/), [TrigToExp](../../elementary-functions/TrigToExp/), [Surd](../../special-functions/Surd/), [Integrate](../../calculus/Integrate/), [Assumptions](../../expression-information/Assumptions/)
 
 - von zur Gathen & Gerhard, "Modern Computer Algebra" (3rd ed.), Ch. 14 (polynomial roots and resolution).
 - Geddes, Czapor & Labahn, "Algorithms for Computer Algebra" (1992), Ch. 9 (solving systems).

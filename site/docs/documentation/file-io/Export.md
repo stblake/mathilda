@@ -9,6 +9,8 @@
 
 writes obj to a file, choosing the format from the file extension; Export\["file", obj, "FMT"\] states it explicitly. An Image writes to a raster file (PNG, JPEG, BMP, TGA); its samples outside the unit interval are clamped, since 8-bit output has no room for them. A Graphics object (the result of Plot, ListPlot, Graphics, ...) writes to PDF, PNG, or JPEG: PDF is a resolution-independent vector file produced without any external library and works headless, while PNG and JPEG render through the graphics backend and so need graphics support compiled in and a display. A Graphics3D object (Plot3D, ParametricPlot3D, ...) exports to PNG or JPEG the same way; it has no vector-PDF form. The text formats "Text" (the default for .txt: a string as its characters, a list one element per line, anything else in input form), "Lines" (one element per line) and "String" (the bytes exactly) write what Import reads back in the same format.
 
+**`Export["file.mx", expr], or the format "MX", stores any expression exactly in a binary form; options CompressionMethod -> None | "ZLIB" | "ZSTD", CompressionLevel.`**
+
 <details>
 <summary>Notes</summary>
 
@@ -16,7 +18,7 @@ Scientific array formats (by extension or name: HDF5, NetCDF, GRIB, Parquet, MTX
 
 </details>
 
-## Examples (34)
+## Examples (36)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -107,7 +109,7 @@ In[19]:= Head[Export["/tmp/mathilda_doc_vol.png", Image3D[Table[0.5, {z, 1, 2}, 
 Out[19]= Export
 ```
 
-### Applications (15)
+### Applications (17)
 
 An 8x12 grey image
 
@@ -202,6 +204,18 @@ In[34]:= ReadString["/tmp/mathilda_export.mtx"]
 Out[34]= "%%MatrixMarket matrix coordinate real general\n3 3 2\n1 2 0.1\n3 1 -2.5\n"
 ```
 
+Any expression, exactly, in Mathilda's binary MX format
+
+```mathematica
+In[35]:= Export["/tmp/mathilda_export.mx", {x^2 + Sin[y], 2^100, <|"k" -> {1., 2.}|>}]
+Out[35]= "/tmp/mathilda_export.mx"
+```
+
+```mathematica
+In[36]:= Import["/tmp/mathilda_export.mx"]
+Out[36]= {x^2 + Sin[y], 1267650600228229401496703205376, <|"k" -> {1.0, 2.0}|>}
+```
+
 ## Options & behaviour
 
 **Text export**. Each format is the writing half of the `Import` format of the same name:
@@ -280,21 +294,15 @@ Out[34]= "%%MatrixMarket matrix coordinate real general\n3 3 2\n1 2 0.1\n3 1 -2.
 
 **Wave 4 G8.** Format names are case-insensitive (`"png"` is `"PNG"`). Tables export as `"CSV"` / `"TSV"` (a `.csv` / `.tsv` file; a list of lists one row per sublist, a CSV cell holding a comma or quote quoted), and an expression as `"Package"` (a `.m` / `.wl` file, in input form, read back by Get).
 
-## Algorithm
-
-imageio.c -- Import and Export for raster image files.
-
-Until this landed, every image in the system had to be typed out as an array of numbers, which makes the whole subsystem a demonstration rather than a tool: a filter is judged on photographs, and a synthetic checkerboard cannot show what a bilateral filter does that a Gaussian does not.
-
-WHY A VENDORED DECODER. JPEG decoding is a baseline-Huffman-plus-IDCT project of its own and PNG needs an inflate, so the choice is between vendoring or making libpng and libjpeg hard build requirements. Two dependency-free public-domain headers cost less than either, and -- unlike a system library -- they cannot be missing at a user's site, which for an `Import` is the whole point. The headers are included HERE AND NOWHERE ELSE so that this is the only object file carrying third-party code.
-
-WHAT A SAMPLE MEANS. A decoded 8-bit sample is scaled by 1/255 into the unit interval, because that is what the rest of the subsystem means by a brightness (see `image_load`) and the type a filter answers with is always "Real". So `Import` produces a "Real" image, not a "Byte" one: an image whose stored range depended on the file's bit depth would make every downstream kernel's scale depend on it too.
-
 ## Implementation notes
 
 **Algorithm.** `builtin_export` writes an object to a file and **returns the file name** (so
 `Import[Export[f, img]]` is a one-expression round trip). The format comes from an explicit
 third-argument string, else from the path's extension.
+
+**Expressions.** The format `"MX"` is tried first: `mx_export` (`src/sciio/mx_builtins.c`) hands the
+expression, buffers and all, to the encoder described under `BinarySerialize` and writes the file
+beside its target, renaming it into place only when it is complete.
 
 **Scientific array formats** (HDF5, netCDF, GRIB, Parquet, Matrix Market) are offered first to
 `sciio_export` (`src/sciio/`). `Export` is packed-aware, nested-aware and int64-exact, so a packed
@@ -349,7 +357,7 @@ overshoot, and wrapping would turn a bright highlight black. `ATTR_PROTECTED`.
 
 ## References
 
-**See also:** [Image](../../image-processing/Image/), [Plot](../../graphics/Plot/), [ListPlot](../../graphics/ListPlot/), [ImageResize](../../image-processing/ImageResize/), [Import](../../file-io/Import/), [CMYKColor](../../graphics/CMYKColor/), [ParametricPlot](../../graphics/ParametricPlot/), [ImageSize](../../other-advanced/ImageSize/)
+**See also:** [Image](../../image-processing/Image/), [Graphics](../../graphics/Graphics/), [Plot](../../graphics/Plot/), [ListPlot](../../graphics/ListPlot/), [Protected](../../expression-information/Protected/), [$Failed](../../control-flow/$Failed/), [ImageResize](../../image-processing/ImageResize/), [Import](../../file-io/Import/)
 
 - Source: [`src/imageio.c`](https://github.com/stblake/mathilda/blob/main/src/imageio.c)
 - Specification: [`docs/spec/builtins/file-io.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/file-io.md)
@@ -387,5 +395,11 @@ IEEE-packed by default, so a round trip is exact; Matrix Market writes symmetric
 storage when the matrix is symmetric. Each format's library is optional; without it
 `Export::nolib`.
 
-There is no in-memory file target, so `Export` necessarily touches the filesystem;
+**Any expression: MX.** `Export["file.mx", expr]` stores an arbitrary expression
+exactly in Mathilda's own binary format, with packed arrays still packed and repeated
+subexpressions stored once. `CompressionMethod -> "ZLIB"` or `"ZSTD"` and
+`CompressionLevel` compress it. For the *definitions* of symbols use `DumpSave`. See
+the tutorial *Saving expressions and definitions*.
+
+`Export` always writes to the filesystem (`BinarySerialize` gives an expression's MX bytes in memory);
 these examples write under `/tmp`.

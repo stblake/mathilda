@@ -189,7 +189,7 @@ declines.
 
 ## References
 
-**See also:** [Rational](../../arithmetic/Rational/), [Real](../../other-advanced/Real/), [NDArray](../../linear-algebra/NDArray/), [List](../../other-advanced/List/)
+**See also:** [Protected](../../expression-information/Protected/), [Automatic](../../expression-information/Automatic/), [Rational](../../arithmetic/Rational/), [Real](../../expression-information/Real/), [NDArray](../../linear-algebra/NDArray/), [List](../../lists-and-iteration/List/), [Integer](../../expression-information/Integer/)
 
 - B. Fornberg, *Generation of finite difference formulas on arbitrarily spaced grids*, Math. Comp. **51** (1988) 699-706.
 - Source: [`src/list/list_gradient.c`](https://github.com/stblake/mathilda/blob/main/src/list/list_gradient.c)

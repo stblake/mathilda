@@ -163,7 +163,7 @@ numeric map, so no NDArray / Compile surface (documented EXEMPT); the machine Li
 
 ## References
 
-**See also:** [NIntegrate](../../numerical-calculus/NIntegrate/), [Integrate](../../calculus/Integrate/), [N](../../arithmetic/N/), [Annulus](../../geometry/Annulus/)
+**See also:** [NIntegrate](../../numerical-calculus/NIntegrate/), [Integrate](../../calculus/Integrate/), [N](../../arithmetic/N/), [Disk](../../geometry/Disk/), [Annulus](../../geometry/Annulus/), [Polygon](../../graphics/Polygon/), [Rectangle](../../graphics/Rectangle/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/geometry_curves.c`](https://github.com/stblake/mathilda/blob/main/src/geometry_curves.c)
 - Specification: [`docs/spec/builtins/geometry.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/geometry.md)

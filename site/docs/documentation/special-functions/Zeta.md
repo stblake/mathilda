@@ -192,7 +192,7 @@ compile — use `HurwitzZeta`, which does (identical for `Re a > 0`).
 
 ## References
 
-**See also:** [Plus](../../arithmetic/Plus/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [SetOptions](../../assignment-and-rules/SetOptions/), [NDArray](../../linear-algebra/NDArray/), [HurwitzZeta](../../special-functions/HurwitzZeta/), [MangoldtLambda](../../number-theory/MangoldtLambda/)
+**See also:** [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/), [TimeConstrained](../../time-and-date/TimeConstrained/), [N](../../arithmetic/N/), [Plus](../../arithmetic/Plus/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/)
 
 - DLMF §25.2 — the Riemann zeta function; §25.4.1 — the functional equation; §25.11 — the Hurwitz zeta function.
 - DLMF §25.11.5 / §25.2.9 — the Euler-Maclaurin summation formula used by the machine and complex-MPFR kernels.

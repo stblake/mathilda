@@ -113,7 +113,7 @@ Memory: honours the builtin ownership contract.
 
 ## References
 
-**See also:** [Product](../../calculus/Product/), [N](../../arithmetic/N/), [Gamma](../../special-functions/Gamma/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/)
+**See also:** [Product](../../calculus/Product/), [N](../../arithmetic/N/), [Gamma](../../special-functions/Gamma/), [Log](../../elementary-functions/Log/), [Exp](../../elementary-functions/Exp/), [Listable](../../expression-information/Listable/), [NumericFunction](../../expression-information/NumericFunction/), [Protected](../../expression-information/Protected/)
 
 - DLMF §5.17 — Barnes G-function: G(z+1) = Gamma(z) G(z), the Glaisher–Kinkelin constant, and the asymptotic expansion of log G.
 - Source: [`src/special_functions/barnesg.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/barnesg.c)

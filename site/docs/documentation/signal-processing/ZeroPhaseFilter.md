@@ -117,6 +117,8 @@ A real filter applied to complex data filters the real and imaginary parts separ
 
 ## References
 
+**See also:** [None](../../expression-information/None/), [Automatic](../../expression-information/Automatic/), [Method](../../expression-information/Method/), [Protected](../../expression-information/Protected/)
+
 - F. Gustafsson, *Determining the initial states in forward-backward filtering*, IEEE Trans. Signal Processing **44** (1996) 988-992.
 - A. V. Oppenheim and R. W. Schafer, *Discrete-Time Signal Processing*, 3rd ed. (Prentice Hall, 2010).
 - Source: [`src/signal/zerophasefilter.c`](https://github.com/stblake/mathilda/blob/main/src/signal/zerophasefilter.c)

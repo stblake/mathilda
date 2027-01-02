@@ -149,7 +149,7 @@ Attributes: Listable, NumericFunction, Protected.
 
 ## References
 
-**See also:** [Hypergeometric1F1](../../special-functions/Hypergeometric1F1/), [N](../../arithmetic/N/), [NumericQ](../../expression-information/NumericQ/), [NDArray](../../linear-algebra/NDArray/), [HypergeometricU](../../special-functions/HypergeometricU/), [Series](../../power-series/Series/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/), [Do](../../control-flow/Do/)
+**See also:** [Hypergeometric1F1](../../special-functions/Hypergeometric1F1/), [N](../../arithmetic/N/), [NumericQ](../../expression-information/NumericQ/), [True](../../control-flow/True/), [NDArray](../../linear-algebra/NDArray/), [HypergeometricU](../../special-functions/HypergeometricU/), [Series](../../power-series/Series/), [CompileDiagnostics](../../control-flow/CompileDiagnostics/)
 
 - NIST Digital Library of Mathematical Functions, §12.4.1, §12.7.12, §12.7.14 (parabolic cylinder functions).
 - Source: [`src/special_functions/parabolic_cylinder.c`](https://github.com/stblake/mathilda/blob/main/src/special_functions/parabolic_cylinder.c)

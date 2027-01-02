@@ -173,7 +173,7 @@ variable-restricted form `PowerExpand[expr, {x1, …}]`.
 
 ## References
 
-**See also:** [Log](../../elementary-functions/Log/), [Plus](../../arithmetic/Plus/), [Floor](../../arithmetic/Floor/), [Arg](../../arithmetic/Arg/), [Im](../../arithmetic/Im/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/), [Pi](../../mathematical-constants/Pi/)
+**See also:** [Log](../../elementary-functions/Log/), [Protected](../../expression-information/Protected/), [Plus](../../arithmetic/Plus/), [Floor](../../arithmetic/Floor/), [Arg](../../arithmetic/Arg/), [Im](../../arithmetic/Im/), [E](../../mathematical-constants/E/), [I](../../mathematical-constants/I/)
 
 - Source: [`src/expand_power.c`](https://github.com/stblake/mathilda/blob/main/src/expand_power.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

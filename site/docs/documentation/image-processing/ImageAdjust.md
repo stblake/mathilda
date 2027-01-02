@@ -229,7 +229,7 @@ across all channels uniformly.
 
 ## References
 
-**See also:** [ImageLevels](../../image-processing/ImageLevels/)
+**See also:** [Protected](../../expression-information/Protected/), [ImageLevels](../../image-processing/ImageLevels/)
 
 - Source: [`src/imagefilter.c`](https://github.com/stblake/mathilda/blob/main/src/imagefilter.c)
 - Specification: [`docs/spec/builtins/image-processing.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/image-processing.md)

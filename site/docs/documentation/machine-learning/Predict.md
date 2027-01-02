@@ -135,7 +135,7 @@ one-element list. A wrongly-shaped input leaves the application unevaluated.
 
 ## References
 
-**See also:** [PredictorFunction](../../other-advanced/PredictorFunction/), [ClassifierFunction](../../other-advanced/ClassifierFunction/), [Nearest](../../lists-and-iteration/Nearest/)
+**See also:** [PredictorFunction](../../machine-learning/PredictorFunction/), [ClassifierFunction](../../machine-learning/ClassifierFunction/), [Protected](../../expression-information/Protected/), [Nearest](../../lists-and-iteration/Nearest/)
 
 - T. Hastie, R. Tibshirani and J. Friedman, *The Elements of Statistical Learning*, 2nd ed. (Springer, 2009), §3.2 (least squares).
 - Source: [`src/ml/predict.c`](https://github.com/stblake/mathilda/blob/main/src/ml/predict.c)

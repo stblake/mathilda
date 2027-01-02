@@ -185,7 +185,7 @@ radius / complex direction, default 1), `Terms`, `WorkingPrecision`,
 
 ## References
 
-**See also:** [AccuracyGoal](../../other-advanced/AccuracyGoal/), [PrecisionGoal](../../other-advanced/PrecisionGoal/), [NResidue](../../numerical-calculus/NResidue/), [Chop](../../elementary-functions/Chop/), [Abs](../../arithmetic/Abs/), [NIntegrate](../../numerical-calculus/NIntegrate/)
+**See also:** [AccuracyGoal](../../numerical-calculus/AccuracyGoal/), [PrecisionGoal](../../numerical-calculus/PrecisionGoal/), [Protected](../../expression-information/Protected/), [NResidue](../../numerical-calculus/NResidue/), [Chop](../../elementary-functions/Chop/), [Abs](../../arithmetic/Abs/), [Listable](../../expression-information/Listable/), [Method](../../expression-information/Method/)
 
 - W. H. Press et al., *Numerical Recipes in C*, 2nd ed. (Cambridge, 1992), §5.7 — Richardson extrapolation of finite differences.
 - Source: [`src/numerical_calculus/nderiv.c`](https://github.com/stblake/mathilda/blob/main/src/numerical_calculus/nderiv.c)

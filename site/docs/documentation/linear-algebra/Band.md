@@ -121,7 +121,7 @@ Out[12]= Band[{1, 1}]
 
 ## References
 
-**See also:** [SparseArray](../../data-structures/SparseArray/)
+**See also:** [SparseArray](../../data-structures/SparseArray/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/sparse/sparse_build.c`](https://github.com/stblake/mathilda/blob/main/src/sparse/sparse_build.c)
 - Specification: [`docs/spec/builtins/linear-algebra.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/linear-algebra.md)

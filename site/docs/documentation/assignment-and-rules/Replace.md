@@ -85,7 +85,7 @@ Out[10]= {1, {4, {9, {16}}}}
 
 ## References
 
-**See also:** [ReplaceAt](../../assignment-and-rules/ReplaceAt/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [Flat](../../expression-information/Flat/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/), [Hold](../../expression-information/Hold/)
+**See also:** [Protected](../../expression-information/Protected/), [ReplaceAt](../../assignment-and-rules/ReplaceAt/), [ReplaceList](../../assignment-and-rules/ReplaceList/), [Flat](../../expression-information/Flat/), [ReplaceAll](../../assignment-and-rules/ReplaceAll/), [ReplaceRepeated](../../assignment-and-rules/ReplaceRepeated/), [Rule](../../assignment-and-rules/Rule/), [RuleDelayed](../../assignment-and-rules/RuleDelayed/)
 
 - Source: [`src/replace.c`](https://github.com/stblake/mathilda/blob/main/src/replace.c)
 - Specification: [`docs/spec/builtins/assignment-and-rules.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/assignment-and-rules.md)

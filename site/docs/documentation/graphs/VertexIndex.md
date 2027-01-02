@@ -82,7 +82,7 @@ Out[10]= 5
 
 ## References
 
-**See also:** [EdgeIndex](../../graphs/EdgeIndex/)
+**See also:** [EdgeIndex](../../graphs/EdgeIndex/), [Protected](../../expression-information/Protected/)
 
 - Source: [`src/graph/gops_edit.c`](https://github.com/stblake/mathilda/blob/main/src/graph/gops_edit.c)
 - Specification: [`docs/spec/builtins/graphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/graphs.md)

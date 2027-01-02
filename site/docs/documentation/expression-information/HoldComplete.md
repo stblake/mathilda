@@ -16,7 +16,7 @@ HoldComplete has attribute HoldAllComplete: it prevents argument evaluation, Seq
 
 </details>
 
-## Examples (9)
+## Examples (13)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
@@ -39,39 +39,80 @@ In[5]:= ReleaseHold[HoldComplete[Sequence[1, 2]]]
 Out[5]= Sequence[1, 2]
 ```
 
-### Applications (4)
+### Applications (8)
 
-Holds its argument, like Hold
+The argument is kept unevaluated
 
 ```mathematica
 In[6]:= HoldComplete[1 + 1]
 Out[6]= HoldComplete[1 + 1]
 ```
 
-But unlike Hold it does not splice Sequence
+Evaluate has no effect inside HoldComplete
 
 ```mathematica
-In[7]:= HoldComplete[Sequence[1, 2], 3]
-Out[7]= HoldComplete[Sequence[1, 2], 3]
+In[7]:= {Hold[Evaluate[1 + 1]], HoldComplete[Evaluate[1 + 1]]}
+Out[7]= {Hold[2], HoldComplete[Evaluate[1 + 1]]}
 ```
 
-For contrast, Hold does splice it
+Nor is Sequence spliced
 
 ```mathematica
-In[8]:= Hold[Sequence[1, 2], 3]
-Out[8]= Hold[1, 2, 3]
+In[8]:= {Hold[Sequence[a, b]], HoldComplete[Sequence[a, b]]}
+Out[8]= {Hold[a, b], HoldComplete[Sequence[a, b]]}
 ```
 
-ReleaseHold strips the wrapper and evaluates
+An upvalue of an argument is used by Hold only
 
 ```mathematica
-In[9]:= ReleaseHold[HoldComplete[1 + 1]]
-Out[9]= 2
+In[9]:= s /: Hold[s] = "upvalue"; s /: HoldComplete[s] = "upvalue"; {Hold[s], HoldComplete[s]}
+Out[9]= {"upvalue", HoldComplete[s]}
+```
+
+Remove the wrapper and evaluate
+
+```mathematica
+In[10]:= ReleaseHold[HoldComplete[1 + 1]]
+Out[10]= 2
+```
+
+Read input without evaluating any of it
+
+```mathematica
+In[11]:= ToExpression["1 + 1", InputForm, HoldComplete]
+Out[11]= HoldComplete[1 + 1]
+```
+
+Boxes are read into HoldComplete
+
+```mathematica
+In[12]:= MakeExpression[RowBox[{"1", "+", "1"}]]
+Out[12]= HoldComplete[1 + 1]
+```
+
+A part that is taken out evaluates
+
+```mathematica
+In[13]:= HoldComplete[a + a, b][[1]]
+Out[13]= 2 a
 ```
 
 ## Implementation notes
 
-`HoldComplete` has no C handler; the attribute table in `src/attr.c` gives it `ATTR_HOLDALLCOMPLETE | ATTR_PROTECTED`, so the evaluator suppresses all argument evaluation and the upvalue/Sequence/Unevaluated-stripping machinery as well. `ReleaseHold` removes the wrapper.
+**Algorithm.** `HoldComplete` has no C function. The table `builtin_attrs` in `src/attr.c` gives
+it the attributes `HoldAllComplete` and `Protected`, and the evaluator does the rest. In
+`evaluate_step_core` in `src/eval.c` the flag `hold_all_complete` has these effects:
+
+- every argument is copied without evaluation, including `Evaluate[...]`;
+- `Sequence[...]` is not spliced;
+- the wrapper `Unevaluated` is not removed;
+- upvalues attached to symbols in the arguments are not looked up.
+
+`is_hold_head` in `src/core.c` lists it among the wrappers that `ReleaseHold` removes.
+`MakeExpression` returns its result inside `HoldComplete`.
+
+**Complexity / limits.** Constant time beyond the walk over the argument list; the arguments
+are shared, not copied deeply.
 
 - Attributes: `{HoldAllComplete, Protected}`.
 - `HoldComplete` prevents argument evaluation, `Sequence` flattening inside its own arguments, `Unevaluated` wrapper stripping, and `Evaluate` from firing. `Evaluate` cannot override `HoldAllComplete`.
@@ -90,16 +131,12 @@ Out[9]= 2
 - Tests: [`tests/test_audit_structural_manipulation.c`](https://github.com/stblake/mathilda/blob/main/tests/test_audit_structural_manipulation.c)
 - Tests: [`tests/test_boxes.c`](https://github.com/stblake/mathilda/blob/main/tests/test_boxes.c)
 - Tests: [`tests/test_eval.c`](https://github.com/stblake/mathilda/blob/main/tests/test_eval.c)
-- Tests: [`tests/test_releasehold.c`](https://github.com/stblake/mathilda/blob/main/tests/test_releasehold.c)
+- Tests: [`tests/test_mx.c`](https://github.com/stblake/mathilda/blob/main/tests/test_mx.c)
 
 ## Notes & additional examples
 
 ### Notes
 
-`HoldComplete[expr]` is the strongest hold wrapper: it carries the `HoldAllComplete`
-attribute, so besides holding every argument unevaluated it also suppresses the upvalue
-lookup and the `Sequence` / `Unevaluated`-stripping that an ordinary `Hold` still performs.
-That is why `HoldComplete[Sequence[1, 2], 3]` keeps its `Sequence` intact where `Hold`
-flattens it.
-
-`ReleaseHold` removes the wrapper and lets the contents evaluate.
+`HoldComplete[expr]` keeps `expr` exactly as it is. `Hold` still splices `Sequence`, obeys
+`Evaluate` and uses upvalues of its arguments; `HoldComplete` does none of these. Use it when
+code must handle arbitrary input as data. `ReleaseHold` removes the wrapper.

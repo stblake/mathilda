@@ -78,7 +78,7 @@ predicate has no side effects and never mutates its argument.
 
 ## References
 
-**See also:** [Hypergraph](../../hypergraphs/Hypergraph/), [Graph](../../graphs/Graph/), [GraphQ](../../graphs/GraphQ/)
+**See also:** [True](../../control-flow/True/), [Hypergraph](../../hypergraphs/Hypergraph/), [False](../../control-flow/False/), [Graph](../../graphs/Graph/), [GraphQ](../../graphs/GraphQ/)
 
 - Source: [`src/graph/hyp_util.c`](https://github.com/stblake/mathilda/blob/main/src/graph/hyp_util.c)
 - Specification: [`docs/spec/builtins/hypergraphs.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/hypergraphs.md)

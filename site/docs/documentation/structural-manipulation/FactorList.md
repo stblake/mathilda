@@ -136,7 +136,7 @@ linear pass over its output. A symbolic structural head — no packed/NDArray or
 
 ## References
 
-**See also:** [Factor](../../algebra/Factor/), [$RecursionLimit](../../control-flow/$RecursionLimit/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
+**See also:** [Protected](../../expression-information/Protected/), [Listable](../../expression-information/Listable/), [Factor](../../algebra/Factor/), [$RecursionLimit](../../control-flow/$RecursionLimit/), [CoefficientRules](../../structural-manipulation/CoefficientRules/)
 
 - Source: [`src/poly/facpoly_list.c`](https://github.com/stblake/mathilda/blob/main/src/poly/facpoly_list.c)
 - Specification: [`docs/spec/builtins/structural-manipulation.md`](https://github.com/stblake/mathilda/blob/main/docs/spec/builtins/structural-manipulation.md)

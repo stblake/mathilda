@@ -9,56 +9,87 @@
 
 crops to w x h about the centre, any odd remainder going to the right and bottom -- the same floor-division convention the kernel centres use, which is what makes ImageCrop\[ImagePad\[image, m\], ImageDimensions\[image\]\] exactly the original image. A crop may not enlarge. ImageCrop\[image\] instead TRIMS A UNIFORM BORDER, asking how much of the frame carries no information; the border colour is read from a corner rather than assumed black, since a scanned page's margin is white. An entirely uniform image comes back unchanged, there being no content to keep and a zero-sized image not being one.
 
-## Examples (3)
+## Examples (9)
 
 Every input below was run against the current Mathilda build and its output recorded.
 
-### Applications (3)
+### Applications (9)
 
-Crop to 1x1 about the centre
+Without a size a uniform border is removed
 
 ```mathematica
-In[1]:= ImageDimensions[ImageCrop[Image[{{0., 0., 0.}, {0., 1., 0.}, {0., 0., 0.}}], {1, 1}]]
-Out[1]= {1, 1}
+In[1]:= img = Image[{{0., 0., 0., 0.}, {0., 0.5, 1., 0.}, {0., 0., 0., 0.}}]; ImageData[ImageCrop[img]]
+Out[1]= {{0.5, 1.0}}
 ```
 
-The centre pixel survives
+The border can have any colour; here it is white
 
 ```mathematica
-In[2]:= ImageData[ImageCrop[Image[{{0., 0., 0.}, {0., 1., 0.}, {0., 0., 0.}}], {1, 1}]]
-Out[2]= {{1.0}}
+In[2]:= ImageData[ImageCrop[Image[{{1., 1., 1.}, {1., 0.2, 1.}, {1., 1., 1.}}]]]
+Out[2]= {{0.2}}
 ```
 
-Trim the uniform black border
+A size {width, height} keeps the middle
 
 ```mathematica
-In[3]:= ImageDimensions[ImageCrop[Image[{{0., 0., 0., 0.}, {0., 1., 1., 0.}, {0., 0., 0., 0.}}]]]
-Out[3]= {2, 1}
+In[3]:= ImageData[ImageCrop[img, {2, 1}]]
+Out[3]= {{0.5, 1.0}}
+```
+
+An odd remainder is taken from the right
+
+```mathematica
+In[4]:= grid = Image[{{0.1, 0.2, 0.3}, {0.4, 0.5, 0.6}, {0.7, 0.8, 0.9}}]; ImageData[ImageCrop[grid, {2, 3}]]
+Out[4]= {{0.1, 0.2}, {0.4, 0.5}, {0.7, 0.8}}
+```
+
+Take the columns away on the left
+
+```mathematica
+In[5]:= ImageData[ImageCrop[grid, {2, 2}, Left]]
+Out[5]= {{0.2, 0.3}, {0.5, 0.6}}
+```
+
+One side for each direction
+
+```mathematica
+In[6]:= ImageData[ImageCrop[grid, {2, 2}, {Right, Top}]]
+Out[6]= {{0.4, 0.5}, {0.7, 0.8}}
+```
+
+A uniform image has no content to keep and comes back unchanged
+
+```mathematica
+In[7]:= ImageDimensions[ImageCrop[Image[{{0.5, 0.5}, {0.5, 0.5}}]]]
+Out[7]= {2, 2}
+```
+
+Cropping undoes padding
+
+```mathematica
+In[8]:= ImageCrop[ImagePad[grid, 4], ImageDimensions[grid]] == grid
+Out[8]= True
+```
+
+Application: a square from a wider picture
+
+```mathematica
+In[9]:= ImageDimensions[ImageCrop[RandomImage[1, {7, 5}], {5, 5}]]
+Out[9]= {5, 5}
 ```
 
 ## Implementation notes
 
-**Algorithm.** `builtin_imagecrop` has two modes. `ImageCrop[image, {w, h}]` is a **centred**
-crop: it takes the `w × h` window `x0 = (W − w)/2`, `y0 = (H − h)/2`, any odd remainder going
-to the right and bottom. That is floor division, the same convention the kernel centres and
-`ImagePad` use, which is what makes `ImageCrop[ImagePad[image, m], ImageDimensions[image]]`
-exactly the original image. A crop may not enlarge (`w > W` or `h > H` declines).
+**Algorithm.** `builtin_imagecrop` first finds a window and then copies it.
 
-`ImageCrop[image]` with no size instead **trims a uniform border**: `border_trim` shrinks each
-edge inward one row/column at a time while that outer ring equals the reference colour, tested
-by `span_uniform` per edge so a border uniform on three sides and not the fourth trims the
-three. The reference colour is read from the top-left pixel rather than assumed black — a
-scanned page's margin is white, and assuming black would trim nothing. An entirely uniform
-image has no content to keep, so it comes back unchanged rather than as a zero-sized image. A
-volume takes only the sized form (`crop3_run`); trimming a border in 3-D is ambiguous (which
-faces? a shell or a box?) and is declined.
+- With a size `{w, h}` the window starts at `(W - w)/2` and `(H - h)/2`, rounded down, so an odd remainder is removed at the right and bottom. A third argument moves the window to one side: `Left` keeps the right part, `Top` keeps the lower part.
+- Without a size `border_trim` moves each of the four sides inward while its whole row or column equals the top left pixel. An image of one colour is returned unchanged.
 
-**Data structures.** One decoded unit buffer in; a fresh `cw · ch · c` buffer out, wrapped by
-`image_build_real` as a packed `"Real"` image (every image head returns a packed buffer —
-`make check-image-packing`). `border_trim` keeps four running edge indices.
+A volume (`Image3D`) accepts only a size with three numbers (`crop3_run`).
 
-**Complexity / limits.** The sized crop is `O(cw · ch · c)`; the border trim adds
-`O(perimeter · trimmed-depth)`. Crop sizes must be positive integers no larger than the image.
+**Data structures.** The image is decoded to a `double` buffer. The result is built by `build_as`, which takes the input image as its model.
+
+**Complexity / limits.** Linear in the number of pixels kept, plus the rows and columns examined when trimming. Sizes must be positive integers not larger than the image; otherwise the call stays unevaluated. `Protected`.
 
 **Attributes:** `Protected`.
 
@@ -75,12 +106,8 @@ faces? a shell or a box?) and is declined.
 
 ### Notes
 
-`ImageCrop[image, {w, h}]` crops to `w × h` about the centre, any odd remainder going to the
-right and bottom — the same floor-division convention the kernel centres use, which is what
-makes `ImageCrop[ImagePad[image, m], ImageDimensions[image]]` exactly the original image. A
-crop may not enlarge.
+`ImageCrop[image]` removes rows and columns at the border that have one uniform colour. The colour is read from the top left pixel.
 
-`ImageCrop[image]` with no size trims a uniform border, asking how much of the frame carries no
-information. The border colour is read from a corner rather than assumed black, so a scanned
-page's white margin is trimmed too. An entirely uniform image comes back unchanged — there is
-no content to keep and a zero-sized image is not an image.
+`ImageCrop[image, {w, h}]` cuts to `w` by `h` pixels. By default the middle is kept. A third argument `Left`, `Right`, `Top`, `Bottom` or `Center`, or a pair of these, names the side where pixels are removed. The size may not be larger than the image; use `ImagePad` to enlarge.
+
+See also: `ImagePad`, `ImageResize`.
