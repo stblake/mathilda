@@ -15,7 +15,7 @@ The central fact is this:
     it. Tracking error is up to you; [section 5](#5-fixed-precision-not-significance-arithmetic)
     shows what that means and [section 11](#11-controlling-the-error) what to do about it.
 
-Every transcript below was produced by the Mathilda binary (version 0.7764, macOS,
+Every transcript below was produced by the Mathilda binary (version 0.7767, macOS,
 x86-64). Results that depend on the platform are marked. Most results are shown
 through `InputForm`, because the default display rounds machine numbers to six digits.
 
@@ -102,8 +102,8 @@ IEEE exception flags are not visible in the language.
 ### Basic operations
 
 For two operands of the same kind, `+`, `-`, `*`, `/` and `Sqrt` are **correctly rounded**, in machine
-and in arbitrary precision. A quotient `a/b` is one division, although it parses as
-`a * b^-1`. Mathilda's test suite runs a port of Kahan's PARANOIA in machine arithmetic, at 30, 50 and
+and in arbitrary precision. A quotient `a/b` with an inexact divisor is one division, although it parses as
+`a * b^-1`. An exact divisor is different: `x/3` is `x` times the rounded `1/3`, two roundings. Write `x/3.` for one. Mathilda's test suite runs a port of Kahan's PARANOIA in machine arithmetic, at 30, 50 and
 100 digits, and with mixed operands. Every mode reports no failure, defect or flaw, and finds 53 bits for the
 machine and 116, 183 and 349 for the others. That verdict is for *exact* comparisons. Run with the language's own `==`, which
 is tolerant ([section 7](#7-comparison)), PARANOIA objects at once: "Comparison is fuzzy".
@@ -286,18 +286,18 @@ Two more details:
 - An exact `0` times an arbitrary-precision number is the exact `0`, but `0 * 1.5` is `0.`.
 - Only numbers combine. `1.5 + Sqrt[2]` is a number, but `1. + 2 x` keeps its exact `2`.
 
-The smallest-width rule is not universal. It holds in most functions of several arguments, such as `Log[b, x]`, `BesselJ`, `Beta`
-and `Gamma[a, x]`. But `x^y`, `Mod` and the two-argument `ArcTan` return the **largest** precision when
-both arguments are of arbitrary precision. The extra digits then describe the rounded argument, not the number you
-meant:
+The smallest-width rule holds for functions of several arguments too, such as `x^y`, `Mod`, `ArcTan[x, y]`, `Log[b, x]`, `BesselJ`
+and `Beta`. Extra digits in one argument cannot make up for digits missing in another:
 
 ```mathematica
 In[27]:= N[Pi, 10]^N[E, 30]
-Out[27]= 22.4591577183610430935807622829
+Out[27]= 22.45915772
 
 In[28]:= N[Pi^E, 30]
 Out[28]= 22.4591577183610454734271522045
 ```
+
+Some functions of linear algebra do not follow it yet; see [section 13](#13-known-deviations).
 
 ## 5. Fixed precision, not significance arithmetic
 
@@ -439,7 +439,8 @@ In[48]:= N[Sqrt[10^40 + 1] - 10^20]
 Out[48]= 0.0
 ```
 
-**`N[expr, p]`** adapts when `expr` is exact. It measures the cancellation in every addition. If more bits were lost than
+**`N[expr, p]`** adapts when `expr` is exact. It measures the cancellation in every addition, and estimates how much each
+function magnifies the rounding error of its argument. If more bits were lost than
 the guard can cover, it evaluates again with more, until two evaluations of different width agree to *p* digits and
 the cancellation that remains has left *p* digits standing:
 
@@ -471,20 +472,23 @@ Out[54]= 0.50000000000000000000
 The first expression is zero; no finite precision can prove it, so the message is correct. The third is 1/2, and its
 "zero to 20 places" is **wrong**. Only the message tells the two apart, so do not suppress `N::meprec`.
 
+Digits can be lost without any cancellation. Adding e^−100 to 1 cancels nothing; it discards most of the small term, and the
+logarithm near 1 magnifies that. `N` sees that the argument of `Log` lies close to 1 and raises the precision:
+
+```mathematica
+In[55]:= N[Log[1 + Exp[-100]], 20]
+Out[55]= 3.7200759760208359630*^-44
+
+In[56]:= Check[N[Log[1 + Exp[-1000]], 20], "not certified"]
+Out[56]= "not certified"
+```
+
+The second would need more than 400 extra digits, so the default limit stops it, with the message.
+
 !!! warning "`N[expr, p]` is a strong heuristic, not a proof"
-    The agreement test is not an error bound, and it is triggered only by *cancellation in sums*. An
-    expression can lose digits in other ways:
-
-    ```mathematica
-    In[55]:= N[Log[1 + Exp[-100]], 20]
-    Out[55]= 3.7221990458627953446*^-44
-
-    In[56]:= N[Log[1 + Exp[-100]], 60]
-    Out[56]= 3.72007597602083596295969580386311833735889207530164962280301*^-44
-    ```
-
-    The first result has three correct digits, and there is no message. Adding e^−100 to 1 cancels nothing;
-    it discards most of the small term, and the logarithm near 1 magnifies that. Comparing two precisions reveals it.
+    Agreement between two evaluations is not an error bound, and the magnification is estimated from the size of the argument and of the
+    result, and from the distance to the nearest integer, where many functions have their singularities. A function that is ill-conditioned somewhere else can escape it.
+    If a result matters, compare it with a run at twice the digits.
 
 `N` never adds digits to a number that is already inexact: `N[0.1, 30]` is the machine number `0.1`. And adaptation applies only
 inside `N[expr, p]`. Once you hold numbers, the rules of section 4 apply.
@@ -757,32 +761,33 @@ The naive machine result is 25% off. At 30 digits the naive form is right to abo
 ### Interval
 
 [`Interval`](15-interval-arithmetic.md) is the tool that carries a bound. Each inexact endpoint is computed
-in round-to-nearest and moved outward by one unit in the last place, guard bits included:
+and rounded outward, guard bits included:
 
 ```mathematica
 In[89]:= 10.^16 + 1 - 10.^16
 Out[89]= 0.0
 
 In[90]:= Interval[10.^16] + 1 - Interval[10.^16]
-Out[90]= Interval[{-4.0, 8.0}]
+Out[90]= Interval[{0.0, 2.0}]
 
 In[91]:= rump[Interval[N[77617, 30]], Interval[N[33096, 30]]]
-Out[91]= Interval[{-1534.82739605994682136814116510, 1537.17260394005317863185883490}]
+Out[91]= Interval[{-126.827396059946821368141165095, 1.17260394005317863185883490452}]
 
 In[92]:= rump[Interval[N[77617, 50]], Interval[N[33096, 50]]]
-Out[92]= Interval[{-0.82739605994682137854950595134065885847058000413583, -0.82739605994682135773282423961897372552748622743294}]
+Out[92]= Interval[{-0.82739605994682136814116509547981629199903311578438, -0.82739605994682136814116509547981629199903311578438}]
 ```
 
-The 30-digit interval is honest about knowing nothing; the 50-digit one settles the sign. Three points need care:
+The 30-digit interval is honest about knowing nothing; the 50-digit one settles the sign. Three points matter:
 
 - **An inexact number is taken as exact.** `Interval[0.1]` is the single point 0.1000000000000000055…, which does not contain
   1/10. State the uncertainty yourself, or start from exact values: `Interval[1/10]`.
-- **The bound is only as good as the function.** One ulp outward is enough when the computed endpoint is within one ulp. That holds for
-  `+ - * /` and `Sqrt`. It does **not** hold for every *machine* function: on this build the enclosure missed the true value
-  for about 10% of random point arguments of `Tan`, `Erfc`, `LogGamma`, `PolyGamma` and
-  `ExpIntegralEi`. In 200 trials per function at 30 digits there were no failures. For a rigorous result with functions beyond the basic
-  operations, use arbitrary-precision endpoints: the elementary functions are correctly rounded there.
-- **Non-integer powers** round the exponent first (section 2), and that error is not covered: for `x^(1/3)` with large `x`, use `CubeRoot` or keep the base exact.
+- **How the bound is obtained.** For `+ - * /`, integer and inexact powers, and the elementary functions, `Erf`, `Gamma`, `LogGamma` and `Zeta`,
+  the endpoint is rounded in the right direction by MPFR, whose directed rounding is proved correct; an exactly representable endpoint
+  does not move. Any other function, and a rational power such as `x^(1/3)`, is evaluated with more than twice the bits and moved
+  outward by a margin. That holds as long as the function does not lose more than about 140 of the
+  234 bits it is given for a machine endpoint. This is a safe assumption, not a theorem.
+- **Monotone pieces only.** A function is applied to an interval on which Mathilda can establish that it is monotone, or knows its extrema.
+  Otherwise the expression stays symbolic; it never returns a wrong bound.
 
 ### Hold the width fixed
 
@@ -803,7 +808,7 @@ The clamp pads with binary zeros. It does not create correct digits.
 | Can the input be exact? | rationals, `N[expr, p]` at the end |
 | How many digits can I trust? | two runs at well-separated precisions |
 | Did `N` succeed? | `Check[N[expr, p], ...]`, which sees `N::meprec` |
-| I need a bound | `Interval` with arbitrary-precision endpoints |
+| I need a bound | `Interval` |
 | Is a long sum accurate? | `Method -> "CompensatedSummation"` |
 | What number is stored? | `SetPrecision[x, Infinity]` |
 | Is this value really zero? | `PossibleZeroQ`, or `Simplify` on the exact expression |
@@ -828,17 +833,14 @@ Out[94]= {0.44285714285714284, 0.4428571428571429}
 
 ## 13. Known deviations
 
-Mathilda 0.7764 departs from the model on this page in the following cases. They are defects, not
-features to rely on:
+Mathilda 0.7767 departs from the model on this page in the following case. It is a defect, not a
+feature to rely on:
 
 | Input | Result | By the model |
 |---|---|---|
-| `(#/3. &) /@ {7.}` | 2.333333333333333 | 2.3333333333333335, as `7./3.`; here the quotient is rounded twice |
-| `(1.*^-20 (1 + I))^0.7` | 1.08674·10^−14 | also an imaginary part, 6.7·10^−15; machine complex powers drop one below 10^−14 |
-| `` {1.`10, 2.`10}.{1, 1} `` | machine `3.` | precision 10 |
-| `(Exp[1000.] - Exp[1000.]) + 1/3` | 0.3333321, with precision 0.3 | machine precision |
-| `` z/N[10^-20, 30] `` with `` z = 1.`30 - 1.`30 `` | a zero of accuracy 30 | accuracy 10, as for `z 10^20` |
-| `z/z` with the same `z` | `Overflow[]` | `Indeterminate`, as `0./0.` |
+| `Det`, `Inverse`, `LinearSolve`, `Eigenvalues`, `SingularValueDecomposition`, `MatrixExp`, `ListConvolve`, `Interpolation`, `Fit` and related functions of numbers with *fewer* digits than a machine number, such as `` 1.`10 `` | a machine number | precision 10 |
+
+Input of 16 digits or more keeps its precision there.
 
 What remains **unspecified**: a bound on the error of machine special functions in general; the
 last bits of BLAS and LAPACK results and of `Total` on very large arrays; and correct rounding of arbitrary-precision special functions and
