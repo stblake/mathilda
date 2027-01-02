@@ -90,9 +90,8 @@ Out[4]= Infinity
 is `1/2 + 1/2 = 1`, an integer, so Mathilda simplifies it all the way. `Rational`
 is the explicit head behind the `/` notation, and it too auto-reduces (`6/4`
 becomes `3/2`). `In[4]` asks how much precision an exact number carries:
-`Precision` reports the number of reliable significant digits, and for an exact
-quantity the answer is `Infinity` — there is no rounding error, so *every* digit
-is reliable.
+`Precision` reports how many significant digits a number is stored with, and for an exact
+quantity the answer is `Infinity` — there is no rounding at all.
 
 ## Square roots
 
@@ -186,10 +185,11 @@ Out[5]= 2.71828182845904523536028747135266249775724709369995957496697
 
 `Pi` on its own stays the exact symbol `Pi`; wrapping it in `N` produces its
 decimal value (`In[1]`). Fifty digits of π, forty of √2, sixty of *e* — all
-correct, and you may ask for a thousand just as easily. `Precision` and
-`Accuracy` confirm the extra digits are genuine. `Precision` counts reliable
-significant digits; `Accuracy` counts reliable digits to the right of the decimal
-point:
+correct, and you may ask for a thousand just as easily. `Precision` gives the
+number of significant digits a number carries; `Accuracy` gives the number to the right of the
+decimal point. Both describe the width of the stored number. Here every digit is right, because `N` started from
+an exact value; after further arithmetic they do not tell you how many digits are still correct
+(see [The arithmetic model](21-arithmetic-model.md)):
 
 ```mathematica
 In[1]:= Precision[N[Pi, 50]]
